@@ -45,7 +45,7 @@ class TemplateIn(BaseModel):
  @classmethod
  def variables(cls,value):
   keys=set(re.findall(r'{{\s*(\w+)\s*}}',value))
-  if keys-{'event_name','child_name','station','time'}:raise ValueError('Use only event_name, child_name, station and time placeholders')
+  if keys-{'event_name','child_name','parent_name','volunteer_name','station','time'}:raise ValueError('Use only event_name, child_name, parent_name, volunteer_name, station and time placeholders')
   if '{{' in re.sub(r'{{\s*(\w+)\s*}}','',value) or '}}' in re.sub(r'{{\s*(\w+)\s*}}','',value):raise ValueError('Check the message placeholders')
   return value
 

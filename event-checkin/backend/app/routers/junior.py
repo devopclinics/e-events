@@ -919,3 +919,6 @@ router.include_router(attention_router)
 
 from .junior_message_templates import router as message_templates_router
 router.include_router(message_templates_router)
+
+from .junior_broadcasts import router as broadcasts_router
+router.include_router(broadcasts_router)

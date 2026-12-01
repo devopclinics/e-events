@@ -142,6 +142,21 @@ export interface ApiKeyOut {
   scope: string
 }
 
+export interface app__routers__junior_broadcasts__Send {
+  acknowledge_skips?: boolean
+  audience: 'parent' | 'volunteer'
+  body: string
+  channels: ('email' | 'sms' | 'whatsapp')[]
+  confirmed?: boolean
+  preview_token: string
+  recipient_ids?: (string)[]
+  request_id: string
+  scope?: 'selected' | 'all'
+  subject: string
+  whatsapp_template_ref?: (string) | null
+  whatsapp_values?: Record<string, string>
+}
+
 export interface app__routers__meetings__Reply {
   response: 'accepted' | 'maybe' | 'declined'
 }
@@ -154,6 +169,11 @@ export interface app__routers__quick_invites__Reply {
   reply_token?: (string) | null
   request_id: string
   response: 'going' | 'maybe' | 'declined'
+}
+
+export interface app__routers__support_web_chat__Send {
+  body: string
+  request_id: string
 }
 
 export interface ApprovedWhatsAppTemplateOut {
@@ -541,6 +561,13 @@ export interface ConfigIn {
   enabled: boolean
   notifications_enabled?: boolean
   staff?: Record<string, 'admin' | 'volunteer' | 'scanner' | 'intake' | 'support' | 'inventory' | 'supervisor' | Grant>
+}
+
+export interface Consent {
+  channels: ('sms' | 'whatsapp')[]
+  confirmed_permission?: boolean
+  phones: Record<string, string>
+  request_id: string
 }
 
 export interface ConsentFormOut {
@@ -1004,6 +1031,17 @@ export interface DonationTransitionIn {
   note?: (string) | null
   provider_reference?: (string) | null
   reported_amount_minor?: (number) | null
+}
+
+export interface Draft {
+  audience: 'parent' | 'volunteer'
+  body: string
+  channels: ('email' | 'sms' | 'whatsapp')[]
+  recipient_ids?: (string)[]
+  scope?: 'selected' | 'all'
+  subject: string
+  whatsapp_template_ref?: (string) | null
+  whatsapp_values?: Record<string, string>
 }
 
 export interface DueDateRequest {
@@ -3840,11 +3878,6 @@ export interface SelfCheckinResult {
 export interface SelfCheckinSearch {
   location?: (SelfCheckinLocation) | null
   query: string
-}
-
-export interface Send {
-  body: string
-  request_id: string
 }
 
 export interface SendConsentCopyOut {

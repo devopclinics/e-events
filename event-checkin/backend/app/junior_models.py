@@ -216,6 +216,7 @@ class JuniorVolunteerProfile(Base):
     event_id: Mapped[str] = mapped_column(ForeignKey('events.id',ondelete='CASCADE'),index=True)
     name: Mapped[str] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30),nullable=True)
+    messaging_permissions: Mapped[dict] = mapped_column(JSON,default=dict,server_default='{}')
     classrooms: Mapped[list] = mapped_column(JSON,default=list)
     version: Mapped[int] = mapped_column(Integer,default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow)
@@ -267,3 +268,25 @@ class JuniorVolunteerHandover(Base):
     accepted_by: Mapped[str | None] = mapped_column(String(36),nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
+
+
+class JuniorMessageDelivery(Base):
+    __tablename__ = 'junior_message_deliveries'
+    id: Mapped[str] = mapped_column(String(36),primary_key=True,default=uid)
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id',ondelete='CASCADE'),index=True)
+    operation_id: Mapped[str] = mapped_column(String(36),index=True)
+    audience: Mapped[str] = mapped_column(String(20))
+    channel: Mapped[str] = mapped_column(String(20))
+    recipient: Mapped[str] = mapped_column(String(255))
+    recipient_name: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text)
+    context: Mapped[dict] = mapped_column(JSON)
+    actor_id: Mapped[str] = mapped_column(String(36))
+    status: Mapped[str] = mapped_column(String(30),default='queued',index=True)
+    error: Mapped[str | None] = mapped_column(String(255),nullable=True)
+    provider_id: Mapped[str | None] = mapped_column(String(255),nullable=True)
+    ledger_id: Mapped[str | None] = mapped_column(String(36),nullable=True)
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
+    receipt_checked_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow)

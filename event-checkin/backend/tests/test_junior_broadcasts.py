@@ -1,0 +1,199 @@
+import uuid
+from datetime import datetime,timedelta
+import pytest
+from sqlalchemy import select,func
+from conftest import _Session
+from test_junior_programme import setup,child
+from test_junior_permissions import invite
+from test_junior_team import add,person
+from app.models import Event,Guest,User,WhatsAppTemplateSubmission
+from app.junior_models import JuniorContact,JuniorChild,JuniorMessageDelivery as Delivery,JuniorVolunteerProfile,JuniorMovement,JuniorConfig
+from app.services import junior_broadcasts as service
+
+async def prepare(ctx,practice=True):
+ root=await setup(ctx);c=await child(ctx,root)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.is_paid=True;e.plan_tier='comp';e.message_credits=50
+  if practice:e.is_test=True;e.setup_preferences={'junior_practice_source':'isolated'}
+  await db.commit()
+ data=(await ctx.client.get(root+'/broadcasts/options?audience=parent')).json()
+ return root,c,data['people'][0]
+
+def draft(**kw):
+ return {'audience':'parent','scope':'all','recipient_ids':[],'channels':['email','sms'],'subject':'JP update','body':'Asalamu alaykum. Hello {{child_name}}.',**kw}
+
+async def preview(ctx,root,value):
+ r=await ctx.client.post(root+'/broadcasts/preview',json=value);assert r.status_code==200,r.text
+ return r.json()
+
+async def send(ctx,root,value,plan,**kw):
+ body={**value,'preview_token':plan['preview_token'],'request_id':str(uuid.uuid4()),'confirmed':True,**kw}
+ return await ctx.client.post(root+'/broadcasts/send',json=body),body
+
+@pytest.mark.asyncio
+async def test_all_parents_groups_siblings_without_custody_or_collector_requirement(ctx):
+ root,c,target=await prepare(ctx);sibling=await child(ctx,root,name='Second sibling',guardian=False)
+ async with _Session() as db:
+  first=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));first.adult_verified=False;first.pickup_authorized=False
+  db.add(JuniorContact(child_id=sibling['id'],guardian_guest_id=first.guardian_guest_id,name=first.name,relationship=first.relationship,email=first.email,phone=first.phone,sms_consent=True,adult_verified=False,pickup_authorized=False,notify=True,verified_by=ctx.ids['user_a'].id))
+  before=await db.scalar(select(func.count(JuniorMovement.id)));await db.commit()
+ plan=await preview(ctx,root,draft());assert plan['people_count']==1 and plan['delivery_count']==2
+ assert all(c['name'] in d['body'] and sibling['name'] in d['body'] for d in plan['deliveries'])
+ response,payload=await send(ctx,root,draft(),plan);assert response.status_code==201,response.text
+ assert response.json()['status']=='paused'
+ assert (await ctx.client.post(root+'/broadcasts/send',json=payload)).json()['operation_id']==response.json()['operation_id']
+ async with _Session() as db:
+  assert await db.scalar(select(func.count(Delivery.id)))==2
+  assert await db.scalar(select(func.count(JuniorMovement.id)))==before
+  assert (await db.get(JuniorChild,c['id'])).location=='not_arrived'
+  assert not (await db.get(JuniorConfig,ctx.ids['event_a'])).notifications_enabled
+
+@pytest.mark.asyncio
+async def test_selected_parent_subset_and_unknown_recipient_are_enforced(ctx):
+ root,c,target=await prepare(ctx)
+ value=draft(scope='selected',recipient_ids=[target['id']],channels=['email'])
+ plan=await preview(ctx,root,value);assert plan['people_count']==1 and plan['delivery_count']==1
+ assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'recipient_ids':[str(uuid.uuid4())]})).status_code==409
+ assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'recipient_ids':[]})).status_code==400
+
+@pytest.mark.asyncio
+async def test_skips_require_acknowledgement_and_cannot_be_silently_dropped(ctx):
+ root,c,target=await prepare(ctx)
+ async with _Session() as db:
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));guardian=await db.get(Guest,contact.guardian_guest_id);guardian.sms_consent=False;await db.commit()
+ plan=await preview(ctx,root,draft());assert plan['delivery_count']==1 and len(plan['skipped'])==1 and plan['skipped'][0]['channel']=='sms'
+ r,_=await send(ctx,root,draft(),plan);assert r.status_code==409
+ r,_=await send(ctx,root,draft(),plan,acknowledge_skips=True);assert r.status_code==201 and r.json()['delivery_count']==1
+
+@pytest.mark.asyncio
+async def test_all_audience_change_invalidates_review_without_queueing(ctx):
+ root,c,target=await prepare(ctx);plan=await preview(ctx,root,draft())
+ await child(ctx,root,name='New child',guardian=False)
+ # Adding another linked guardian changes the reviewed audience.
+ async with _Session() as db:
+  original=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']))
+  g=Guest(event_id=ctx.ids['event_a'],first_name='Other',last_name='guardian',email='other@example.com',phone='+12025550199');db.add(g);await db.flush()
+  db.add(JuniorContact(child_id=c['id'],guardian_guest_id=g.id,name='Other guardian',relationship='guardian',email=g.email,phone=g.phone,sms_consent=True,adult_verified=True,pickup_authorized=True,notify=True,verified_by=ctx.ids['user_a'].id));await db.commit()
+ r,_=await send(ctx,root,draft(),plan);assert r.status_code==409,r.text
+ async with _Session() as db:assert await db.scalar(select(func.count(Delivery.id)))==0
+
+@pytest.mark.asyncio
+async def test_volunteer_phone_permission_is_explicit_phone_bound_and_revocable(ctx):
+ root,c,target=await prepare(ctx)
+ batch,_=await add(ctx,root,rows=[person('broadcast@example.com')],notify_email=False);id=batch['event_user_ids'][0]
+ value=draft(audience='volunteer',scope='selected',recipient_ids=[id],channels=['sms'],body='Please resume your rotation.')
+ plan=await preview(ctx,root,value);assert plan['delivery_count']==0 and plan['skipped']
+ permission={'request_id':str(uuid.uuid4()),'phones':{id:'+12025550146'},'channels':['sms'],'confirmed_permission':True}
+ assert (await ctx.client.post(root+'/broadcasts/volunteer-permissions',json={**permission,'confirmed_permission':False})).status_code==400
+ assert (await ctx.client.post(root+'/broadcasts/volunteer-permissions',json=permission)).status_code==200
+ plan=await preview(ctx,root,value);assert plan['delivery_count']==1
+ async with _Session() as db:
+  p=await db.get(JuniorVolunteerProfile,id);p.phone='+12025550199';await db.commit()
+ r,_=await send(ctx,root,value,plan);assert r.status_code==409
+ plan=await preview(ctx,root,value);assert plan['delivery_count']==0
+ stale={**permission,'request_id':str(uuid.uuid4())}
+ assert (await ctx.client.post(root+'/broadcasts/volunteer-permissions',json=stale)).status_code==409
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('rights,allowed,denied',[
+ (['volunteers'],'volunteer','parent'),(['messages'],'parent','volunteer')])
+async def test_broadcast_audience_permissions_and_tenant_isolation(ctx,rights,allowed,denied):
+ root,c,target=await prepare(ctx);user,_=await invite(ctx,root,permissions=rights);ctx.login(user)
+ assert (await ctx.client.get(root+'/broadcasts/options?audience='+allowed)).status_code==200
+ assert (await ctx.client.get(root+'/broadcasts/options?audience='+denied)).status_code==403
+ assert (await ctx.client.get(root+'/broadcasts/history?audience='+denied)).status_code==403
+ ctx.login(ctx.ids['user_b'])
+ assert (await ctx.client.get(root+'/broadcasts/options?audience=parent')).status_code in (403,404)
+
+@pytest.mark.asyncio
+async def test_attention_only_and_readonly_cannot_broadcast(ctx):
+ root,c,target=await prepare(ctx);user,_=await invite(ctx,root,permissions=['attention']);ctx.login(user)
+ assert (await ctx.client.get(root+'/broadcasts/options?audience=parent')).status_code==403
+ ctx.login(ctx.ids['user_a']);user,eid=await invite(ctx,root,role='admin')
+ from app.models import EventUser
+ async with _Session() as db:eu=await db.get(EventUser,eid);eu.access_level='view';await db.commit()
+ ctx.login(user);plan=await preview(ctx,root,draft())
+ r,_=await send(ctx,root,draft(),plan);assert r.status_code==403
+
+@pytest.mark.asyncio
+async def test_whatsapp_uses_approved_wording_and_separate_per_channel_preview(ctx):
+ root,c,target=await prepare(ctx)
+ async with _Session() as db:
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));g=await db.get(Guest,contact.guardian_guest_id);g.whatsapp_consent=True
+  db.add(WhatsAppTemplateSubmission(org_id=ctx.ids['org_a'],name='Approved JP update',platform_name='qa_broadcast',category='UTILITY',body='Approved: {{child_name}} / {{event_name}}',variables=['child_name','event_name'],sample_values={},status='approved',bird_project_id='qa',bird_channel_template_id='approved'));await db.commit()
+ value=draft(channels=['email','whatsapp'],body='Email-only wording',whatsapp_template_ref='qa:approved')
+ plan=await preview(ctx,root,value)
+ assert next(d for d in plan['deliveries'] if d['channel']=='email')['body']=='Email-only wording'
+ assert next(d for d in plan['deliveries'] if d['channel']=='whatsapp')['body'].startswith('Approved: ')
+ assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'whatsapp_template_ref':'foreign:unknown'})).status_code==409
+ response,_=await send(ctx,root,value,plan);assert response.status_code==201
+
+@pytest.mark.asyncio
+async def test_delivery_rechecks_consent_before_provider_and_retains_uncertain_outcome(ctx,monkeypatch):
+ root,c,target=await prepare(ctx,practice=False)
+ monkeypatch.setattr(service.settings,'smtp_host','offline-test')
+ monkeypatch.setattr(service.messaging,'_channel_ready',lambda *a:True)
+ monkeypatch.setattr(service,'can_use_paid_channels',lambda e:True)
+ value=draft(channels=['sms']);plan=await preview(ctx,root,value);r,_=await send(ctx,root,value,plan);assert r.status_code==201,r.text
+ calls=[]
+ async def sender(row):calls.append(row.id);return {'accepted':True,'provider_id':'offline-accepted'}
+ async with _Session() as db:
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));guardian=await db.get(Guest,contact.guardian_guest_id);guardian.sms_consent=False;await db.commit()
+ await service.deliver(r.json()['delivery_ids'][0],sessions=_Session,sender=sender)
+ assert not calls
+ async with _Session() as db:
+  delivery=await db.get(Delivery,r.json()['delivery_ids'][0]);assert delivery.status=='setup_required' and delivery.attempted_at is None
+ value=draft(channels=['email']);plan=await preview(ctx,root,value);r,_=await send(ctx,root,value,plan);assert r.status_code==201
+ async def uncertain(row):calls.append(row.id);raise TimeoutError()
+ id=r.json()['delivery_ids'][0]
+ await service.deliver(id,sessions=_Session,sender=uncertain)
+ await service.deliver(id,sessions=_Session,sender=uncertain)
+ assert calls==[id]
+ async with _Session() as db:assert (await db.get(Delivery,id)).status=='review_required'
+
+@pytest.mark.asyncio
+async def test_multiple_volunteers_deduplicate_shared_phone_and_everyone_includes_full_roster(ctx):
+ root,c,target=await prepare(ctx)
+ result,_=await add(ctx,root,rows=[person('first-broadcast@example.com'),person('second-broadcast@example.com')],notify_email=False)
+ ids=result['event_user_ids']
+ permission={'request_id':str(uuid.uuid4()),'phones':{id:'+12025550146' for id in ids},'channels':['sms'],'confirmed_permission':True}
+ assert (await ctx.client.post(root+'/broadcasts/volunteer-permissions',json=permission)).status_code==200
+ value=draft(audience='volunteer',scope='selected',recipient_ids=ids,body='Please resume your rotation.')
+ plan=await preview(ctx,root,value);assert plan['people_count']==2 and plan['delivery_count']==3
+ assert sum(d['channel']=='sms' for d in plan['deliveries'])==1
+ options=(await ctx.client.get(root+'/broadcasts/options?audience=volunteer')).json()
+ value=draft(audience='volunteer',channels=['email'],body='Rotation update for everyone.')
+ plan=await preview(ctx,root,value);assert plan['people_count']==len(options['people']) and plan['delivery_count']==len(options['people'])
+ response,payload=await send(ctx,root,value,plan);assert response.status_code==201,response.text
+ assert (await ctx.client.post(root+'/broadcasts/send',json={**payload,'body':'Changed wording'})).status_code==409
+ history=await ctx.client.get(root+'/broadcasts/history?audience=volunteer');assert len(history.json()['items'])==plan['delivery_count']
+ ctx.login(ctx.ids['user_b']);assert (await ctx.client.get(root+'/broadcasts/history?audience=volunteer')).status_code in (403,404)
+
+@pytest.mark.asyncio
+async def test_phone_changes_clear_permission_even_when_original_number_is_restored(ctx):
+ root,c,target=await prepare(ctx)
+ result,_=await add(ctx,root,rows=[person('phone-change@example.com')],notify_email=False)
+ id=result['event_user_ids'][0]
+ data={'request_id':str(uuid.uuid4()),'phones':{id:'+12025550146'},'channels':['sms','whatsapp'],'confirmed_permission':True}
+ assert (await ctx.client.post(root+'/broadcasts/volunteer-permissions',json=data)).status_code==200
+ for number in ['+12025550199','+12025550146']:
+  await add(ctx,root,rows=[person('phone-change@example.com',phone=number)],notify_email=False)
+  async with _Session() as db:assert (await db.get(JuniorVolunteerProfile,id)).messaging_permissions=={}
+ plan=await preview(ctx,root,draft(audience='volunteer',scope='selected',recipient_ids=[id],channels=['sms'],body='Please report to reception.'))
+ assert plan['delivery_count']==0 and len(plan['skipped'])==1
+
+@pytest.mark.asyncio
+async def test_later_receipt_resolves_uncertain_email_without_resending(ctx,monkeypatch):
+ from app.models import EmailDeliveryEvent
+ root,c,target=await prepare(ctx,practice=False)
+ monkeypatch.setattr(service.settings,'smtp_host','offline-test')
+ value=draft(channels=['email']);plan=await preview(ctx,root,value);r,_=await send(ctx,root,value,plan);assert r.status_code==201
+ id=r.json()['delivery_ids'][0];calls=[]
+ async def uncertain(row):calls.append(row.id);raise TimeoutError()
+ await service.deliver(id,sessions=_Session,sender=uncertain)
+ async with _Session() as db:
+  db.add(EmailDeliveryEvent(event_id=ctx.ids['event_a'],provider_email_id='offline-receipt',message_kind='jp-broadcast:'+id,event_type='email.delivered',status='delivered'));await db.commit()
+  await service.receipts(db)
+  assert (await db.get(Delivery,id)).status=='delivered'
+ await service.deliver(id,sessions=_Session,sender=uncertain)
+ assert calls==[id]

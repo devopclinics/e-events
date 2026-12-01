@@ -2998,6 +2998,49 @@
         "title": "ConfigIn",
         "type": "object"
       },
+      "Consent": {
+        "properties": {
+          "channels": {
+            "items": {
+              "enum": [
+                "sms",
+                "whatsapp"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Channels",
+            "type": "array"
+          },
+          "confirmed_permission": {
+            "default": false,
+            "title": "Confirmed Permission",
+            "type": "boolean"
+          },
+          "phones": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 1000,
+            "minProperties": 1,
+            "title": "Phones",
+            "type": "object"
+          },
+          "request_id": {
+            "maxLength": 80,
+            "minLength": 8,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "phones",
+          "channels"
+        ],
+        "title": "Consent",
+        "type": "object"
+      },
       "ConsentFormOut": {
         "properties": {
           "body": {
@@ -5937,6 +5980,89 @@
           }
         },
         "title": "DonationTransitionIn",
+        "type": "object"
+      },
+      "Draft": {
+        "properties": {
+          "audience": {
+            "enum": [
+              "parent",
+              "volunteer"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "channels": {
+            "items": {
+              "enum": [
+                "email",
+                "sms",
+                "whatsapp"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Channels",
+            "type": "array"
+          },
+          "recipient_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Recipient Ids",
+            "type": "array"
+          },
+          "scope": {
+            "default": "selected",
+            "enum": [
+              "selected",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "whatsapp_template_ref": {
+            "anyOf": [
+              {
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp Template Ref"
+          },
+          "whatsapp_values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Whatsapp Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "audience",
+          "channels",
+          "subject",
+          "body"
+        ],
+        "title": "Draft",
         "type": "object"
       },
       "DueDateRequest": {
@@ -24348,28 +24474,6 @@
         "title": "SelfCheckinSearch",
         "type": "object"
       },
-      "Send": {
-        "additionalProperties": false,
-        "properties": {
-          "body": {
-            "maxLength": 1000,
-            "minLength": 1,
-            "title": "Body",
-            "type": "string"
-          },
-          "request_id": {
-            "format": "uuid",
-            "title": "Request Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "body",
-          "request_id"
-        ],
-        "title": "Send",
-        "type": "object"
-      },
       "SendConsentCopyOut": {
         "properties": {
           "ok": {
@@ -28240,6 +28344,113 @@
         "title": "ZoneUpdate",
         "type": "object"
       },
+      "app__routers__junior_broadcasts__Send": {
+        "properties": {
+          "acknowledge_skips": {
+            "default": false,
+            "title": "Acknowledge Skips",
+            "type": "boolean"
+          },
+          "audience": {
+            "enum": [
+              "parent",
+              "volunteer"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "channels": {
+            "items": {
+              "enum": [
+                "email",
+                "sms",
+                "whatsapp"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Channels",
+            "type": "array"
+          },
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "preview_token": {
+            "maxLength": 64,
+            "minLength": 64,
+            "title": "Preview Token",
+            "type": "string"
+          },
+          "recipient_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Recipient Ids",
+            "type": "array"
+          },
+          "request_id": {
+            "maxLength": 80,
+            "minLength": 8,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "scope": {
+            "default": "selected",
+            "enum": [
+              "selected",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Subject",
+            "type": "string"
+          },
+          "whatsapp_template_ref": {
+            "anyOf": [
+              {
+                "maxLength": 180,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp Template Ref"
+          },
+          "whatsapp_values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 20,
+            "title": "Whatsapp Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "audience",
+          "channels",
+          "subject",
+          "body",
+          "request_id",
+          "preview_token"
+        ],
+        "title": "Send",
+        "type": "object"
+      },
       "app__routers__meetings__Reply": {
         "properties": {
           "response": {
@@ -28324,6 +28535,28 @@
           "request_id"
         ],
         "title": "Reply",
+        "type": "object"
+      },
+      "app__routers__support_web_chat__Send": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "request_id"
+        ],
+        "title": "Send",
         "type": "object"
       }
     },
@@ -45764,6 +45997,315 @@
         "summary": "Update Invite Settings",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/broadcasts/history": {
+      "get": {
+        "operationId": "history_api_events__event_id__junior_broadcasts_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "audience",
+            "required": true,
+            "schema": {
+              "enum": [
+                "parent",
+                "volunteer"
+              ],
+              "title": "Audience",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "History",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/broadcasts/options": {
+      "get": {
+        "operationId": "options_api_events__event_id__junior_broadcasts_options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "audience",
+            "required": true,
+            "schema": {
+              "enum": [
+                "parent",
+                "volunteer"
+              ],
+              "title": "Audience",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Options",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/broadcasts/preview": {
+      "post": {
+        "operationId": "preview_api_events__event_id__junior_broadcasts_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/broadcasts/send": {
+      "post": {
+        "operationId": "send_api_events__event_id__junior_broadcasts_send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__routers__junior_broadcasts__Send"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/broadcasts/volunteer-permissions": {
+      "post": {
+        "operationId": "permissions_api_events__event_id__junior_broadcasts_volunteer_permissions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Consent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Permissions",
+        "tags": [
+          "junior-programme"
         ]
       }
     },
@@ -65314,7 +65856,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Send"
+                "$ref": "#/components/schemas/app__routers__support_web_chat__Send"
               }
             }
           },
@@ -65376,7 +65918,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Send"
+                "$ref": "#/components/schemas/app__routers__support_web_chat__Send"
               }
             }
           },

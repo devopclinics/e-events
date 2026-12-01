@@ -150,6 +150,8 @@ async def tick():
     await asyncio.gather(*(one(row_id) for row_id in ids))
     from .junior_volunteers import tick as volunteer_tick
     await volunteer_tick()
+    from .junior_broadcasts import tick as broadcast_tick
+    await broadcast_tick()
 
 
 async def run():

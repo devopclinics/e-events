@@ -217,15 +217,15 @@
       "id": "quick_messages",
       "role": "Coordination",
       "title": "Choose a saved message and send when needed",
-      "subtitle": "One picker for parent requests and volunteer quick emails.",
+      "subtitle": "Select a few people or everyone, then choose Email, SMS and approved WhatsApp.",
       "tab": "quick_messages",
       "icon": "15",
       "steps": [
-        "Open More → Send a message. Choose Parents / guardians or Volunteers, then a saved message. Personalize the text. Admins can use Save as a reusable message → Save a new copy to keep it for this event.",
-        "For parents, find the child and choose guardians & review. Select verified guardians, check the outgoing preview and confirm. SMS and email start selected; staff reasons remain private unless explicitly included. Custom parent messages use SMS/email; approved default attention templates can use WhatsApp.",
-        "For volunteers, choose a rotation, station, handover or cover message, fill the station and time, and select specific volunteers. Review the recipients and exact email before confirming. Practice records stay paused."
+        "Open More → Send a message. Choose Parents / guardians or Volunteers, then select saved wording or write a message. Admins can save a reusable copy.",
+        "Choose Email, SMS and/or WhatsApp. WhatsApp uses its selected approved utility template, which may differ from the email/SMS text; fill its variables and review each outgoing channel. Select specific recipients, Select visible people, or Everyone for the full event audience.",
+        "Review the people count, per-channel delivery counts and any skipped contacts. Explicitly acknowledge skips before confirming. For volunteer phone channels, record permission for the selected current phone numbers first. Practice deliveries stay paused."
       ],
-      "check": "Saving a message never sends it. Queued is not delivered. Parent requests do not change custody; volunteer messages do not record shift attendance or handover."
+      "check": "Bulk announcements do not change custody, pickup or volunteer attendance. Shared recipients are deduplicated per channel. Everyone includes parents of children not currently at JP and off-duty volunteers. Queued and accepted do not mean delivered."
     }
   ],
   "practice": [

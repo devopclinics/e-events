@@ -9,7 +9,7 @@ import {transformSync} from 'esbuild'
 import {fillMessage} from '../src/components/juniorQuickMessages.mjs'
 const req=createRequire(import.meta.url),mod={exports:{}}
 const Parent=props=>React.createElement('parent-composer',props)
-runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorQuickMessages.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:mod,exports:mod.exports,crypto:globalThis.crypto,RegExp,require:n=>n==='react'?React:n==='./JuniorParentAttention'?{__esModule:true,default:Parent}:n==='./juniorQuickMessages.mjs'?{fillMessage}:n.endsWith('.css')?{}:req(n)})
+runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorSingleChildMessages.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:mod,exports:mod.exports,crypto:globalThis.crypto,RegExp,require:n=>n==='react'?React:n==='./JuniorParentAttention'?{__esModule:true,default:Parent}:n==='./juniorQuickMessages.mjs'?{fillMessage}:n.endsWith('.css')?{}:req(n)})
 const Component=mod.exports.default
 const greeting='Asalamu alaykum. We kindly request that you make your way to the Junior Platform to check in with us regarding your child. Thank you!'
 const defaults=[{id:'parent-attention',audience:'parent',title:'Parent attention',subject:'Please come',body:greeting},{id:'parent-pickup',audience:'parent',title:'Pickup',subject:'Pickup',body:'Please collect {{child_name}} at {{event_name}}.'},{id:'rotation',audience:'volunteer',title:'Resume rotation',subject:'Resume your rotation',body:'Please report to {{station}} at {{time}} for {{event_name}}.'}]

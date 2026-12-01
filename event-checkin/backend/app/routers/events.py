@@ -1325,6 +1325,12 @@ async def toggle_features(
         event.festiome_addon_enabled = bool(body["festiome_addon_enabled"])
     if "planner_enabled" in body:
         event.planner_enabled = bool(body["planner_enabled"])
+    if "junior_program_enabled" in body:
+        if not isinstance(body["junior_program_enabled"], bool):
+            raise HTTPException(422, "junior_program_enabled must be true or false")
+        # Activation preserves classroom configuration, custody records and the
+        # independent guardian-notification setting, just like Junior Settings.
+        event.junior_program_enabled = body["junior_program_enabled"]
     if "engagement_enabled" in body:
         event.engagement_enabled = bool(body["engagement_enabled"])
     if "partner_pairing_enabled" in body:

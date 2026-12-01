@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {api} from '../api'
-const features={rsvp:['RSVP','rsvp_enabled'],selfcheckin:['Self check-in','self_checkin_enabled'],seating:['Seating','seating_enabled'],orders:['Meals','menu_enabled'],logistics:['Deliveries','logistics_enabled'],registry:['Giving','registry_enabled'],speakers:['Speakers','speaker_enabled'],partners:['Partners','partner_enabled'],reminders:['Reminders','reminders_enabled'],access:['Venue access','venue_access_enabled'],festiome:['FestioMe','festiome_addon_enabled'],experience:['Guest experience','experience_enabled'],planner:['Planner','planner_enabled'],live:['Festio Live','engagement_enabled']}
+const features={juniors:['Festio Juniors','junior_program_enabled'],rsvp:['RSVP','rsvp_enabled'],selfcheckin:['Self check-in','self_checkin_enabled'],seating:['Seating','seating_enabled'],orders:['Meals','menu_enabled'],logistics:['Deliveries','logistics_enabled'],registry:['Giving','registry_enabled'],speakers:['Speakers','speaker_enabled'],partners:['Partners','partner_enabled'],reminders:['Reminders','reminders_enabled'],access:['Venue access','venue_access_enabled'],festiome:['FestioMe','festiome_addon_enabled'],experience:['Guest experience','experience_enabled'],planner:['Planner','planner_enabled'],live:['Festio Live','engagement_enabled']}
 export function SetupFeatureControls({event,onRefresh}) {
  const [busy,setBusy]=useState(''),[message,setMessage]=useState('')
  const preferences=event?.setup_preferences

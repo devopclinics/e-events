@@ -86,6 +86,7 @@ function fmtRelTime(iso) {
 /* ── Features & Channels config ────────────────────────────────────── */
 
 const ADDON_TOGGLES = [
+  { key: 'juniors', label: 'Festio Juniors', desc: 'Child drop-off, screening, classrooms, movements and verified pickup.', on: false, settings: [['Open Festio Juniors', '/junior-platform']] },
   { key: 'venueAccess', label: 'Venue Access', desc: 'Zones, multi-zone scans, occupancy analytics.', on: true, settings: [
     ['Zones', '/checkin-redesign?tab=zones'], ['Ticket types', '/checkin-redesign?tab=tickets'],
     ['Assignments', '/checkin-redesign?tab=assign'], ['Rules', '/checkin-redesign?tab=rules'],
@@ -1404,6 +1405,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
 const ROUTE_API_KEY = { invites: 'invite', admission: 'admission', rsvp: 'reminder', approval: 'approval', deliveries: 'logistics' }
 
 const ADDON_FEATURE_KEY = {
+  juniors: 'junior_program_enabled',
   venueAccess: 'venue_access_enabled', seating: 'seating_enabled', partnerPairing: 'partner_pairing_enabled',
   orders: 'menu_enabled', logistics: 'logistics_enabled', registry: 'registry_enabled',
   speakers: 'speaker_enabled', partners: 'partner_enabled', reminders: 'reminders_enabled',
@@ -1914,7 +1916,7 @@ function SettingsTab({ notify, eventId, event, onEventChanged }) {
 
   async function toggleAddon(key, label) {
     const next = !addons[key]
-    if (next && !purchasedAddons.has(ADDON_PLAN_KEY[key])) {
+    if (next && ADDON_PLAN_KEY[key] && !purchasedAddons.has(ADDON_PLAN_KEY[key])) {
       notify(`${label} requires a separate add-on purchase`, true)
       return
     }
@@ -2041,7 +2043,7 @@ function SettingsTab({ notify, eventId, event, onEventChanged }) {
 
       <div className="rr-grid3 cm-toggle-grid">
         {ADDON_TOGGLES.map((a) => {
-          const purchased = purchasedAddons.has(ADDON_PLAN_KEY[a.key])
+          const purchased = !ADDON_PLAN_KEY[a.key] || purchasedAddons.has(ADDON_PLAN_KEY[a.key])
           return <div className="rr-panel cm-toggle-card" key={a.key}>
             <div className="cm-toggle-top">
               <strong>{a.label}</strong>

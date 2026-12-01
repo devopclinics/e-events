@@ -19,7 +19,7 @@ import Outings from '../components/JuniorOutings'
 import {useAuth} from '../context/AuthContext'
 import JuniorParentAttention from '../components/JuniorParentAttention'
 import JuniorHistoryList from '../components/JuniorHistoryList'
-import JuniorMessageCards from '../components/JuniorMessageCards'
+import JuniorGuardianMessages from '../components/JuniorGuardianMessages'
 import {juniorCan,juniorViewChildren} from '../utils/juniorPermissions'
 import './JuniorPlatformPage.css'
 import './JuniorsExperience.css'
@@ -347,7 +347,7 @@ function Workspace({ eventId }) {
       {activeTab==='children'&&overview}
       {activeTab==='outings'&&<Outings config={config} outings={outings} children={children} role={role} call={call} refresh={load} open={open} busy={busy}/>}
       {activeTab==='inventory'&&<Inventory items={items} call={call} refresh={load} busy={busy || config.read_only} tz={event?.timezone}/>}
-      {activeTab==='notifications'&&<section className="jp-panel"><h2>Guardian email and SMS</h2><p>Queued = awaiting processing. Accepted = provider accepted, delivery unconfirmed. Delivered requires a receipt. Paused historical notices are not automatically replayed. Review uncertain outcomes before sending another notice.</p><JuniorHistoryList items={notices} initialCursor={notices.length>=300?notices.at(-1)?.id:null} path="/notifications/history" call={call} buttonLabel="Load older notifications" renderItems={rows=>(<JuniorMessageCards notices={rows} formatTime={value=>stamp(value,event?.timezone)} busy={busy} config={config} onRetry={async n=>{if(!window.confirm('Queue this guardian update now? Confirm the contact and timing are still correct.'))return;try{await call(`/notifications/${n.id}/retry`,'POST');await load()}catch(err){setError(err.message)}}}/>)}/></section>}
+      {activeTab==='notifications'&&<JuniorGuardianMessages notices={notices} formatTime={value=>stamp(value,event?.timezone)} timezone={event?.timezone} busy={busy} config={config} call={call} onRetry={async n=>{if(!window.confirm('Queue this guardian update now? Confirm the contact and timing are still correct.'))return;try{await call(`/notifications/${n.id}/retry`,'POST');await load()}catch(err){setError(err.message)}}}/>}
       {activeTab==='volunteers'&&<JuniorVolunteerHub call={call} busy={busy} timezone={event?.timezone} role={role} config={config} refreshAccess={load}/>}
       {['classroom','programme','supervisor','gala'].includes(activeTab)&&<JuniorProgramme key={activeTab} view={activeTab} call={call} config={config} children={children} onOpenChild={open} onNavigate={chooseTab} eventId={eventId} onLoaded={d=>{if(d.selected_date===d.today)setProgrammeData(d)}}/>}
       {activeTab==='help'&&<JuniorHelp onNavigate={chooseTab} eventId={eventId}/>}

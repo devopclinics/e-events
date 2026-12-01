@@ -19,9 +19,11 @@ import {
 import './MediaLibrary.css'
 import { SharedMediaCollection } from './SharedMedia'
 import { MEDIA_COVERS } from './covers.mjs'
+import { JUNIOR_MEDIA_ASSETS } from './juniorMedia.mjs'
 
 const COLLECTIONS = [
   ['templates', 'Create & reuse', 'A fresh version for every audience.'],
+  ['juniors', 'Juniors guides', 'Step-by-step training, desk references and shareable Junior Platform infographics.'],
   ['invoices', 'Invoices', 'Saved client invoices and PDF downloads.'],
   ['uploads', 'Shared uploads', 'Images and files for every event in your organization.'],
   [
@@ -42,18 +44,18 @@ const historical = (href) =>
     href,
   )
 // Keep source files intact. Outdated materials are excluded from the main collections.
-export const MEDIA_ASSETS = [...PDFS, ...HTML_ASSETS].map((asset) => ({
+export const MEDIA_ASSETS = [...PDFS, ...HTML_ASSETS, ...JUNIOR_MEDIA_ASSETS].map((asset) => ({
   ...asset,
-  collection: /qa-checklist|qa-modules/.test(asset.href)
+  collection: asset.collection || (/qa-checklist|qa-modules/.test(asset.href)
     ? 'internal'
     : historical(asset.href)
       ? 'archive'
-      : 'presentations',
+      : 'presentations'),
 }))
 function groupFiles(assets) {
   const groups = new Map()
   for (const asset of assets) {
-    const key = asset.href.replace(/\.(pdf|html|pptx)$/, '')
+    const key = asset.href.replace(/\.(pdf|html|pptx|png)$/, '')
     if (!groups.has(key)) groups.set(key, { ...asset, formats: [] })
     groups.get(key).formats.push(asset)
   }
@@ -258,7 +260,7 @@ function MediaStudio({ template, onClose }) {
   )
 }
 function FileCard({ asset, onPreview, onCopy, archived = false }) {
-  const stem = asset.filename.replace(/\.(pdf|html|pptx)$/, '')
+  const stem = asset.filename.replace(/\.(pdf|html|pptx|png)$/, '')
   const formats = asset.formats || [asset]
   const previewAsset =
     formats.find((item) => item.type === 'HTML') ||
@@ -292,7 +294,7 @@ function FileCard({ asset, onPreview, onCopy, archived = false }) {
               ? 'Review before sharing'
               : asset.collection === 'internal'
                 ? 'Team use'
-                : 'Client-specific'}
+                : asset.collection === 'juniors' ? 'Public guide' : 'Client-specific'}
           </span>
         </div>
         <h3>
@@ -442,7 +444,7 @@ export default function MediaLibrary() {
               placeholder="Find something useful…"
             />
           </label>
-          {['presentations', 'archive'].includes(collection) && (
+          {['presentations', 'archive', 'juniors'].includes(collection) && (
             <label>
               <span className="sr-only">File format</span>
               <select
@@ -453,6 +455,7 @@ export default function MediaLibrary() {
                 <option>HTML</option>
                 <option>PDF</option>
                 <option>PPTX</option>
+                {collection === 'juniors' && <option>PNG</option>}
               </select>
             </label>
           )}
@@ -519,7 +522,7 @@ export default function MediaLibrary() {
           </aside>
         </>
       )}
-      {['presentations', 'archive'].includes(collection) && (
+      {['presentations', 'archive', 'juniors'].includes(collection) && (
         <>
           {collection === 'archive' && (
             <div className="ml-notice">
@@ -708,7 +711,7 @@ export default function MediaLibrary() {
             </button>
           </div>
           <p className="ml-small ml-preview-caption">
-            {preview.type === 'PNG'
+            {preview.collection === 'juniors' ? 'Public Festio Juniors resource. Anyone with the file link can open it.' : preview.type === 'PNG'
               ? 'Reference image. Check that the screen is current before sharing.'
               : 'Source material. Review all client details and terms before sharing.'}
           </p>

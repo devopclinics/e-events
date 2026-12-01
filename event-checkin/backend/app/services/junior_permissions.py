@@ -1,14 +1,14 @@
 """Two event-local roles with explicit operational permissions; legacy grants retain their scope."""
 from typing import Literal
 from pydantic import BaseModel,Field
-Permission=Literal['checkin','children','support','outings','inventory','messages','volunteers','reconcile']
+Permission=Literal['checkin','children','support','outings','inventory','messages','volunteers','reconcile','attention']
 Role=Literal['admin','volunteer','scanner','intake','support','inventory','supervisor']
-CATALOG={'checkin':'Check-in, pickup & movements','children':'Add/correct children & guardians','support':'Support desks & restricted notes','outings':'Create & manage outings','inventory':'Manage inventory','messages':'Guardian contacts & notification history','volunteers':'Coordinate volunteers & shifts','reconcile':'Resolve previous-day movement records'}
+CATALOG={'attention':'Request parent attention','checkin':'Check-in, pickup & movements','children':'Add/correct children & guardians','support':'Support desks & restricted notes','outings':'Create & manage outings','inventory':'Manage inventory','messages':'Guardian contacts & notification history','volunteers':'Coordinate volunteers & shifts','reconcile':'Resolve previous-day movement records'}
 ALL=set(CATALOG)
 LEGACY={'scanner':{'checkin'},'intake':{'checkin','children','messages'},'support':{'checkin','support'},'inventory':{'inventory'},'supervisor':set(ALL)}
 class Grant(BaseModel):
     role:Literal['admin','volunteer']='volunteer'
-    permissions:list[Permission]=Field(default_factory=lambda:['checkin'],max_length=8)
+    permissions:list[Permission]=Field(default_factory=lambda:['checkin'],max_length=9)
 class Principal(str):
     def __new__(cls,value,permissions,admin=False):
         obj=super().__new__(cls,value);obj.permissions=set(permissions);obj.admin=admin;return obj
@@ -26,7 +26,7 @@ def principal(value,owner=False):
 def can(role,permission):
     p=role if isinstance(role,Principal) else principal(role)
     if not p:return False
-    if permission=='view_children':return bool(p.permissions & {'checkin','children','support','outings','messages','reconcile'})
+    if permission=='view_children':return bool(p.permissions & {'checkin','children','support','outings','messages','reconcile','attention'})
     if permission=='reconcile':return 'reconcile' in p.permissions
     return permission in p.permissions
 

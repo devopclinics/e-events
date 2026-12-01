@@ -27,7 +27,7 @@ export interface AccessIn {
   event_user_ids: (string)[]
   expected_versions: Record<string, number>
   notify_email?: boolean
-  permissions?: ('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile')[]
+  permissions?: ('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile' | 'attention')[]
   request_id: string
   role: 'admin' | 'volunteer'
 }
@@ -221,6 +221,17 @@ export interface AttendeeInput {
   phone?: (string) | null
   sms_consent?: boolean
   whatsapp_consent?: boolean
+}
+
+export interface AttentionIn {
+  channels?: ('email' | 'sms' | 'whatsapp')[]
+  confirmed?: boolean
+  contact_ids: (string)[]
+  include_reason?: boolean
+  note?: (string) | null
+  reason_key?: 'general' | 'diaper' | 'comfort' | 'clothing' | 'other'
+  request_id: string
+  whatsapp_template_ref?: (string) | null
 }
 
 export interface Authority {
@@ -1612,7 +1623,7 @@ export interface GateScanResult {
 }
 
 export interface Grant {
-  permissions?: ('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile')[]
+  permissions?: ('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile' | 'attention')[]
   role?: 'admin' | 'volunteer'
 }
 
@@ -2872,7 +2883,7 @@ export interface PersonIn {
   classrooms?: (string)[]
   email: string
   name: string
-  permissions?: (('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile')[]) | null
+  permissions?: (('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile' | 'attention')[]) | null
   phone?: (string) | null
   role?: 'admin' | 'volunteer' | 'scanner' | 'intake' | 'support' | 'inventory' | 'supervisor'
 }

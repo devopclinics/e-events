@@ -21,7 +21,7 @@ class PersonIn(BaseModel):
     email:EmailStr
     phone:str|None=Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
     role:Role='scanner'
-    permissions:list[Permission]|None=Field(default=None,max_length=8)
+    permissions:list[Permission]|None=Field(default=None,max_length=9)
     classrooms:list[str]=Field(default_factory=list,max_length=30)
     @model_validator(mode='after')
     def permission_role(self):
@@ -140,7 +140,7 @@ async def bulk_assign(event_id:str,body:AssignIn,db=Depends(get_db),actor=Depend
 
 class AccessIn(Selection):
     role:Literal['admin','volunteer']
-    permissions:list[Permission]=Field(default_factory=lambda:['checkin'],max_length=8)
+    permissions:list[Permission]=Field(default_factory=lambda:['checkin'],max_length=9)
     expected_versions:dict[str,int]
     notify_email:bool=True
 

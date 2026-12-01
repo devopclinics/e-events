@@ -1,7 +1,7 @@
 """Event-scoped Junior Programme extensions of shared Guest List identities."""
 import uuid
 from datetime import datetime
-from sqlalchemy import String, Text, Boolean, Integer, DateTime, JSON, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Text, Boolean, Integer, DateTime, JSON, ForeignKey, UniqueConstraint, CheckConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
@@ -110,11 +110,30 @@ class JuniorOutingMember(Base):
     returned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class JuniorNotification(Base):
-    __tablename__ = 'junior_notifications'
+class JuniorAttentionRequest(Base):
+    __tablename__ = 'junior_attention_requests'
+    __table_args__ = (UniqueConstraint('event_id', 'request_id', name='uq_junior_attention_request'),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
-    movement_id: Mapped[str] = mapped_column(ForeignKey('junior_movements.id', ondelete='CASCADE'), index=True)
+    child_id: Mapped[str] = mapped_column(ForeignKey('junior_children.id', ondelete='CASCADE'), index=True)
+    actor_id: Mapped[str] = mapped_column(String(36))
+    request_id: Mapped[str] = mapped_column(String(80))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(String(300))
+    include_reason: Mapped[bool] = mapped_column(Boolean, default=False)
+    body: Mapped[str] = mapped_column(Text)
+    template_values: Mapped[dict] = mapped_column(JSON)
+    whatsapp_template_ref: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class JuniorNotification(Base):
+    __tablename__ = 'junior_notifications'
+    __table_args__ = (CheckConstraint('(movement_id IS NULL) <> (attention_request_id IS NULL)', name='ck_junior_notice_source'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    movement_id: Mapped[str | None] = mapped_column(ForeignKey('junior_movements.id', ondelete='CASCADE'), index=True, nullable=True)
+    attention_request_id: Mapped[str | None] = mapped_column(ForeignKey('junior_attention_requests.id', ondelete='CASCADE', name='fk_junior_notice_attention'), index=True, nullable=True)
     contact_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     channel: Mapped[str] = mapped_column(String(10))
     recipient: Mapped[str | None] = mapped_column(String(255), nullable=True)

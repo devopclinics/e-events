@@ -3,11 +3,11 @@ import logging
 import asyncio
 from datetime import datetime, timedelta
 from html import escape
-from sqlalchemy import select
+from sqlalchemy import select, case
 from ..database import AsyncSessionLocal
 from ..config import settings
 from ..models import Event, EmailDeliveryEvent, MessageCreditLedger
-from ..junior_models import JuniorConfig, JuniorContact, JuniorNotification
+from ..junior_models import JuniorConfig, JuniorContact, JuniorNotification, JuniorAttentionRequest
 from ..entitlements import reserve_message_credit, last_credit_ledger_id, can_use_paid_channels
 from .public_event_policy import event_communications_blocked
 from .junior_practice import is_practice
@@ -22,12 +22,15 @@ logger=logging.getLogger(__name__)
 
 async def transport(row):
     if row.channel=='email':
-        ok=await send_simple_email(row.recipient,'Festio Juniors update',f'<p>{escape(row.body)}</p>',
+        ok=await send_simple_email(row.recipient,'Please come to the Junior Platform' if row.attention_request_id else 'Festio Juniors update',f'<p>{escape(row.body)}</p>',
             event_id=row.event_id,message_kind='junior:'+row.id)
         return {'accepted':bool(ok)}
     context=messaging._event_context.set(row.event_id)
     try:
-        result=await messaging.send_custom_sms(phone=row.recipient,body=row.body)
+        if row.channel=='whatsapp':
+            result=await messaging.send_custom_template_whatsapp(phone=row.recipient,template_ref=row._attention_template_ref,
+                params=row._attention_params,var_keys=row._attention_keys)
+        else:result=await messaging.send_custom_sms(phone=row.recipient,body=row.body)
     finally:
         messaging._event_context.reset(context)
     if not isinstance(result,dict):return {'accepted':False}
@@ -40,39 +43,54 @@ async def deliver(notification_id, sessions=None, sender=None):
     sessions=sessions or AsyncSessionLocal
     sender=sender or transport
     async with sessions() as db:
-        row=await db.scalar(select(JuniorNotification).where(JuniorNotification.id==notification_id).with_for_update(skip_locked=True))
+        initial=await db.get(JuniorNotification,notification_id)
+        if not initial:return
+        event=await db.scalar(select(Event).where(Event.id==initial.event_id).with_for_update())
+        row=await db.scalar(select(JuniorNotification).where(JuniorNotification.id==notification_id).with_for_update(skip_locked=True).execution_options(populate_existing=True))
         if not row or row.status!='queued':return
-        event=await db.scalar(select(Event).where(Event.id==row.event_id).with_for_update())
         earlier=await db.scalar(select(JuniorNotification.id).where(
             JuniorNotification.event_id==row.event_id,JuniorNotification.contact_id==row.contact_id,
             JuniorNotification.channel==row.channel,JuniorNotification.status.in_(['queued','sending']),
             JuniorNotification.created_at<row.created_at).limit(1))
-        if earlier:return
+        if earlier and not row.attention_request_id:return
         config=await db.get(JuniorConfig,row.event_id)
         contact=await db.get(JuniorContact,row.contact_id) if row.contact_id else None
         child=await db.get(JuniorChild,contact.child_id) if contact else None
         if event and contact and child:
             await shared.refresh_contact(event,child,contact,db)
         reason=None
-        if is_practice(event):reason='Practice events never send guardian messages'
-        elif not event or not event.junior_program_enabled or not config or not config.notifications_enabled:
-            reason='Junior Programme sending is paused'
-        elif await event_communications_blocked(event,db):reason='Event communications are blocked'
-        elif row.created_at < datetime.utcnow()-timedelta(hours=24):reason='Historical update expired; review instead of sending'
-        elif not contact or not contact.notify:reason='Guardian notifications no longer authorized'
-        elif row.recipient!=getattr(contact,'email' if row.channel=='email' else 'phone'):reason='Guardian contact changed; review recipient'
-        elif not row.recipient:reason='Missing guardian contact'
-        elif row.channel in (event.blocked_messaging_channels or []):reason='Channel blocked'
-        elif not recipient_allowed(row.channel,row.recipient):reason='Recipient blocked by outbound policy'
-        elif row.channel=='email' and sender is transport and not (settings.resend_api_key or settings.smtp_host or (settings.bird_email_api_base and settings.bird_access_key and settings.bird_workspace_id)):
-            reason='Email provider setup required'
-        elif row.channel=='sms' and not contact.sms_consent:reason='Guardian SMS permission not recorded'
-        elif row.channel=='sms' and not messaging._channel_ready('sms',row.recipient):reason='SMS provider setup required'
-        elif row.channel=='sms' and not can_use_paid_channels(event):reason='Paid messaging is not available'
+        request=await db.get(JuniorAttentionRequest,row.attention_request_id) if row.attention_request_id else None
+        if row.attention_request_id:
+            from . import junior_attention as attention
+            if not event or not contact or not child:reason='Guardian or child record is no longer available'
+            elif is_practice(event):reason='Practice events never send guardian messages'
+            else:
+                reason=await attention.delivery_blocker(event,child,contact,row,request,db,providers=sender is transport)
+                if not reason and row.channel=='whatsapp':
+                    approved=await attention.template(event,request.whatsapp_template_ref,request.include_reason,db)
+                    row._attention_template_ref=request.whatsapp_template_ref
+                    row._attention_keys=list(approved.variables)
+                    row._attention_params=[request.template_values[key] for key in approved.variables]
+        else:
+            if is_practice(event):reason='Practice events never send guardian messages'
+            elif not event or not event.junior_program_enabled or not config or not config.notifications_enabled:
+                reason='Junior Programme sending is paused'
+            elif await event_communications_blocked(event,db):reason='Event communications are blocked'
+            elif row.created_at < datetime.utcnow()-timedelta(hours=24):reason='Historical update expired; review instead of sending'
+            elif not contact or not contact.notify:reason='Guardian notifications no longer authorized'
+            elif row.recipient!=getattr(contact,'email' if row.channel=='email' else 'phone'):reason='Guardian contact changed; review recipient'
+            elif not row.recipient:reason='Missing guardian contact'
+            elif row.channel in (event.blocked_messaging_channels or []):reason='Channel blocked'
+            elif not recipient_allowed(row.channel,row.recipient):reason='Recipient blocked by outbound policy'
+            elif row.channel=='email' and sender is transport and not (settings.resend_api_key or settings.smtp_host or (settings.bird_email_api_base and settings.bird_access_key and settings.bird_workspace_id)):
+                reason='Email provider setup required'
+            elif row.channel=='sms' and not contact.sms_consent:reason='Guardian SMS permission not recorded'
+            elif row.channel=='sms' and not messaging._channel_ready('sms',row.recipient):reason='SMS provider setup required'
+            elif row.channel=='sms' and not can_use_paid_channels(event):reason='Paid messaging is not available'
         if reason:
             row.status='setup_required';row.error=reason
             await db.commit();return
-        if not await reserve_message_credit(event,row.channel,db=db,reason='junior_update',provider_message_id='junior:'+row.id):
+        if not await reserve_message_credit(event,row.channel,db=db,reason='junior_parent_attention' if row.attention_request_id else 'junior_update',provider_message_id='junior:'+row.id):
             row.status='setup_required';row.error='Message credits required'
             await db.commit();return
         row.ledger_id=last_credit_ledger_id(event)
@@ -122,7 +140,7 @@ async def receipts(db):
 async def tick():
     async with AsyncSessionLocal() as db:
         await receipts(db)
-        ids=(await db.scalars(select(JuniorNotification.id).where(JuniorNotification.status=='queued').order_by(JuniorNotification.created_at).limit(20))).all()
+        ids=(await db.scalars(select(JuniorNotification.id).where(JuniorNotification.status=='queued').order_by(case((JuniorNotification.attention_request_id.is_not(None),0),else_=1),JuniorNotification.created_at).limit(20))).all()
     semaphore=asyncio.Semaphore(4)
     async def one(row_id):
         async with semaphore:

@@ -17,6 +17,7 @@ import JuniorMobileNavigation from '../components/JuniorMobileNavigation'
 import JuniorScreeningFields from '../components/JuniorScreeningFields'
 import Outings from '../components/JuniorOutings'
 import {useAuth} from '../context/AuthContext'
+import JuniorParentAttention from '../components/JuniorParentAttention'
 import JuniorHistoryList from '../components/JuniorHistoryList'
 import JuniorMessageCards from '../components/JuniorMessageCards'
 import {juniorCan,juniorViewChildren} from '../utils/juniorPermissions'
@@ -113,6 +114,7 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
   const releasedToday=child.location==='released'&&child.started_today&&!child.prior_day_unresolved
   const pickup=releasedToday?[...child.history].filter(m=>m.action==='release').sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at))[0]:null
   const titles={...actionTitles,complete:'Released — pickup completed',dropoff:releasedToday?'Record same-day re-entry':actionTitles.dropoff,convention_checkin:config.ncnmo_programme?"Platform check-in":actionTitles.convention_checkin}
+  const [showAttention,setShowAttention]=useState(false)
   const [saving,setSaving]=useState(false)
   const busy=externalBusy||saving
   const [mode, setMode] = useState(()=>sessionContext?.sessionId?'dropoff':outingContext?.action||childMode(child,config))
@@ -160,6 +162,8 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
   }
   return <section ref={detailRef} className="jp-panel jp-detail" aria-label="Child record">
     <div className="jp-row jp-detail-heading"><div><span className="jp-eyebrow">Child record · {child.reference || 'Guest List'}</span><h2>{child.name}</h2>{config.can_open_guest_list&&<Link to={'/guests-redesign?guest='+child.guest_id}>Shared Guest List record</Link>}{child.session_name&&<p className="jp-notice">Custody session: {child.session_name}</p>}<p>{child.age_group} · {child.classroom || 'Awaiting classroom assignment'}</p></div><Button busy={busy && !config.read_only} type="button" className="jp-close" onClick={close} aria-label="Close child record"><Icon name="plus"/>Close</Button></div>
+    {(juniorCan(config,'attention')||juniorCan(config,'messages'))&&<Button type="button" className="jp-parent-attention-action jp-primary" busy={busy||config.read_only} onClick={()=>setShowAttention(true)}>Request parent attention</Button>}
+    {showAttention&&<WorkspaceDialog title={'Parent attention: '+child.name} onClose={()=>{if(!busy)setShowAttention(false)}}><JuniorParentAttention child={child} call={call} onClose={()=>{if(!busy)setShowAttention(false)}}/></WorkspaceDialog>}
     {saved&&<p className="jp-success jp-saved-feedback" role="status"><Icon name="check" size={17}/>{saved}</p>}
     {releasedToday&&<section className="jp-released-summary" aria-label="Pickup complete"><span className="jp-eyebrow">Pickup complete</span><h3><Icon name="check" size={22}/>Released</h3><p>{pickup?<>Picked up <time dateTime={pickup.occurred_at.endsWith('Z')?pickup.occurred_at:pickup.occurred_at+'Z'}>{stamp(pickup.occurred_at,tz)}</time>{pickup.adult_name&&<> · {pickup.adult_name}</>}</>:'Pickup time unavailable. Review the movement history.'}</p><p>This child is no longer in JP custody. Record same-day re-entry only if an adult brings them back for another supervised session today. Verify the adult and confirm screening and wristbands again.</p></section>}
     <section className="jp-day-status" aria-label="Daily check-in status"><div className="jp-row"><strong>Today · {child.today}</strong><span className={'jp-status '+(child.convention_admitted?'jp-classroom':'jp-support_desk')}>{config.ncnmo_programme?'Platform':'Convention'}: {child.convention_admitted?'Checked in':'Not checked in'}</span></div><p>{releasedToday?'Pickup is complete for today. No further action is needed unless the child returns.':beforeDropoff?`${config.ncnmo_programme?'Day 0: Platform check-in only. Daily':'Convention check-in only.'} JP drop-off begins ${config.dropoff_start_date}.`:needsConvention?(config.ncnmo_programme?'Complete Platform check-in before daily JP drop-off.':'Complete convention check-in before JP drop-off.'):child.started_today?'Today’s JP drop-off is recorded.':'A fresh JP drop-off is required for today.'}{child.programme_date&&' Last programme day: '+child.programme_date+'.'}</p></section>

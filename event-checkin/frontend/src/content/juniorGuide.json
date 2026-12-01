@@ -198,6 +198,20 @@
         "When named sessions are enabled, choose the correct current session at drop-off. A child already in custody cannot begin another drop-off. Do not change historical sessions; preserve their audit trail."
       ],
       "check": "Draft preview is not publication. A timetable never proves attendance, a reminder never proves shift arrival, and a drop-off never grants pickup authorization."
+    },
+    {
+      "id": "attention",
+      "role": "Coordination",
+      "title": "Request parent / guardian attention",
+      "subtitle": "Send the discreet default, with the reason private unless staff include it.",
+      "tab": "children",
+      "icon": "JP",
+      "steps": [
+        "Open the correct child’s record and choose Request parent attention. Select verified guardians and the reason; SMS and email start selected.",
+        "Keep the reason private by default. If staff choose to share it, select Include the reason in the parent’s message and review the exact outgoing preview. WhatsApp needs consent and an approved matching template.",
+        "Review recipients and channels, then confirm. Check delivery status. Practice requests stay paused and do not contact parents."
+      ],
+      "check": "A request for parent attention does not record pickup or change custody. Verify the adult in person when they arrive."
     }
   ],
   "practice": [

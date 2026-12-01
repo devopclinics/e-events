@@ -794,7 +794,7 @@ async def outing_close(event_id: str, outing_id: str, db=Depends(get_db), actor=
 async def notifications(event_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
     await access(event_id,actor,db,permission='messages',write=False)
     rows=(await db.scalars(select(JuniorNotification).where(JuniorNotification.event_id==event_id).order_by(JuniorNotification.created_at.desc(),JuniorNotification.id.desc()).limit(300))).all()
-    return [{k:getattr(row,k) for k in ('id','movement_id','channel','recipient','body','status','error','provider_id','created_at')} for row in rows]
+    return [{k:getattr(row,k) for k in ('id','movement_id','attention_request_id','channel','recipient','body','status','error','provider_id','created_at')} for row in rows]
 
 
 @router.get('/notifications/history')
@@ -803,7 +803,7 @@ async def notification_history(event_id: str, before_id: str | None = None,
     await access(event_id,actor,db,permission='messages',write=False)
     rows,cursor=await history_page(db,JuniorNotification,[JuniorNotification.event_id==event_id],
         JuniorNotification.created_at,before_id=before_id,limit=limit)
-    return {'items':[{k:getattr(row,k) for k in ('id','movement_id','channel','recipient','body','status','error','provider_id','created_at')} for row in rows],
+    return {'items':[{k:getattr(row,k) for k in ('id','movement_id','attention_request_id','channel','recipient','body','status','error','provider_id','created_at')} for row in rows],
             'next_cursor':cursor}
 
 
@@ -812,6 +812,8 @@ async def retry_notice(event_id: str, notification_id: str, db=Depends(get_db), 
     event,config,_,_=await access(event_id,actor,db,permission='messages')
     row=await db.scalar(select(JuniorNotification).where(JuniorNotification.id==notification_id,JuniorNotification.event_id==event_id).with_for_update())
     if not row:raise HTTPException(404,'Notification not found')
+    if row.attention_request_id:
+        raise HTTPException(409,'Review the child’s current attention need and create a new parent attention request.')
     if row.status not in ('setup_required','paused') or row.attempted_at:
         raise HTTPException(409,'Only unattempted notices may be queued. Reconcile attempted provider outcomes first.')
     if (datetime.utcnow()-row.created_at).total_seconds()>86400:raise HTTPException(409,'This historical notice has expired')
@@ -911,3 +913,6 @@ router.include_router(volunteer_router)
 
 from .junior_team import router as team_router
 router.include_router(team_router)
+
+from .junior_attention import router as attention_router
+router.include_router(attention_router)

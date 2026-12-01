@@ -227,7 +227,9 @@ export interface AttentionIn {
   channels?: ('email' | 'sms' | 'whatsapp')[]
   confirmed?: boolean
   contact_ids: (string)[]
+  custom_message?: (string) | null
   include_reason?: boolean
+  message_subject?: (string) | null
   note?: (string) | null
   reason_key?: 'general' | 'diaper' | 'comfort' | 'clothing' | 'other'
   request_id: string
@@ -4184,6 +4186,14 @@ export interface TaskOut {
   status?: string
   title: string
   updated_at: string
+}
+
+export interface TemplateIn {
+  audience: 'parent' | 'volunteer'
+  body: string
+  id: string
+  subject: string
+  title: string
 }
 
 export interface TemplatePreviewRequest {

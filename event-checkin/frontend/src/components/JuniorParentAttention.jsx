@@ -1,13 +1,13 @@
 import {useEffect,useRef,useState} from 'react'
 import JuniorHistoryList from './JuniorHistoryList'
 import './JuniorParentAttention.css'
-import './JuniorParentAttention.css'
 const channelNames={sms:'SMS',email:'Email',whatsapp:'WhatsApp'}
-export default function JuniorParentAttention({child,call,onClose}){
+export default function JuniorParentAttention({child,call,onClose,initialMessage='',initialSubject=''}){
  const base='/children/'+child.id+'/attention'
  const [data,setData]=useState(null),[history,setHistory]=useState({items:[],next_cursor:null})
  const [contacts,setContacts]=useState([]),[channels,setChannels]=useState(['sms','email'])
  const [reasonKey,setReasonKey]=useState('general'),[note,setNote]=useState(''),[includeReason,setIncludeReason]=useState(false)
+ const customMessage=initialMessage
  const [templateChoice,setTemplateChoice]=useState(''),[review,setReview]=useState(false),[sending,setSending]=useState(false),[error,setError]=useState(''),[recorded,setRecorded]=useState(null)
  const attempt=useRef(null),inFlight=useRef(false),alive=useRef(true)
  async function load(){
@@ -25,17 +25,20 @@ export default function JuniorParentAttention({child,call,onClose}){
  const approved=data.templates.filter(t=>t.status==='approved'&&!!t.includes_reason===includeReason&&t.ref)
  const selectedTemplate=approved.find(t=>t.ref===templateChoice)||approved[0]
  const selected=data.contacts.filter(c=>contacts.includes(c.id))
- const blockers=[data.presence_blocker,...selected.flatMap(c=>channels.map(channel=>c.blockers[channel]?c.name+': '+c.blockers[channel]:null)),channels.includes('whatsapp')&&!selectedTemplate?'An approved WhatsApp template is required for this message.':null].filter(Boolean)
+ const blockers=[data.presence_blocker,...selected.flatMap(c=>channels.map(channel=>c.blockers[channel]?c.name+': '+c.blockers[channel]:null)),channels.includes('whatsapp')&&!selectedTemplate?'An approved WhatsApp template is required for this message.':null,customMessage&&channels.includes('whatsapp')?'Custom messages use email and SMS. Use the approved default for WhatsApp.':null,initialMessage&&!customMessage.trim()?'Enter the parent message.':null].filter(Boolean)
  if(!selected.length)blockers.push('Choose at least one verified guardian.')
  if(!channels.length)blockers.push('Choose at least one channel.')
  if(!reason)blockers.push('Type the reason for this attention request.')
  const context={event_name:data.event_name,child_name:data.child_name,attention_reason:reason}
- const preview=(includeReason?data.reason_template:data.generic_template).replace(/{{\s*(\w+)\s*}}/g,(_,key)=>context[key]||'')
+ const source=customMessage?'Event: {{event_name}}\nChild: {{child_name}}\n\n'+customMessage+(includeReason?'\n\nReason: {{attention_reason}}\n\nJunior Platform Team':''):includeReason?data.reason_template:data.generic_template
+ const preview=source.replace(/{{\s*(\w+)\s*}}/g,(_,key)=>context[key]||'')
  const toggle=(items,key)=>items.includes(key)?items.filter(x=>x!==key):[...items,key]
  async function send(){
   if(inFlight.current||blockers.length)return
   inFlight.current=true;setSending(true);setError('')
   const body={contact_ids:contacts,channels,reason_key:reasonKey,note:note.trim()||null,include_reason:includeReason,whatsapp_template_ref:channels.includes('whatsapp')?selectedTemplate?.ref:null,confirmed:true}
+  if(customMessage)body.custom_message=customMessage
+  if(initialSubject)body.message_subject=initialSubject
   const signature=JSON.stringify(body)
   if(!attempt.current||attempt.current.signature!==signature)attempt.current={signature,id:crypto.randomUUID()}
   try{
@@ -60,7 +63,7 @@ export default function JuniorParentAttention({child,call,onClose}){
    <label>Attention needed<select aria-label="Attention needed" value={reasonKey} onChange={e=>{setReasonKey(e.target.value);setNote('')}}>{data.reasons.map(r=><option value={r.key} key={r.key}>{r.label}</option>)}</select></label>
    <label>{includeReason?'Reason to include (optional override)':'Staff-only reason (optional override)'}<textarea aria-label="Attention reason" maxLength={300} value={note} onChange={e=>setNote(e.target.value)} placeholder={data.reasons.find(r=>r.key===reasonKey)?.text||'Type the reason'}/></label>
    <label className="jp-check"><input type="checkbox" checked={includeReason} onChange={e=>setIncludeReason(e.target.checked)}/>Include the reason in the parent’s message</label>
-   <fieldset><legend>Send by</legend>{Object.entries(channelNames).map(([key,label])=><label className="jp-check" key={key}><input type="checkbox" checked={channels.includes(key)} disabled={key==='whatsapp'&&!approved.length&&!channels.includes(key)} onChange={()=>setChannels(toggle(channels,key))}/>{label}{key==='whatsapp'&&!approved.length&&<small>Awaiting approval of the {includeReason?'reason-inclusive':'default'} template</small>}</label>)}</fieldset>
+   <fieldset><legend>Send by</legend>{Object.entries(channelNames).map(([key,label])=><label className="jp-check" key={key}><input type="checkbox" checked={channels.includes(key)} disabled={key==='whatsapp'&&(!!customMessage||!approved.length)&&!channels.includes(key)} onChange={()=>setChannels(toggle(channels,key))}/>{label}{key==='whatsapp'&&!!customMessage&&<small>Custom messages use email and SMS</small>}{key==='whatsapp'&&!customMessage&&!approved.length&&<small>Awaiting approval of the {includeReason?'reason-inclusive':'default'} template</small>}</label>)}</fieldset>
    {channels.includes('whatsapp')&&<label>Approved WhatsApp template<select aria-label="WhatsApp attention template" value={selectedTemplate?.ref||''} onChange={e=>setTemplateChoice(e.target.value)}>{approved.map(t=><option value={t.ref} key={t.ref}>{t.name}</option>)}</select></label>}
    {!approved.length&&<p className="jp-muted">WhatsApp becomes available after the matching message template is approved.</p>}
    {channels.includes('whatsapp')&&!!approved.length&&<label>WhatsApp template<select aria-label="WhatsApp template" value={selectedTemplate?.ref||''} onChange={e=>setTemplateChoice(e.target.value)}>{approved.map(t=><option key={t.ref} value={t.ref}>{t.name}</option>)}</select></label>}

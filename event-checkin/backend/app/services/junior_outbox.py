@@ -22,7 +22,7 @@ logger=logging.getLogger(__name__)
 
 async def transport(row):
     if row.channel=='email':
-        ok=await send_simple_email(row.recipient,'Please come to the Junior Platform' if row.attention_request_id else 'Festio Juniors update',f'<p>{escape(row.body)}</p>',
+        ok=await send_simple_email(row.recipient,getattr(row,'_attention_subject','Please come to the Junior Platform') if row.attention_request_id else 'Festio Juniors update',f'<p>{escape(row.body)}</p>',
             event_id=row.event_id,message_kind='junior:'+row.id)
         return {'accepted':bool(ok)}
     context=messaging._event_context.set(row.event_id)
@@ -60,6 +60,7 @@ async def deliver(notification_id, sessions=None, sender=None):
             await shared.refresh_contact(event,child,contact,db)
         reason=None
         request=await db.get(JuniorAttentionRequest,row.attention_request_id) if row.attention_request_id else None
+        if request:row._attention_subject=request.template_values.get('message_subject','Please come to the Junior Platform')
         if row.attention_request_id:
             from . import junior_attention as attention
             if not event or not contact or not child:reason='Guardian or child record is no longer available'

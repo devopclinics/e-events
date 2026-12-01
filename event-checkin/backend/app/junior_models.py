@@ -18,6 +18,7 @@ class JuniorConfig(Base):
     staff: Mapped[dict] = mapped_column(JSON, default=dict)
     notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     volunteer_reminders_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    message_templates: Mapped[list] = mapped_column(JSON, default=list, server_default='[]')
 
 
 class JuniorAudit(Base):

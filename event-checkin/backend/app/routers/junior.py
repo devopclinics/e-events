@@ -916,3 +916,6 @@ router.include_router(team_router)
 
 from .junior_attention import router as attention_router
 router.include_router(attention_router)
+
+from .junior_message_templates import router as message_templates_router
+router.include_router(message_templates_router)

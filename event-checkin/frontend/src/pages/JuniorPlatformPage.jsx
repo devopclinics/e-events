@@ -20,6 +20,7 @@ import {useAuth} from '../context/AuthContext'
 import JuniorParentAttention from '../components/JuniorParentAttention'
 import JuniorHistoryList from '../components/JuniorHistoryList'
 import JuniorGuardianMessages from '../components/JuniorGuardianMessages'
+import JuniorQuickMessages from '../components/JuniorQuickMessages'
 import {juniorCan,juniorViewChildren} from '../utils/juniorPermissions'
 import './JuniorPlatformPage.css'
 import './JuniorsExperience.css'
@@ -273,6 +274,7 @@ function Workspace({ eventId }) {
   const [tab, setTab] = useState('overview'), [query, setQuery] = useState(''), [location, setLocation] = useState('all'), [camera, setCamera] = useState(false)
   const [child, setChild] = useState(null), [panel, setPanel] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false), [success, setSuccess] = useState('')
   const [resourcesReady,setResourcesReady]=useState(false)
+  const [quickMessageRecipients,setQuickMessageRecipients]=useState(null)
   const mounted = useRef(true)
   useEffect(()=>{const key=e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.querySelector('dialog[open]')){e.preventDefault();searchRef.current?.focus()}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[])
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
@@ -302,10 +304,10 @@ function Workspace({ eventId }) {
   if(!config)return <section className="jp-panel jp-loading" role="status"><Icon name="shield" size={32}/><h2>{error ? 'Unable to load Festio Juniors' : 'Getting your workspace ready…'}</h2>{error&&<><p>{error}</p><Button onClick={load}>Try again</Button></>}</section>
   if(config.enabled&&config.role&&!resourcesReady)return <main className="jp-workspace"><section className="jp-panel jp-loading" role="status"><Icon name="shield" size={32}/><h2>{error?'Unable to load workspace':'Loading your event workspace…'}</h2><p>{error||'Getting current headcounts and available tasks.'}</p>{error&&<Button onClick={load}>Try again</Button>}</section></main>
   const role=config.role, intake=juniorCan(config,'children') && !config.read_only
-  const tabs=[['overview','Overview'],...(config.programme_configured?[['classroom','My classroom'],['programme','Programme'],...(juniorViewChildren(config)?[['gala','Gala childcare']]:[]),...(config.can_configure||juniorCan(config,'volunteers')||juniorCan(config,'reconcile')?[['supervisor','Supervisor']]:[])]:config.can_configure?[['programme','Programme setup']]:[]),...(juniorViewChildren(config)?[['children','Children & movements'],['referrals','Support desks'],['outings','Outings']]:[]),...(juniorCan(config,'inventory')?[['inventory','Inventory']]:[]),...(juniorCan(config,'messages')?[['notifications','Notifications']]:[]),['guide','Volunteer guide'],['help','Help & flow'],['volunteers',juniorCan(config,'volunteers')?'Volunteers':'My shifts'],...(config.can_configure?[['settings','Settings']]:[])]
+  const tabs=[['overview','Overview'],...(config.programme_configured?[['classroom','My classroom'],['programme','Programme'],...(juniorViewChildren(config)?[['gala','Gala childcare']]:[]),...(config.can_configure||juniorCan(config,'volunteers')||juniorCan(config,'reconcile')?[['supervisor','Supervisor']]:[])]:config.can_configure?[['programme','Programme setup']]:[]),...(juniorViewChildren(config)?[['children','Children & movements'],['referrals','Support desks'],['outings','Outings']]:[]),...(juniorCan(config,'inventory')?[['inventory','Inventory']]:[]),...(juniorCan(config,'messages')?[['notifications','Notifications']]:[]),...(['messages','attention','volunteers'].some(p=>juniorCan(config,p))?[['quick_messages','Send a message']]:[]),['guide','Volunteer guide'],['help','Help & flow'],['volunteers',juniorCan(config,'volunteers')?'Volunteers':'My shifts'],...(config.can_configure?[['settings','Settings']]:[])]
   const activeTab=tabs.some(([id])=>id===tab)?tab:'overview'
   const primaryTabs=['overview','children','classroom','programme'].flatMap(key=>tabs.filter(([id])=>id===key))
-  const toolGroups=[['Daily workspace',['classroom','programme']],['Child movements',['gala','referrals','outings']],['Team & operations',['supervisor','volunteers','inventory','notifications']],['Help & setup',['guide','help','settings']]]
+  const toolGroups=[['Daily workspace',['classroom','programme']],['Child movements',['gala','referrals','outings']],['Team & operations',['supervisor','volunteers','inventory','notifications','quick_messages']],['Help & setup',['guide','help','settings']]]
   const secondaryActive=!primaryTabs.some(([id])=>id===activeTab)
   const counts=children.reduce((acc,c)=>({...acc,[c.location]:(acc[c.location]||0)+1}),{})
   const searchTerm=query.trim().toLowerCase()
@@ -317,7 +319,7 @@ function Workspace({ eventId }) {
   const missingClasses=children.filter(c=>!c.classroom).length
   const chooseTab=(id,filter)=>{setMoreOpen(false);setTab(id);setPanel('');closeChild();setCamera(false);setLocation(filter||'all');setQuery('');setClassroomFilter('all');window.scrollTo?.({top:0,behavior:'instant'})}
   const startScan=()=>{chooseTab('children');setCamera(true)}
-  const tabIcons={overview:'grid',classroom:'grid',programme:'calendar',gala:'users',supervisor:'shield',children:'users',referrals:'shield',outings:'external',inventory:'grid',notifications:'bell',guide:'file',help:'help',volunteers:'team',settings:'settings'}
+  const tabIcons={overview:'grid',classroom:'grid',programme:'calendar',gala:'users',supervisor:'shield',children:'users',referrals:'shield',outings:'external',inventory:'grid',notifications:'bell',quick_messages:'bell',guide:'file',help:'help',volunteers:'team',settings:'settings'}
   const overview=juniorViewChildren(config)&&<div className="jp-overview" aria-label="Live child headcounts">{[
         {title:'At Festio Juniors',value:onsite,note:'Reception, desks & classrooms',icon:'users',tone:'green',target:'onsite'},
         {title:'Expected arrivals',value:counts.not_arrived||0,note:'Awaiting JP drop-off',icon:'clock',tone:'blue',target:'not_arrived'},
@@ -347,8 +349,9 @@ function Workspace({ eventId }) {
       {activeTab==='children'&&overview}
       {activeTab==='outings'&&<Outings config={config} outings={outings} children={children} role={role} call={call} refresh={load} open={open} busy={busy}/>}
       {activeTab==='inventory'&&<Inventory items={items} call={call} refresh={load} busy={busy || config.read_only} tz={event?.timezone}/>}
-      {activeTab==='notifications'&&<JuniorGuardianMessages notices={notices} formatTime={value=>stamp(value,event?.timezone)} timezone={event?.timezone} busy={busy} config={config} call={call} onRetry={async n=>{if(!window.confirm('Queue this guardian update now? Confirm the contact and timing are still correct.'))return;try{await call(`/notifications/${n.id}/retry`,'POST');await load()}catch(err){setError(err.message)}}}/>}
-      {activeTab==='volunteers'&&<JuniorVolunteerHub call={call} busy={busy} timezone={event?.timezone} role={role} config={config} refreshAccess={load}/>}
+      {activeTab==='quick_messages'&&<JuniorQuickMessages initialVolunteerIds={quickMessageRecipients} call={call} config={config} children={children} eventName={event?.name}/> }
+      {activeTab==='notifications'&&<JuniorGuardianMessages onCompose={()=>{setQuickMessageRecipients(null);chooseTab('quick_messages')}} notices={notices} formatTime={value=>stamp(value,event?.timezone)} timezone={event?.timezone} busy={busy} config={config} call={call} onRetry={async n=>{if(!window.confirm('Queue this guardian update now? Confirm the contact and timing are still correct.'))return;try{await call(`/notifications/${n.id}/retry`,'POST');await load()}catch(err){setError(err.message)}}}/>}
+      {activeTab==='volunteers'&&<JuniorVolunteerHub onCompose={juniorCan(config,'volunteers')?(ids=[])=>{setQuickMessageRecipients(ids);chooseTab('quick_messages')}:null} call={call} busy={busy} timezone={event?.timezone} role={role} config={config} refreshAccess={load}/>}
       {['classroom','programme','supervisor','gala'].includes(activeTab)&&<JuniorProgramme key={activeTab} view={activeTab} call={call} config={config} children={children} onOpenChild={open} onNavigate={chooseTab} eventId={eventId} onLoaded={d=>{if(d.selected_date===d.today)setProgrammeData(d)}}/>}
       {activeTab==='help'&&<JuniorHelp onNavigate={chooseTab} eventId={eventId}/>}
       {activeTab==='guide'&&<JuniorVolunteerGuide eventName={juniorEventName(event)} eventId={eventId} onNavigate={id=>{if(!tabs.some(([key])=>key===id)){setError('Your Festio Juniors role does not include this section. Ask your supervisor for help.');return}setTab(id);closeChild();setPanel('')}}/>}{activeTab==='settings'&&<Settings key={eventId} config={config} call={call} busy={busy} reload={async()=>{await load();await refreshEvent()}}/>}

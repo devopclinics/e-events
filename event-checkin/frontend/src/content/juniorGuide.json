@@ -212,6 +212,20 @@
         "Review recipients and channels, then confirm. Check delivery status. Practice requests stay paused and do not contact parents."
       ],
       "check": "A request for parent attention does not record pickup or change custody. Verify the adult in person when they arrive."
+    },
+    {
+      "id": "quick_messages",
+      "role": "Coordination",
+      "title": "Choose a saved message and send when needed",
+      "subtitle": "One picker for parent requests and volunteer quick emails.",
+      "tab": "quick_messages",
+      "icon": "15",
+      "steps": [
+        "Open More → Send a message. Choose Parents / guardians or Volunteers, then a saved message. Personalize the text. Admins can use Save as a reusable message → Save a new copy to keep it for this event.",
+        "For parents, find the child and choose guardians & review. Select verified guardians, check the outgoing preview and confirm. SMS and email start selected; staff reasons remain private unless explicitly included. Custom parent messages use SMS/email; approved default attention templates can use WhatsApp.",
+        "For volunteers, choose a rotation, station, handover or cover message, fill the station and time, and select specific volunteers. Review the recipients and exact email before confirming. Practice records stay paused."
+      ],
+      "check": "Saving a message never sends it. Queued is not delivered. Parent requests do not change custody; volunteer messages do not record shift attendance or handover."
     }
   ],
   "practice": [

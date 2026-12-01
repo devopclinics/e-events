@@ -42,6 +42,22 @@ class AttentionIn(BaseModel):
     include_reason:bool=False
     whatsapp_template_ref:str|None=Field(default=None,max_length=180)
     confirmed:bool=False
+    custom_message:str|None=Field(default=None,min_length=1,max_length=1500)
+    message_subject:str|None=Field(default=None,min_length=1,max_length=160)
+
+    @field_validator('custom_message','message_subject')
+    @classmethod
+    def message_text(cls,value):
+        if value is not None:
+            value=value.strip()
+            if not value:raise ValueError('Message cannot be blank')
+        return value
+
+    @field_validator('message_subject')
+    @classmethod
+    def subject_line(cls,value):
+        if value and ('\r' in value or '\n' in value):raise ValueError('Use one line for the subject')
+        return value
 
     @field_validator('note')
     @classmethod
@@ -79,6 +95,9 @@ async def send(event_id:str,child_id:str,body:AttentionIn,db=Depends(get_db),act
     from ..junior_models import JuniorContact
     event,child,role=await context(event_id,child_id,actor,db,True)
     payload=body.model_dump(exclude={'confirmed'})
+    # Keep old request fingerprints stable when new optional fields are absent.
+    for key in ('custom_message','message_subject'):
+        if payload[key] is None:payload.pop(key)
     payload['contact_ids']=sorted(set(body.contact_ids));payload['channels']=sorted(set(body.channels))
     digest=hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
     previous=await db.scalar(select(JuniorAttentionRequest).where(JuniorAttentionRequest.event_id==event_id,JuniorAttentionRequest.request_id==body.request_id))
@@ -86,6 +105,8 @@ async def send(event_id:str,child_id:str,body:AttentionIn,db=Depends(get_db),act
         if previous.child_id!=child_id or previous.fingerprint!=digest:raise HTTPException(409,'This request ID belongs to different message details. Refresh and review the previous request.')
         return await output(event,previous,db,role)
     if not body.confirmed:raise HTTPException(400,'Review the message, recipients and channels before confirming.')
+    if body.custom_message and 'whatsapp' in payload['channels']:
+        raise HTTPException(409,'Custom parent messages use email and SMS. Use the approved default for WhatsApp.')
     if problem:=service.presence_blocker(event,child):raise HTTPException(409,problem)
     if await db.scalar(select(JuniorAttentionRequest.id).where(JuniorAttentionRequest.event_id==event_id,JuniorAttentionRequest.child_id==child_id,JuniorAttentionRequest.created_at>datetime.utcnow()-timedelta(seconds=60)).limit(1)):
         raise HTTPException(409,'A parent attention request was recorded recently. Review its delivery status before sending another.')
@@ -98,8 +119,10 @@ async def send(event_id:str,child_id:str,body:AttentionIn,db=Depends(get_db),act
             problem=await service.blocker(event,child,contact,channel,db,whatsapp_ref=body.whatsapp_template_ref,include_reason=body.include_reason)
             if problem:raise HTTPException(409,contact.name+': '+problem)
     values=service.values(event,child,reason)
+    if body.message_subject:values['message_subject']=body.message_subject
+    message=service.render_custom(values,body.custom_message,body.include_reason) if body.custom_message else service.render(values,body.include_reason)
     request=JuniorAttentionRequest(event_id=event_id,child_id=child_id,actor_id=actor.id,request_id=body.request_id,fingerprint=digest,
-        reason=reason,include_reason=body.include_reason,body=service.render(values,body.include_reason),template_values=values,
+        reason=reason,include_reason=body.include_reason,body=message,template_values=values,
         whatsapp_template_ref=body.whatsapp_template_ref if 'whatsapp' in payload['channels'] else None)
     db.add(request);await db.flush()
     for contact in contacts:

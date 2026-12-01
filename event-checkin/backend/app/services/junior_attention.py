@@ -31,6 +31,17 @@ def render(context,include_reason=False):
     return re.sub(r'{{\s*(\w+)\s*}}',lambda match:context[match.group(1)],source)
 
 
+def render_custom(context,message,include_reason=False):
+    from fastapi import HTTPException
+    keys=set(re.findall(r'{{\s*(\w+)\s*}}',message))
+    if keys-{'event_name','child_name'} or '{{' in re.sub(r'{{\s*(\w+)\s*}}','',message) or '}}' in re.sub(r'{{\s*(\w+)\s*}}','',message):
+        raise HTTPException(400,'Fill in station and time, and check the message placeholders before sending.')
+    text=re.sub(r'{{\s*(\w+)\s*}}',lambda match:context[match.group(1)],message)
+    text='Event: '+context['event_name']+'\nChild: '+context['child_name']+'\n\n'+text
+    if include_reason:text+='\n\nReason: '+context['attention_reason']+'\n\nJunior Platform Team'
+    return text
+
+
 def masked(value):
     if not value:return None
     if '@' in value:

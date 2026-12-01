@@ -2,7 +2,7 @@
 from datetime import datetime, date, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy import select
 from ..database import get_db
@@ -10,6 +10,8 @@ from ..auth import require_event_member, _org_role
 from ..models import Event, EventUser, User, Guest
 from ..services import junior_guests as shared
 from ..services import junior_days as days
+from ..services import junior_safety as safety
+from ..services.junior_history import page as history_page
 from ..services import junior_programme as programme
 from ..services import junior_permissions as permissions
 from ..services.junior_permissions import can, Role, Grant
@@ -22,7 +24,7 @@ Relationship = Literal['parent', 'chaperone', 'adult_sibling']
 
 
 async def access(event_id, actor, db, *, roles=None, enabled=True, write=True, permission=None):
-    event = await db.get(Event, event_id)
+    event = await safety.lock_event(db, event_id) if write else await db.get(Event, event_id)
     if not event:
         raise HTTPException(404, 'Event not found')
     org_role = await _org_role(actor, event.org_id, db) if not actor.is_platform_superadmin else 'owner'
@@ -203,6 +205,8 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
         raise HTTPException(403,'Only the event administrator can configure this module')
     await db.scalar(select(Event).where(Event.id==event_id).with_for_update())
     config=await db.scalar(select(JuniorConfig).where(JuniorConfig.event_id==event_id).execution_options(populate_existing=True))
+    if not body.enabled:
+        await safety.require_safe_disable(db, event)
     if body.dropoff_start_date and not (days.day(event,event.event_date)<=body.dropoff_start_date.isoformat()<=days.day(event,event.event_end_date or event.event_date)):
         raise HTTPException(400,'Drop-off start date must be within the event dates')
     staff=body.model_dump(mode='json')['staff'] if 'staff' in body.model_fields_set else (config.staff or {}) if config else {}
@@ -405,6 +409,22 @@ async def children(event_id: str, db=Depends(get_db), actor=Depends(require_even
     return [output_child(c,role) for c in rows]
 
 
+async def movement_history_rows(event_id, role, db, history, session_id=None):
+    entries=[{k:getattr(m,k) for k in ('id','action','from_location','to_location','adult_name','relationship','actor_id','occurred_at','wristbands','programme_date','session_id')} for m in history]
+    from ..models import ExperienceStep,ExperienceWorkflow
+    session_ids={m.session_id for m in history if m.session_id}|({session_id} if session_id else set())
+    titles=dict((await db.execute(select(ExperienceStep.id,ExperienceStep.title).join(ExperienceWorkflow).where(ExperienceStep.id.in_(session_ids),ExperienceWorkflow.event_id==event_id))).all()) if session_ids else {}
+    for entry in entries:entry['session_name']=titles.get(entry.get('session_id'))
+    actor_ids={m.actor_id for m in history}
+    names={u.id:u.name for u in (await db.scalars(select(User).where(User.id.in_(actor_ids)))).all()}
+    for entry,m in zip(entries,history):
+        entry['actor_name']=names.get(m.actor_id,'Former volunteer')
+        if can(role,'children') and m.action=='correction':
+            import json
+            entry['correction']=json.loads(m.notes) if m.notes else None
+    return entries, titles.get(session_id)
+
+
 @router.get('/children/{child_id}')
 async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
     _,_,role,_=await access(event_id,actor,db,write=False)
@@ -426,22 +446,25 @@ async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=D
         for entry,contact in zip(result['contacts'],contacts):
             guardian=await db.get(Guest,contact.guardian_guest_id) if contact.guardian_guest_id else None
             entry['guardian_updated_at']=guardian.updated_at if guardian else None
-    history=(await db.scalars(select(JuniorMovement).where(JuniorMovement.child_id==child_id).order_by(JuniorMovement.occurred_at.desc()).limit(100))).all()
-    result['history']=[{k:getattr(m,k) for k in ('id','action','from_location','to_location','adult_name','relationship','actor_id','occurred_at','wristbands','programme_date','session_id')} for m in history]
-    from ..models import ExperienceStep,ExperienceWorkflow
-    session_ids={m.session_id for m in history if m.session_id}|({child.session_id} if child.session_id else set())
-    titles=dict((await db.execute(select(ExperienceStep.id,ExperienceStep.title).join(ExperienceWorkflow).where(ExperienceStep.id.in_(session_ids),ExperienceWorkflow.event_id==event_id))).all()) if session_ids else {}
-    result['session_name']=titles.get(child.session_id)
-    for entry in result['history']:entry['session_name']=titles.get(entry.get('session_id'))
-    actor_ids={m.actor_id for m in history}
-    names={u.id:u.name for u in (await db.scalars(select(User).where(User.id.in_(actor_ids)))).all()}
-    for entry,m in zip(result['history'],history):
-        entry['actor_name']=names.get(m.actor_id,'Former volunteer')
-        if can(role,'children') and m.action=='correction':
-            import json
-            entry['correction']=json.loads(m.notes) if m.notes else None
+    history,next_cursor=await history_page(db,JuniorMovement,
+        [JuniorMovement.event_id==event_id,JuniorMovement.child_id==child_id],JuniorMovement.occurred_at)
+    result['history'],result['session_name']=await movement_history_rows(event_id,role,db,history,child.session_id)
+    result['history_next_cursor']=next_cursor
     await db.commit()
     return result
+
+
+@router.get('/children/{child_id}/history')
+async def child_history(event_id: str, child_id: str, before_id: str | None = None,
+                        limit: int = Query(100,ge=1,le=300), db=Depends(get_db), actor=Depends(require_event_member)):
+    _,_,role,_=await access(event_id,actor,db,permission='view_children',write=False)
+    await child_for(event_id,child_id,db)
+    rows,cursor=await history_page(db,JuniorMovement,
+        [JuniorMovement.event_id==event_id,JuniorMovement.child_id==child_id],JuniorMovement.occurred_at,
+        before_id=before_id,limit=limit)
+    items,_=await movement_history_rows(event_id,role,db,rows)
+    await db.commit()
+    return {'items':items,'next_cursor':cursor}
 
 
 class CorrectionIn(BaseModel):
@@ -770,8 +793,18 @@ async def outing_close(event_id: str, outing_id: str, db=Depends(get_db), actor=
 @router.get('/notifications')
 async def notifications(event_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
     await access(event_id,actor,db,permission='messages',write=False)
-    rows=(await db.scalars(select(JuniorNotification).where(JuniorNotification.event_id==event_id).order_by(JuniorNotification.created_at.desc()).limit(300))).all()
+    rows=(await db.scalars(select(JuniorNotification).where(JuniorNotification.event_id==event_id).order_by(JuniorNotification.created_at.desc(),JuniorNotification.id.desc()).limit(300))).all()
     return [{k:getattr(row,k) for k in ('id','movement_id','channel','recipient','body','status','error','provider_id','created_at')} for row in rows]
+
+
+@router.get('/notifications/history')
+async def notification_history(event_id: str, before_id: str | None = None,
+                               limit: int = Query(100,ge=1,le=300), db=Depends(get_db), actor=Depends(require_event_member)):
+    await access(event_id,actor,db,permission='messages',write=False)
+    rows,cursor=await history_page(db,JuniorNotification,[JuniorNotification.event_id==event_id],
+        JuniorNotification.created_at,before_id=before_id,limit=limit)
+    return {'items':[{k:getattr(row,k) for k in ('id','movement_id','channel','recipient','body','status','error','provider_id','created_at')} for row in rows],
+            'next_cursor':cursor}
 
 
 @router.post('/notifications/{notification_id}/retry')
@@ -831,7 +864,10 @@ async def inventory_action(event_id: str, item_id: str, body: ItemActionIn, db=D
     await access(event_id,actor,db,roles=['inventory','supervisor'])
     item=await db.scalar(select(JuniorInventory).where(JuniorInventory.id==item_id,JuniorInventory.event_id==event_id).with_for_update())
     if not item:raise HTTPException(404,'Item not found')
-    if await db.scalar(select(JuniorInventoryEntry.id).where(JuniorInventoryEntry.item_id==item_id,JuniorInventoryEntry.request_id==body.request_id)):
+    previous=await db.scalar(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id==item_id,JuniorInventoryEntry.request_id==body.request_id))
+    if previous:
+        if any(getattr(previous,key)!=getattr(body,key) for key in ('action','quantity','responsible','notes')):
+            raise HTTPException(409,'This request ID belongs to a different inventory operation. Refresh before recording a new action.')
         return {'ok':True}
     check_version(item,body.version)
     if not body.responsible.strip():raise HTTPException(400,'Responsible person required')
@@ -854,8 +890,20 @@ async def inventory_history(event_id: str, item_id: str, db=Depends(get_db), act
     await access(event_id,actor,db,roles=['inventory','supervisor'],write=False)
     item=await db.scalar(select(JuniorInventory).where(JuniorInventory.id==item_id,JuniorInventory.event_id==event_id))
     if not item:raise HTTPException(404,'Item not found')
-    rows=(await db.scalars(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id==item_id).order_by(JuniorInventoryEntry.created_at.desc()).limit(200))).all()
-    return [{k:getattr(r,k) for k in ('action','quantity','responsible','notes','actor_id','created_at')} for r in rows]
+    rows=(await db.scalars(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id==item_id).order_by(JuniorInventoryEntry.created_at.desc(),JuniorInventoryEntry.id.desc()).limit(200))).all()
+    return [{k:getattr(r,k) for k in ('id','action','quantity','responsible','notes','actor_id','created_at')} for r in rows]
+
+
+@router.get('/inventory/{item_id}/history/page')
+async def inventory_history_page(event_id: str, item_id: str, before_id: str | None = None,
+                                 limit: int = Query(100,ge=1,le=300), db=Depends(get_db), actor=Depends(require_event_member)):
+    await access(event_id,actor,db,permission='inventory',write=False)
+    item=await db.scalar(select(JuniorInventory).where(JuniorInventory.id==item_id,JuniorInventory.event_id==event_id))
+    if not item:raise HTTPException(404,'Item not found')
+    rows,cursor=await history_page(db,JuniorInventoryEntry,[JuniorInventoryEntry.item_id==item_id],
+        JuniorInventoryEntry.created_at,before_id=before_id,limit=limit)
+    return {'items':[{k:getattr(row,k) for k in ('id','action','quantity','responsible','notes','actor_id','created_at')} for row in rows],
+            'next_cursor':cursor}
 
 
 from .junior_volunteers import router as volunteer_router

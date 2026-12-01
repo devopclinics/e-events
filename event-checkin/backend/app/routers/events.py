@@ -1271,6 +1271,13 @@ async def toggle_features(
     event = await db.get(Event, event_id)
     if not event:
         raise HTTPException(404, "Event not found")
+    if 'junior_program_enabled' in body:
+        from ..services.junior_safety import lock_event, require_safe_disable
+        if not isinstance(body['junior_program_enabled'], bool):
+            raise HTTPException(422, 'junior_program_enabled must be true or false')
+        event = await lock_event(db, event_id)
+        if not body['junior_program_enabled']:
+            await require_safe_disable(db, event)
     if settings.organization_entitlements_v2 and (body.get("notify_sms") or body.get("notify_whatsapp")):
         org = await db.get(Organization, event.org_id)
         if not org or not pass_is_active(org):

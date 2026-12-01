@@ -368,6 +368,18 @@
             "title": "Screening Wristband Assigned",
             "type": "boolean"
           },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -7448,6 +7460,16 @@
             "title": "Section Mode Enabled",
             "type": "boolean"
           },
+          "self_checkin_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfCheckinConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "self_checkin_enabled": {
             "default": false,
             "title": "Self Checkin Enabled",
@@ -10198,6 +10220,58 @@
           "request_id"
         ],
         "title": "GroupEntry",
+        "type": "object"
+      },
+      "GroupIn": {
+        "properties": {
+          "age_groups": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Age Groups",
+            "type": "array"
+          },
+          "classrooms": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Classrooms",
+            "type": "array"
+          },
+          "key": {
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "required_staff": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Staff"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "GroupIn",
         "type": "object"
       },
       "GuardianAddRequest": {
@@ -13797,6 +13871,17 @@
             "title": "Engagement Enabled",
             "type": "boolean"
           },
+          "event_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Code"
+          },
           "event_date": {
             "format": "date-time",
             "title": "Event Date",
@@ -14228,6 +14313,11 @@
               }
             ],
             "title": "Seating Term"
+          },
+          "self_checkin_enabled": {
+            "default": false,
+            "title": "Self Checkin Enabled",
+            "type": "boolean"
           },
           "shipping": {
             "anyOf": [
@@ -19770,6 +19860,25 @@
         "title": "PublicTableGroupUpdate",
         "type": "object"
       },
+      "PublishIn": {
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PublishIn",
+        "type": "object"
+      },
       "QaChecklistResultItem": {
         "properties": {
           "case_id": {
@@ -22084,6 +22193,34 @@
         "title": "ReviewCreate",
         "type": "object"
       },
+      "ReviewIn": {
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "resolved_notes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Resolved Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "resolved_notes"
+        ],
+        "title": "ReviewIn",
+        "type": "object"
+      },
       "RevokeRequest": {
         "properties": {
           "reason": {
@@ -23686,6 +23823,60 @@
         "title": "SeatingTableOut",
         "type": "object"
       },
+      "SelfCheckinConfig": {
+        "properties": {
+          "geofence_enabled": {
+            "default": false,
+            "title": "Geofence Enabled",
+            "type": "boolean"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "lookup_enabled": {
+            "default": false,
+            "title": "Lookup Enabled",
+            "type": "boolean"
+          },
+          "party_enabled": {
+            "default": false,
+            "title": "Party Enabled",
+            "type": "boolean"
+          },
+          "radius_m": {
+            "default": 150,
+            "maximum": 1000.0,
+            "minimum": 25.0,
+            "title": "Radius M",
+            "type": "integer"
+          }
+        },
+        "title": "SelfCheckinConfig",
+        "type": "object"
+      },
       "SelfCheckinGuest": {
         "properties": {
           "id": {
@@ -23702,6 +23893,181 @@
           "name"
         ],
         "title": "SelfCheckinGuest",
+        "type": "object"
+      },
+      "SelfCheckinLocation": {
+        "properties": {
+          "accuracy_m": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Accuracy M",
+            "type": "number"
+          },
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "latitude": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
+          "accuracy_m",
+          "captured_at"
+        ],
+        "title": "SelfCheckinLocation",
+        "type": "object"
+      },
+      "SelfCheckinLookupMatch": {
+        "properties": {
+          "lookup_token": {
+            "title": "Lookup Token",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "lookup_token"
+        ],
+        "title": "SelfCheckinLookupMatch",
+        "type": "object"
+      },
+      "SelfCheckinLookupOut": {
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SelfCheckinLookupMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "title": "SelfCheckinLookupOut",
+        "type": "object"
+      },
+      "SelfCheckinPartyMember": {
+        "properties": {
+          "admitted": {
+            "title": "Admitted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "admitted"
+        ],
+        "title": "SelfCheckinPartyMember",
+        "type": "object"
+      },
+      "SelfCheckinPartyOut": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SelfCheckinPartyMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "viewer_id": {
+            "title": "Viewer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "members",
+          "viewer_id"
+        ],
+        "title": "SelfCheckinPartyOut",
+        "type": "object"
+      },
+      "SelfCheckinPartyRequest": {
+        "properties": {
+          "confirm_arrived": {
+            "default": false,
+            "title": "Confirm Arrived",
+            "type": "boolean"
+          },
+          "guest_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Guest Ids",
+            "type": "array"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfCheckinLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "token": {
+            "maxLength": 300,
+            "minLength": 16,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "SelfCheckinPartyRequest",
+        "type": "object"
+      },
+      "SelfCheckinRequest": {
+        "properties": {
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfCheckinLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SelfCheckinRequest",
         "type": "object"
       },
       "SelfCheckinResult": {
@@ -23737,6 +24103,16 @@
             "title": "Guests",
             "type": "array"
           },
+          "location_required": {
+            "default": false,
+            "title": "Location Required",
+            "type": "boolean"
+          },
+          "lookup_enabled": {
+            "default": false,
+            "title": "Lookup Enabled",
+            "type": "boolean"
+          },
           "message": {
             "anyOf": [
               {
@@ -23758,6 +24134,16 @@
               }
             ],
             "title": "Name"
+          },
+          "party_enabled": {
+            "default": false,
+            "title": "Party Enabled",
+            "type": "boolean"
+          },
+          "personal_link_required": {
+            "default": false,
+            "title": "Personal Link Required",
+            "type": "boolean"
           },
           "seat_number": {
             "anyOf": [
@@ -23806,6 +24192,17 @@
               }
             ],
             "title": "Table Name"
+          },
+          "venue_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue Name"
           }
         },
         "required": [
@@ -23816,6 +24213,16 @@
       },
       "SelfCheckinSearch": {
         "properties": {
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfCheckinLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "query": {
             "title": "Query",
             "type": "string"
@@ -23947,6 +24354,79 @@
         "title": "SessionEntryOverride",
         "type": "object"
       },
+      "SessionIn": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "end_time": {
+            "pattern": "^\\d{2}:\\d{2}$",
+            "title": "End Time",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Groups",
+            "type": "array"
+          },
+          "room": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Room",
+            "type": "string"
+          },
+          "session_type": {
+            "default": "gala",
+            "pattern": "^(daytime|gala|other)$",
+            "title": "Session Type",
+            "type": "string"
+          },
+          "start_time": {
+            "pattern": "^\\d{2}:\\d{2}$",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "title",
+          "date",
+          "start_time",
+          "end_time",
+          "groups"
+        ],
+        "title": "SessionIn",
+        "type": "object"
+      },
       "SessionRestrictionUpdate": {
         "properties": {
           "restricted": {
@@ -24014,6 +24494,50 @@
           }
         },
         "title": "Settings",
+        "type": "object"
+      },
+      "SettingsIn": {
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupIn"
+            },
+            "maxItems": 30,
+            "title": "Groups",
+            "type": "array"
+          },
+          "practice_preview": {
+            "default": false,
+            "title": "Practice Preview",
+            "type": "boolean"
+          },
+          "sessions_required": {
+            "default": false,
+            "title": "Sessions Required",
+            "type": "boolean"
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "SettingsIn",
         "type": "object"
       },
       "SettingsPayload": {
@@ -24862,6 +25386,78 @@
           "status"
         ],
         "title": "StateBody",
+        "type": "object"
+      },
+      "StepIn": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "end_time": {
+            "pattern": "^\\d{2}:\\d{2}$",
+            "title": "End Time",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "room": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Room",
+            "type": "string"
+          },
+          "start_time": {
+            "pattern": "^\\d{2}:\\d{2}$",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "title",
+          "date",
+          "start_time",
+          "end_time"
+        ],
+        "title": "StepIn",
         "type": "object"
       },
       "StopNotifications": {
@@ -31169,6 +31765,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SelfCheckinRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -31192,6 +31805,166 @@
           }
         },
         "summary": "Self Checkin Admit",
+        "tags": [
+          "self-checkin"
+        ]
+      }
+    },
+    "/api/e/{event_code}/lookup": {
+      "post": {
+        "operationId": "self_checkin_lookup_api_e__event_code__lookup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_code",
+            "required": true,
+            "schema": {
+              "title": "Event Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfCheckinSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfCheckinLookupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Self Checkin Lookup",
+        "tags": [
+          "self-checkin"
+        ]
+      }
+    },
+    "/api/e/{event_code}/party": {
+      "post": {
+        "operationId": "self_checkin_party_api_e__event_code__party_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_code",
+            "required": true,
+            "schema": {
+              "title": "Event Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfCheckinPartyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfCheckinPartyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Self Checkin Party",
+        "tags": [
+          "self-checkin"
+        ]
+      }
+    },
+    "/api/e/{event_code}/party/checkin": {
+      "post": {
+        "operationId": "self_checkin_party_admit_api_e__event_code__party_checkin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_code",
+            "required": true,
+            "schema": {
+              "title": "Event Code",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfCheckinPartyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SelfCheckinResult"
+                  },
+                  "title": "Response Self Checkin Party Admit Api E  Event Code  Party Checkin Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Self Checkin Party Admit",
         "tags": [
           "self-checkin"
         ]
@@ -45308,6 +46081,88 @@
         ]
       }
     },
+    "/api/events/{event_id}/junior/children/{child_id}/history": {
+      "get": {
+        "operationId": "child_history_api_events__event_id__junior_children__child_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "child_id",
+            "required": true,
+            "schema": {
+              "title": "Child Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 300,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Child History",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
     "/api/events/{event_id}/junior/classrooms": {
       "put": {
         "operationId": "classrooms_put_api_events__event_id__junior_classrooms_put",
@@ -45777,6 +46632,88 @@
         ]
       }
     },
+    "/api/events/{event_id}/junior/inventory/{item_id}/history/page": {
+      "get": {
+        "operationId": "inventory_history_page_api_events__event_id__junior_inventory__item_id__history_page_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 300,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Inventory History Page",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
     "/api/events/{event_id}/junior/notifications": {
       "get": {
         "operationId": "notifications_api_events__event_id__junior_notifications_get",
@@ -45817,6 +46754,79 @@
           }
         ],
         "summary": "Notifications",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/notifications/history": {
+      "get": {
+        "operationId": "notification_history_api_events__event_id__junior_notifications_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 300,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Notification History",
         "tags": [
           "junior-programme"
         ]
@@ -46023,6 +47033,368 @@
           }
         ],
         "summary": "Outing Close",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/programme": {
+      "get": {
+        "operationId": "programme_api_events__event_id__junior_programme_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Programme",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/programme/publish": {
+      "post": {
+        "operationId": "publish_api_events__event_id__junior_programme_publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/programme/review": {
+      "post": {
+        "operationId": "review_api_events__event_id__junior_programme_review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/programme/sessions": {
+      "post": {
+        "operationId": "add_session_api_events__event_id__junior_programme_sessions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Session",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/programme/settings": {
+      "put": {
+        "operationId": "save_api_events__event_id__junior_programme_settings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save",
+        "tags": [
+          "junior-programme"
+        ]
+      }
+    },
+    "/api/events/{event_id}/junior/programme/steps/{step_id}": {
+      "put": {
+        "operationId": "edit_step_api_events__event_id__junior_programme_steps__step_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "title": "Step Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit Step",
         "tags": [
           "junior-programme"
         ]
@@ -51904,6 +53276,63 @@
           }
         ],
         "summary": "Toggle Self Checkin",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/{event_id}/self-checkin-config": {
+      "patch": {
+        "operationId": "configure_self_checkin_api_events__event_id__self_checkin_config_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfCheckinConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Configure Self Checkin",
         "tags": [
           "events"
         ]

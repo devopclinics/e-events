@@ -2385,17 +2385,18 @@ async def delete_guest_cascade(event_id: str, guest_id: str, background_tasks: B
     block covering every table with a guest_id foreign key, instead of two
     copies to keep in sync. Returns False (no-op) if the guest doesn't exist
     in this event; caller decides how to respond."""
+    from ..services.junior_safety import lock_event
+    event = await lock_event(db, event_id)
     guest = await db.get(Guest, guest_id)
     if not guest or guest.event_id != event_id:
         return False
-    event = await db.get(Event, event_id)
-    if event.junior_program_enabled:
-        from ..junior_models import JuniorChild,JuniorContact
-        custody=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest_id).with_for_update())
-        if custody and custody.location not in ('not_arrived','released'):
-            raise HTTPException(409,'This child is currently in Junior Platform custody. Resolve their JP movement before deleting the guest.')
-        linked=await db.scalar(select(JuniorChild.id).join(JuniorContact,JuniorContact.child_id==JuniorChild.id).where(JuniorChild.event_id==event_id,JuniorContact.guardian_guest_id==guest_id,JuniorChild.location.not_in(('not_arrived','released'))).limit(1))
-        if linked:raise HTTPException(409,'This guardian is linked to a child currently in Junior Platform custody. Update their contact instead of deleting them.')
+    # Protect existing custody even if an older client disabled the feature.
+    from ..junior_models import JuniorChild,JuniorContact
+    custody=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest_id).with_for_update())
+    if custody and custody.location not in ('not_arrived','released'):
+        raise HTTPException(409,'This child is currently in Junior Platform custody. Resolve their JP movement before deleting the guest.')
+    linked=await db.scalar(select(JuniorChild.id).join(JuniorContact,JuniorContact.child_id==JuniorChild.id).where(JuniorChild.event_id==event_id,JuniorContact.guardian_guest_id==guest_id,JuniorChild.location.not_in(('not_arrived','released'))).limit(1))
+    if linked:raise HTTPException(409,'This guardian is linked to a child currently in Junior Platform custody. Update their contact instead of deleting them.')
     was_active = guest.rsvp_status not in ("declined", "waitlisted")
     await db.execute(
         Guest.__table__.update()

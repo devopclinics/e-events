@@ -317,6 +317,7 @@ async def test_guardian_confirm_cannot_touch_others_entries(ctx):
     async with _Session() as s:
         event = await s.get(Event, ev)
         event.junior_guardian_handoff_enabled = True
+        event.status = "active"
         await s.commit()
 
     async def guest(first):
@@ -678,10 +679,9 @@ async def test_staff_selection_does_not_bypass_guardian_authorization(ctx, route
     assert mixed.json()["status"] == "guardian_required"
     ctx.login(ctx.ids["user_b"])
     forbidden = await ctx.client.post(url, json={**base, "guardian_guest_id": guardian.id})
-    if route == "zone":
-        assert forbidden.status_code == 403
-    else:
-        assert forbidden.json()["status"] == "not_assigned"
+    # Non-members receive 404 so event existence is not leaked.
+    assert forbidden.status_code == 404
+    assert forbidden.json()['detail'] == 'Event not found'
     # Use the real authentication dependency for the anonymous request;
     # the fixture's identity override deliberately bypasses token validation.
     from app.auth import get_current_user

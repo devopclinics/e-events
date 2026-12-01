@@ -67,6 +67,7 @@ export interface ActionIn {
   relationship?: ('parent' | 'chaperone' | 'adult_sibling') | null
   request_id: string
   screening_wristband_assigned?: boolean
+  session_id?: (string) | null
   version: number
   wristband_assigned?: boolean
 }
@@ -1223,6 +1224,7 @@ export interface EventOut {
   seating_enabled: boolean
   seating_term?: (string) | null
   section_mode_enabled?: boolean
+  self_checkin_config?: (SelfCheckinConfig) | null
   self_checkin_enabled?: boolean
   separate_admission_access_enabled?: boolean
   setup_preferences?: (Record<string, unknown>) | null
@@ -1629,6 +1631,14 @@ export interface GroupEntry {
   quantity?: number
   request_id: string
   zone_id?: (string) | null
+}
+
+export interface GroupIn {
+  age_groups?: (string)[]
+  classrooms?: (string)[]
+  key: string
+  label: string
+  required_staff?: (number) | null
 }
 
 export interface GuardianAddRequest {
@@ -2179,6 +2189,7 @@ export interface InvitePageOut {
   deadline_passed?: boolean
   description: (string) | null
   engagement_enabled?: boolean
+  event_code?: (string) | null
   event_date: string
   event_end_date?: (string) | null
   event_time_tbd?: boolean
@@ -2235,6 +2246,7 @@ export interface InvitePageOut {
   rsvp_token?: (string) | null
   seat_term?: (string) | null
   seating_term?: (string) | null
+  self_checkin_enabled?: boolean
   shipping?: (InviteShippingOut) | null
   speaker_enabled?: boolean
   speaker_show_before_rsvp?: boolean
@@ -3167,6 +3179,11 @@ export interface PublicTableGroupUpdate {
   tag?: (string) | null
 }
 
+export interface PublishIn {
+  confirmed?: boolean
+  expected_revision: number
+}
+
 export interface QaChecklistResultItem {
   case_id: string
   case_title?: (string) | null
@@ -3446,6 +3463,12 @@ export interface ReviewChoice {
 export interface ReviewCreate {
   expires_days?: number
   template_ids: (string)[]
+}
+
+export interface ReviewIn {
+  confirmed?: boolean
+  expected_revision: number
+  resolved_notes: (string)[]
 }
 
 export interface RevokeRequest {
@@ -3730,25 +3753,79 @@ export interface SeatingTableOut {
   updated_at?: (string) | null
 }
 
+export interface SelfCheckinConfig {
+  geofence_enabled?: boolean
+  latitude?: (number) | null
+  longitude?: (number) | null
+  lookup_enabled?: boolean
+  party_enabled?: boolean
+  radius_m?: number
+}
+
 export interface SelfCheckinGuest {
   id: string
   name: string
+}
+
+export interface SelfCheckinLocation {
+  accuracy_m: number
+  captured_at: string
+  latitude: number
+  longitude: number
+}
+
+export interface SelfCheckinLookupMatch {
+  lookup_token: string
+  name: string
+}
+
+export interface SelfCheckinLookupOut {
+  matches?: (SelfCheckinLookupMatch)[]
+  message?: (string) | null
+}
+
+export interface SelfCheckinPartyMember {
+  admitted: boolean
+  id: string
+  name: string
+}
+
+export interface SelfCheckinPartyOut {
+  members: (SelfCheckinPartyMember)[]
+  viewer_id: string
+}
+
+export interface SelfCheckinPartyRequest {
+  confirm_arrived?: boolean
+  guest_ids?: (string)[]
+  location?: (SelfCheckinLocation) | null
+  token: string
+}
+
+export interface SelfCheckinRequest {
+  location?: (SelfCheckinLocation) | null
 }
 
 export interface SelfCheckinResult {
   admitted_at?: (string) | null
   admitted_guest?: (string) | null
   guests?: (SelfCheckinGuest)[]
+  location_required?: boolean
+  lookup_enabled?: boolean
   message?: (string) | null
   name?: (string) | null
+  party_enabled?: boolean
+  personal_link_required?: boolean
   seat_number?: (string) | null
   seat_term?: (string) | null
   seating_term?: (string) | null
   status: string
   table_name?: (string) | null
+  venue_name?: (string) | null
 }
 
 export interface SelfCheckinSearch {
+  location?: (SelfCheckinLocation) | null
   query: string
 }
 
@@ -3780,6 +3857,18 @@ export interface SessionEntryOverride {
   reason: string
 }
 
+export interface SessionIn {
+  date: string
+  end_time: string
+  expected_revision: number
+  group?: (string) | null
+  groups: (string)[]
+  room?: string
+  session_type?: string
+  start_time: string
+  title: string
+}
+
 export interface SessionRestrictionUpdate {
   restricted: boolean
 }
@@ -3793,6 +3882,14 @@ export interface Settings {
   default_zone_ids?: ((string)[]) | null
   enabled?: boolean
   reset_pin?: boolean
+}
+
+export interface SettingsIn {
+  expected_revision: number
+  groups?: (GroupIn)[]
+  practice_preview?: boolean
+  sessions_required?: boolean
+  workflow_id?: (string) | null
 }
 
 export interface SettingsPayload {
@@ -3915,6 +4012,17 @@ export interface Start {
 
 export interface StateBody {
   status: string
+}
+
+export interface StepIn {
+  date: string
+  end_time: string
+  expected_revision: number
+  group?: (string) | null
+  groups?: ((string)[]) | null
+  room?: string
+  start_time: string
+  title: string
 }
 
 export interface StopNotifications {

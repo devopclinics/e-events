@@ -197,3 +197,67 @@ async def test_later_receipt_resolves_uncertain_email_without_resending(ctx,monk
   assert (await db.get(Delivery,id)).status=='delivered'
  await service.deliver(id,sessions=_Session,sender=uncertain)
  assert calls==[id]
+
+@pytest.mark.asyncio
+async def test_child_scoped_message_uses_only_that_childs_authorized_guardian_link(ctx):
+ root,c,target=await prepare(ctx);sibling=await child(ctx,root,name='Sibling opted out',guardian=False)
+ async with _Session() as db:
+  first=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']))
+  db.add(JuniorContact(child_id=sibling['id'],guardian_guest_id=first.guardian_guest_id,name=first.name,relationship=first.relationship,email=first.email,phone=first.phone,sms_consent=True,adult_verified=False,pickup_authorized=False,notify=False,verified_by='test'));await db.commit()
+ general=await preview(ctx,root,draft());assert general['delivery_count']==0
+ opts=(await ctx.client.get(root+'/broadcasts/options?audience=parent&child_id='+c['id'])).json();assert len(opts['people'])==1 and opts['people'][0]['blockers']['email'] is None
+ value=draft(child_id=c['id'],scope='selected',recipient_ids=[target['id']]);plan=await preview(ctx,root,value)
+ assert plan['delivery_count']==2 and not plan['skipped'] and all('Sibling opted out' not in d['body'] and c['name'] in d['body'] for d in plan['deliveries'])
+ response,body=await send(ctx,root,value,plan);assert response.status_code==201,response.text
+ repeat=await ctx.client.post(root+'/broadcasts/send',json=body);assert repeat.status_code==201 and repeat.json()['delivery_ids']==response.json()['delivery_ids']
+ async with _Session() as db:
+  rows=(await db.scalars(select(Delivery).where(Delivery.event_id==ctx.ids['event_a']))).all();assert len(rows)==2 and all(r.status=='paused' and r.context['child_id']==c['id'] for r in rows)
+  assert (await db.get(JuniorChild,c['id'])).location=='not_arrived'
+  assert (await db.scalar(select(JuniorContact).where(JuniorContact.child_id==sibling['id']))).notify is False
+
+@pytest.mark.asyncio
+async def test_child_scoped_message_does_not_override_its_own_optout_or_phone_permission(ctx):
+ root,c,target=await prepare(ctx)
+ async with _Session() as db:
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));contact.notify=False;await db.commit()
+ plan=await preview(ctx,root,draft(child_id=c['id']));assert plan['delivery_count']==0 and len(plan['skipped'])==2
+ async with _Session() as db:
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));contact.notify=True;g=await db.get(Guest,contact.guardian_guest_id);g.sms_consent=False;await db.commit()
+ plan=await preview(ctx,root,draft(child_id=c['id']));assert plan['delivery_count']==1 and plan['skipped'][0]['channel']=='sms'
+
+@pytest.mark.asyncio
+async def test_child_filter_cannot_address_other_events_or_unrelated_parents(ctx):
+ root,c,target=await prepare(ctx);other=await child(ctx,root,name='Another child',guardian=False)
+ missing=str(uuid.uuid4())
+ assert (await ctx.client.get(root+'/broadcasts/options?audience=parent&child_id='+missing)).status_code==404
+ async with _Session() as db:
+  e=Event(org_id=ctx.ids['org_b'],name='Other event',couples_name='Other',event_date=datetime.utcnow(),checkin_base_url='http://test');db.add(e);await db.flush();row=await db.get(JuniorChild,other['id']);row.event_id=e.id;await db.commit()
+ assert (await ctx.client.post(root+'/broadcasts/preview',json=draft(child_id=other['id']))).status_code==404
+ assert (await ctx.client.post(root+'/broadcasts/preview',json=draft(child_id=c['id'],recipient_ids=[missing],scope='selected'))).status_code==409
+ assert (await ctx.client.post(root+'/broadcasts/preview',json=draft(child_id=c['id'],audience='volunteer'))).status_code==400
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('revoke',[False,True])
+async def test_child_scope_is_revalidated_at_delivery_without_inheriting_sibling_preferences(ctx,monkeypatch,revoke):
+ root,c,target=await prepare(ctx,practice=False);monkeypatch.setattr(service.settings,'smtp_host','offline-test');sibling=await child(ctx,root,name='Private sibling',guardian=False)
+ async with _Session() as db:
+  first=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));db.add(JuniorContact(child_id=sibling['id'],guardian_guest_id=first.guardian_guest_id,name=first.name,relationship=first.relationship,email=first.email,phone=first.phone,sms_consent=True,notify=False,verified_by='test'));await db.commit()
+ value=draft(child_id=c['id'],channels=['email']);plan=await preview(ctx,root,value);r,_=await send(ctx,root,value,plan);assert r.status_code==201,r.text;id=r.json()['delivery_ids'][0]
+ if revoke:
+  async with _Session() as db:
+   first=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));first.notify=False;await db.commit()
+ calls=[]
+ async def fake(row):calls.append(row.id);return {'accepted':True,'provider_id':'offline-child-scope'}
+ await service.deliver(id,sessions=_Session,sender=fake)
+ assert calls==([] if revoke else [id])
+ async with _Session() as db:assert (await db.get(Delivery,id)).status==('setup_required' if revoke else 'accepted')
+
+@pytest.mark.asyncio
+async def test_unscoped_announcement_retry_fingerprint_matches_previous_schema(ctx):
+ import hashlib,json
+ from app.routers.junior_broadcasts import Send
+ from app.junior_models import JuniorAudit
+ root,c,target=await prepare(ctx);value=draft();plan=await preview(ctx,root,value);r,body=await send(ctx,root,value,plan);assert r.status_code==201
+ old_payload=Send(**body).model_dump(mode='json',exclude={'child_id'})
+ legacy=hashlib.sha256(json.dumps(old_payload,sort_keys=True).encode()).hexdigest()
+ async with _Session() as db:assert (await db.get(JuniorAudit,r.json()['operation_id'])).detail['fingerprint']==legacy

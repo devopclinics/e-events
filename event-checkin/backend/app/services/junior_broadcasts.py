@@ -28,10 +28,15 @@ def phone(value):
  value=re.sub(r'[\s()-]','',value or '')
  return value if re.fullmatch(r'\+[1-9]\d{7,14}',value) else None
 
-async def targets(event,audience,db):
+async def targets(event,audience,db,child_id=None):
+ if child_id:
+  if audience!='parent':raise HTTPException(400,'A child filter is available only for parent messages')
+  child=await db.get(JuniorChild,child_id)
+  if not child or child.event_id!=event.id:raise HTTPException(404,'Child not found in this event')
+  if not await shared.refresh_child(event,child,db):raise HTTPException(409,'This child is no longer an active junior in this event')
  result={}
  if audience=='parent':
-  rows=(await db.execute(select(JuniorContact,JuniorChild).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event.id).order_by(JuniorContact.id))).all()
+  rows=(await db.execute(select(JuniorContact,JuniorChild).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event.id,*([JuniorChild.id==child_id] if child_id else [])).order_by(JuniorContact.id))).all()
   for contact,child in rows:
    guardian=await shared.refresh_contact(event,child,contact,db)
    if not guardian:continue
@@ -87,7 +92,8 @@ def render(text,values):
 
 async def plan(event,body,db,providers=True):
  if await event_communications_blocked(event,db):raise HTTPException(409,'Event communications are blocked')
- all_targets=await targets(event,body.audience,db)
+ child_id=getattr(body,'child_id',None)
+ all_targets=await targets(event,body.audience,db,child_id=child_id)
  ids=sorted(all_targets) if body.scope=='all' else sorted(set(body.recipient_ids))
  if not ids:raise HTTPException(400,'Select at least one recipient')
  if set(ids)-set(all_targets):raise HTTPException(409,'A recipient is no longer in this event audience. Refresh the recipients.')
@@ -128,6 +134,7 @@ async def plan(event,body,db,providers=True):
   else:text=render(body.body,context)
   deliveries.append({'channel':channel,'recipient':destination,'recipient_name':names[:255],'body':text,'subject':body.subject,
     'context':{'target_ids':sorted(p['id'] for p in people),'whatsapp_ref':ref(approved) if channel=='whatsapp' else None,'whatsapp_keys':list(approved.variables or []) if channel=='whatsapp' else [],'whatsapp_params':params}})
+  if child_id:deliveries[-1]['context']['child_id']=child_id
  value={'audience':body.audience,'scope':body.scope,'target_ids':ids,'deliveries':deliveries,'skipped':skipped,'channels':sorted(set(body.channels))}
  fingerprint=hashlib.sha256(json.dumps(value,sort_keys=True,default=str).encode()).hexdigest()
  return value,fingerprint
@@ -166,7 +173,8 @@ async def deliver(identity,sessions=None,sender=None):
     try:await access(event.id,actor,db,row.audience,write=True)
     except HTTPException:reason='Messaging permission changed'
   if not reason:
-   current=await targets(event,row.audience,db)
+   try:current=await targets(event,row.audience,db,child_id=row.context.get('child_id'))
+   except HTTPException:current={}
    for id in row.context['target_ids']:
     target=current.get(id)
     if not target:reason='Recipient is no longer in this audience';break

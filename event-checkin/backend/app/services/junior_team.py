@@ -26,6 +26,8 @@ def operation_id(event_id,kind,key):return str(uuid.uuid5(uuid.NAMESPACE_URL,'ju
 async def prior(db,event,actor,kind,body):
     identity=operation_id(event.id,kind,body.request_id)
     payload=body.model_dump(mode='json')
+    # Keep existing announcement retry fingerprints stable when no child is selected.
+    if kind=='junior_broadcast' and payload.get('child_id') is None:payload.pop('child_id',None)
     # Preserve replay fingerprints for older onboarding requests without custom grants.
     for row in payload.get('rows',[]):
         if row.get('permissions') is None:row.pop('permissions',None)

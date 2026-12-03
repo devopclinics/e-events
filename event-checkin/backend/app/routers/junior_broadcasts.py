@@ -15,6 +15,7 @@ Audience=Literal['parent','volunteer']
 Channel=Literal['email','sms','whatsapp']
 class Draft(BaseModel):
  audience:Audience
+ child_id:str|None=Field(default=None,min_length=1,max_length=36)
  scope:Literal['selected','all']='selected'
  recipient_ids:list[str]=Field(default_factory=list,max_length=1000)
  channels:list[Channel]=Field(min_length=1,max_length=3)
@@ -50,10 +51,10 @@ class Consent(BaseModel):
  confirmed_permission:bool=False
 
 @router.get('/options')
-async def options(event_id:str,audience:Audience,db=Depends(get_db),actor=Depends(require_event_member)):
+async def options(event_id:str,audience:Audience,db=Depends(get_db),actor=Depends(require_event_member),child_id:str|None=None):
  event,_,_,_=await service.access(event_id,actor,db,audience)
  if await service.event_communications_blocked(event,db):raise HTTPException(409,'Event communications are blocked')
- targets=await service.targets(event,audience,db)
+ targets=await service.targets(event,audience,db,child_id=child_id)
  people=[]
  for t in targets.values():
   blockers={c:await service.blocker(event,t,c,db,check_policy=False) for c in ('email','sms','whatsapp')}

@@ -52,7 +52,7 @@
       "steps": [
         "For NCNMO Junior Platform 2026, Day 0 is Platform check-in; from Day 1, record daily JP drop-off. Follow the configured start date for other events. Platform check-in alone does not begin JP custody or complete screening.",
         "Every JP day begins with a fresh drop-off after event admission. The linked guardian is prefilled; choose the adult actually present. For Another person, record their name, relationship and optional international phone number.",
-        "Verify the drop-off in person. Verify a sibling is 18+. Complete today's screening confirmation and physically issue/check the standard band before confirming drop-off."
+        "Choose today's programme session when required. If the group is pending, select the confirmed group and classroom; Confirm drop-off saves those choices too. Verify the drop-off in person. Verify a sibling is 18+. Complete today's screening confirmation and physically issue/check the standard band before confirming drop-off."
       ],
       "check": "Yesterday's unresolved custody must be reconciled by an authorized lead before a new daily drop-off. A drop-off adult is not automatically a pickup-authorized collector; review that authorization separately."
     },
@@ -207,7 +207,7 @@
       "tab": "children",
       "icon": "JP",
       "steps": [
-        "Open the correct child’s record and choose Request parent attention. Select verified guardians and the reason; SMS and email start selected.",
+        "When the child is currently at JP, open the correct child’s record and choose Request parent attention. Select verified guardians and the reason; SMS and email start selected.",
         "Keep the reason private by default. If staff choose to share it, select Include the reason in the parent’s message and review the exact outgoing preview. WhatsApp needs consent and an approved matching template.",
         "Review recipients and channels, then confirm. Check delivery status. Practice requests stay paused and do not contact parents."
       ],
@@ -221,7 +221,7 @@
       "tab": "quick_messages",
       "icon": "15",
       "steps": [
-        "Open More → Send a message. Choose Parents / guardians or Volunteers, then select saved wording or write a message. Admins can save a reusable copy.",
+        "For one child, open their record and choose Message guardian; their linked guardians are selected and general messages can be sent before drop-off. For wider announcements, open More → Send a message. Choose Parents / guardians or Volunteers, then select saved wording or write a message. Admins can save a reusable copy.",
         "Choose Email, SMS and/or WhatsApp. WhatsApp uses its selected approved utility template, which may differ from the email/SMS text; fill its variables and review each outgoing channel. Select specific recipients, Select visible people, or Everyone for the full event audience.",
         "Review the people count, per-channel delivery counts and any skipped contacts. Explicitly acknowledge skips before confirming. For volunteer phone channels, record permission for the selected current phone numbers first. Practice deliveries stay paused."
       ],

@@ -66,7 +66,7 @@
       "steps": [
         "At drop-off or screening, supported child-specific registration answers or previous screening answers are prefilled. The source is shown. A parent's own answers are not copied to a child, and another event's answers are not used.",
         "Ask and complete any missing or unknown allergy/accommodation answer. Confirm saved answers with the adult today and change anything that is different. Tick I confirmed both screening answers with the adult today.",
-        "Every screened child needs the standard screening wristband before classroom arrival, including children with No for both needs. A Yes answer also sends the child to the corresponding support desk; both Yes answers require both reviews."
+        "Every screened child needs the standard screening wristband before classroom arrival, including children with No for both needs. For each Yes answer, authorized staff can select Complete here, review the details and confirm its additional wristband on the same page. Select Refer to support team when another team should complete that review. Both Yes answers require both reviews."
       ],
       "check": "Saved answers do not mean today's desk reviews or wristbands are complete. Daily clearances and band confirmations do not automatically carry forward. Do not assume a missing answer means No."
     },
@@ -78,9 +78,9 @@
       "tab": "referrals",
       "icon": "05",
       "steps": [
-        "A volunteer with Support desks & restricted notes permission reviews each referral. Relevant saved details can prefill the restricted notes; review and update them before confirming.",
+        "A volunteer with Support desks & restricted notes permission reviews each referral. Relevant saved details can prefill the restricted notes; review and update them before confirming. At drop-off or screening, Complete here records all applicable reviews and bands in one save; Refer to support team leaves the selected review open.",
         "Confirm the physical band for each applicable need. Standard only = one band; standard plus allergy OR accommodation = two; standard plus both = three.",
-        "Clear both referrals when both apply. Classroom arrival remains blocked until required reviews, bands and classroom assignment are complete."
+        "Complete both reviews when both apply. Classroom arrival remains blocked until required reviews, bands and classroom assignment are complete."
       ],
       "check": "Medical details stay restricted to authorized staff. Do not copy them into guardian messages or general movement notes. A saved form never grants automatic desk clearance."
     },

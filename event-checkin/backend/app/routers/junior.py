@@ -570,6 +570,12 @@ class ActionIn(BaseModel):
     notes: str | None = Field(default=None,max_length=2000)
     wristband_assigned: bool = False
     screening_wristband_assigned: bool = False
+    allergy_handling: Literal['refer','complete_here'] = 'refer'
+    accommodation_handling: Literal['refer','complete_here'] = 'refer'
+    allergy_wristband_assigned: bool = False
+    accommodation_wristband_assigned: bool = False
+    allergy_notes: str | None = Field(default=None,max_length=2000)
+    accommodation_notes: str | None = Field(default=None,max_length=2000)
     session_id: str | None = Field(default=None,max_length=36)
     outing_id: str | None = None
     programme_date: str | None = Field(default=None,pattern=r'^\d{4}-\d{2}-\d{2}$')
@@ -595,6 +601,8 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
     today=days.day(event)
     if days.view(child,event)['prior_day_unresolved'] and not can(role,'reconcile'):
         raise HTTPException(409,'Previous-day custody is still open. Ask a supervisor to reconcile it before today’s drop-off.')
+    from ..services import junior_screening
+    completed=junior_screening.completion(body,role) if a in ('dropoff','screening') else {}
     selected_session=None
     if a=='dropoff':
         if programme.settings(event).get('sessions_required') and not body.session_id:raise HTTPException(409,'Choose the programme session for this drop-off')
@@ -657,7 +665,7 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
             child.accommodation=body.accommodation
             child.allergy_cleared=False
             child.accommodation_cleared=False
-            child.location='support_desk' if body.allergy or body.accommodation else 'reception'
+            junior_screening.apply_completion(child,completed)
             details={'adult_name':adult_name.strip(),'relationship':relationship,'phone':phone,'contact_id':dropoff_contact.id if dropoff_contact else None}
     elif a=='screening':
         if before not in ('reception','support_desk'):raise HTTPException(409,'Screening requires a child at reception or support desk')
@@ -667,7 +675,7 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         child.accommodation=body.accommodation
         child.allergy_cleared=False
         child.accommodation_cleared=False
-        child.location='support_desk' if body.allergy or body.accommodation else 'reception'
+        junior_screening.apply_completion(child,completed)
     elif a=='assign_wristband':
         if before not in ('reception','support_desk'):raise HTTPException(409,'Record screening wristbands at reception or the support desk')
         if child.allergy is None or child.accommodation is None:raise HTTPException(409,'Complete both screening questions before recording the screening wristband')

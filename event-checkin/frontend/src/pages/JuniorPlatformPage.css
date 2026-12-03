@@ -253,8 +253,8 @@ body:has(.jp-dialog[open]) { overflow:hidden; }
 .jp-screening-choice>legend { font-size:13px; font-weight:600; }
 .jp-screening-choice>div { display:flex; gap:10px; margin-top:8px; flex-wrap:wrap; }
 .jp-screening-choice>div>label { display:flex; align-items:center; gap:10px; flex:1 1 120px; min-height:48px; border:1px solid var(--line); border-radius:9px; padding:12px; cursor:pointer; font-size:13px; }
-.jp-screening-choice label:has(input:checked) { background:var(--jp-accent-soft); border-color:var(--jp-accent); }
-.jp-screening-choice input { width:20px!important; height:20px; accent-color:var(--jp-accent); flex:none; margin:0; }
+.jp-screening-choice>div>label:has(input:checked) { background:var(--jp-accent-soft); border-color:var(--jp-accent); }
+.jp-screening-choice input[type=radio] { width:20px!important; height:20px; accent-color:var(--jp-accent); flex:none; margin:0; }
 @media(max-width:600px), (max-height:500px) and (pointer:coarse) {
  .juniors-app-bar { padding-top:max(12px,env(safe-area-inset-top)); padding-bottom:12px; gap:10px; }
  .juniors-app-brand { font-size:19px; }

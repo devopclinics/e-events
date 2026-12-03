@@ -40,7 +40,10 @@ async def profile(event,child,db,*,restricted=False):
         clear_times=dict((await db.execute(select(JuniorMovement.action,func.max(JuniorMovement.occurred_at)).where(JuniorMovement.event_id==event.id,JuniorMovement.child_id==child.id,JuniorMovement.action.in_(['clear_allergy','clear_accommodation'])).group_by(JuniorMovement.action))).all())
         for key in ('allergy','accommodation'):
             if getattr(child,key+'_notes'):
-                details[key]=getattr(child,key+'_notes');detail_times[key]=instant(clear_times.get('clear_'+key))
+                inline_time=await db.scalar(select(func.max(JuniorMovement.occurred_at)).where(
+                    JuniorMovement.event_id==event.id,JuniorMovement.child_id==child.id,
+                    JuniorMovement.action.in_(['dropoff','screening']),JuniorMovement.wristbands[key].as_boolean().is_(True)))
+                details[key]=getattr(child,key+'_notes');detail_times[key]=max(instant(clear_times.get('clear_'+key)),instant(inline_time))
     movement=await db.scalar(select(JuniorMovement).where(JuniorMovement.event_id==event.id,JuniorMovement.child_id==child.id,JuniorMovement.action.in_(['dropoff','screening'])).order_by(JuniorMovement.occurred_at.desc()).limit(1))
     for key in ('allergy','accommodation'):
         value=getattr(child,key)
@@ -66,3 +69,32 @@ async def profile(event,child,db,*,restricted=False):
     for key in ('allergy','accommodation'):
         if restricted and key in result:result[key]['details']=details.get(key) if result[key]['value'] is True else None
     return {key:result.get(key,{'value':None,'source':'missing','recorded_at':None}) for key in ('allergy','accommodation')}
+
+
+def completion(body,role):
+    """Validate explicit same-desk work before changing custody or admission."""
+    from fastapi import HTTPException
+    from .junior_permissions import can
+    result={}
+    for key,label in [('allergy','allergy'),('accommodation','accommodation')]:
+        handling=getattr(body,key+'_handling','refer')
+        band=getattr(body,key+'_wristband_assigned',False)
+        notes=(getattr(body,key+'_notes',None) or '').strip()
+        if handling=='complete_here':
+            if not can(role,'support'):
+                raise HTTPException(403,'Support desk permission is required to complete '+label+' screening here. Refer to the support team instead.')
+            if getattr(body,key) is not True:
+                raise HTTPException(400,'Select Yes for '+label+' before recording its wristband and review.')
+            if not notes or not band:
+                raise HTTPException(400,'Record the '+label+' details and confirm its wristband was physically issued.')
+            result[key]=notes
+        elif band or notes:
+            raise HTTPException(400,'Choose Complete here to record '+label+' details and its wristband, or refer to the support team.')
+    return result
+
+
+def apply_completion(child,completed):
+    for key,notes in completed.items():
+        setattr(child,key+'_notes',notes)
+        setattr(child,key+'_cleared',True)
+    child.location='support_desk' if any(getattr(child,k) and not getattr(child,k+'_cleared') for k in ('allergy','accommodation')) else 'reception'

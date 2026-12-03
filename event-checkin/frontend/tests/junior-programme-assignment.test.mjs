@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import React from 'react'
+import {act,create} from 'react-test-renderer'
+import {readFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
+import {runInNewContext} from 'node:vm'
+import {transformSync} from 'esbuild'
+const req=createRequire(import.meta.url),mod={exports:{}}
+runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorProgrammeAssignment.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:mod,exports:mod.exports,require:req})
+const Component=mod.exports.default,group={key:'B',label:'Group B (3–4 yrs)',age_groups:['Group B'],classrooms:['Room B']}
+const text=n=>n.children.map(c=>typeof c==='string'?c:text(c)).join('')
+async function render(extra={}){let tree;const calls=[],pending=[],props={child:{id:'child',version:4,name:'Child',age_group:'Pending confirmation',classroom:'Practice Room A'},groups:[group],assignedGroup:null,canEdit:true,readOnly:false,busy:false,call:async(...args)=>calls.push(args),refresh:async()=>{},onPendingChange:value=>pending.push(value),...extra};await act(async()=>{tree=create(React.createElement(Component,props))});return{tree,calls,pending,props}}
+const save=t=>t.root.findAllByType('button').find(b=>text(b)==='Save group & classroom')
+test('An explicit group and room are saved with version and audit reason, without drop-off',async()=>{const{tree,calls,pending}=await render();assert.equal(save(tree).props.disabled,true);await act(async()=>tree.root.findByProps({'aria-label':'Programme group'}).props.onChange({target:{value:'B'}}));assert.equal(tree.root.findByProps({'aria-label':'Assigned classroom'}).props.value,'Room B');assert.equal(pending.at(-1),true);await act(async()=>save(tree).props.onClick());assert.equal(calls.length,1);const[path,method,body]=calls[0];assert.equal(path,'/children/child');assert.equal(method,'PATCH');assert.equal(body.version,4);assert.equal(body.age_group,'Group B');assert.equal(body.classroom,'Room B');assert.match(body.reason,/confirmed by staff/);assert.equal('action' in body,false);await act(async()=>tree.unmount())})
+test('Groups with several rooms require a deliberate room choice',async()=>{const{tree,calls}=await render({groups:[{...group,classrooms:['Room B','Room C']}]});await act(async()=>tree.root.findByProps({'aria-label':'Programme group'}).props.onChange({target:{value:'B'}}));assert.equal(save(tree).props.disabled,true);await act(async()=>save(tree).props.onClick());assert.equal(calls.length,0);await act(async()=>tree.root.findByProps({'aria-label':'Assigned classroom'}).props.onChange({target:{value:'Room C'}}));assert.equal(save(tree).props.disabled,false);await act(async()=>tree.unmount())})
+test('Check-in-only volunteers get help-desk guidance and no assignment controls',async()=>{const{tree,calls}=await render({canEdit:false});assert.equal(tree.root.findAllByType('select').length,0);assert.match(text(tree.root),/Ask the help desk/);assert.equal(calls.length,0);await act(async()=>tree.unmount())})
+test('Conflicts refresh the child and retain an actionable error',async()=>{let refreshed=0;const{tree}=await render({call:async()=>{throw Object.assign(new Error('Record changed; refresh'),{status:409})},refresh:async()=>refreshed++});await act(async()=>tree.root.findByProps({'aria-label':'Programme group'}).props.onChange({target:{value:'B'}}));await act(async()=>save(tree).props.onClick());assert.equal(refreshed,1);assert.match(text(tree.root.findByProps({role:'alert'})),/Record changed/);await act(async()=>tree.unmount())})

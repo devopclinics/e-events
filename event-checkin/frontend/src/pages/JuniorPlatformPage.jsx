@@ -7,6 +7,7 @@ import JuniorVolunteerHub from '../components/JuniorVolunteerHub'
 import JuniorClassroomSettings from '../components/JuniorClassroomSettings'
 import JuniorVolunteerGuide from '../components/JuniorVolunteerGuide'
 import JuniorProgramme from '../components/JuniorProgramme'
+import JuniorProgrammeAssignment from '../components/JuniorProgrammeAssignment'
 import JuniorHelp from '../components/JuniorHelp'
 import { useCurrentEvent } from '../hooks/useCurrentEvent'
 import { useEventDetails } from '../hooks/useEventDetails'
@@ -111,6 +112,14 @@ function DropoffFields({contacts}) {
   </>
 }
 
+// Match the backend's explicit age-group mapping and unique-room fallback.
+export function programmeGroupFor(child,groups=[]) {
+ const exact=groups.filter(g=>child.age_group&&(g.age_groups||[]).includes(child.age_group))
+ if(exact.length===1)return exact[0]
+ const rooms=groups.filter(g=>child.classroom&&(g.classrooms||[]).includes(child.classroom))
+ return rooms.length===1?rooms[0]:null
+}
+
 export function ChildPanel({ child, config, outings, role, call, refresh, close, busy: externalBusy, tz, guestPool, outingContext,sessionContext,programmeData }) {
   const releasedToday=child.location==='released'&&child.started_today&&!child.prior_day_unresolved
   const pickup=releasedToday?[...child.history].filter(m=>m.action==='release').sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at))[0]:null
@@ -119,6 +128,14 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
   const [saving,setSaving]=useState(false)
   const busy=externalBusy||saving
   const [mode, setMode] = useState(()=>sessionContext?.sessionId?'dropoff':outingContext?.action||childMode(child,config))
+  const [assignmentPending,setAssignmentPending]=useState(false)
+  const assignmentBlocked=mode==='dropoff'&&assignmentPending
+  const [selectedSession,setSelectedSession]=useState(sessionContext?.sessionId||'')
+  const programmeGroups=programmeData?.groups||[]
+  const assignedGroup=programmeGroupFor(child,programmeGroups)
+  const session=programmeData?.sessions?.find(s=>s.id===selectedSession)
+  const missingProgrammeGroup=mode==='dropoff'&&!!(selectedSession||config.sessions_required)&&!assignedGroup
+  const wrongSessionGroup=mode==='dropoff'&&!!session&&!!assignedGroup&&!(session.groups||[]).includes(assignedGroup.key)
   const [editContact, setEditContact] = useState(null)
   const [referral,setReferral]=useState(false)
   const collectors=child.contacts.filter(c=>c.pickup_authorized&&c.adult_verified)
@@ -146,7 +163,7 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
     attempt.current = null
   }
   async function submit(e) {
-    e.preventDefault(); if(!juniorCan(config,['contact','correction'].includes(mode)?'children':mode.startsWith('clear_')?'support':'checkin'))return; if(busy||config.read_only||missingClassroom||missingCollector||(custodyBlocked&&!['convention_checkin','contact','correction'].includes(mode))||(mode==='convention_checkin'&&child.convention_admitted) || (mode==='dropoff'&&config.sessions_required&&!programmeData?.session_recording_available)||(child.prior_day_unresolved&&!config.can_reconcile))return; setSaving(true); setError('');setSaved('')
+    e.preventDefault(); if(!juniorCan(config,['contact','correction'].includes(mode)?'children':mode.startsWith('clear_')?'support':'checkin'))return; if(busy||config.read_only||missingClassroom||missingCollector||missingProgrammeGroup||wrongSessionGroup||assignmentBlocked||(custodyBlocked&&!['convention_checkin','contact','correction'].includes(mode))||(mode==='convention_checkin'&&child.convention_admitted) || (mode==='dropoff'&&config.sessions_required&&!programmeData?.session_recording_available)||(child.prior_day_unresolved&&!config.can_reconcile))return; setSaving(true); setError('');setSaved('')
     const data = new FormData(e.currentTarget)
     try {
       if (mode === 'contact') await call(`/children/${child.id}/contacts${editContact ? '/' + editContact.id : ''}`, editContact ? 'PUT' : 'POST', { ...contactBody(data), ...(editContact ? {version:child.version} : {}) })
@@ -186,7 +203,9 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
     {releasedToday&&mode==='dropoff'&&<Button type="button" busy={busy} onClick={()=>recover('complete')}>Cancel re-entry</Button>}
     {canChangeChild&&mode!=='complete'&&<form className="jp-movement-form" key={mode + child.today + (editContact?.id || "")} onSubmit={submit}>
       {mode === 'convention_checkin' && <><p>Register arrival at the convention. This does not record JP drop-off, screening, wristbands or classroom custody.</p><label className="jp-check"><input name="identity_checked" type="checkbox" required />Child’s convention registration verified in person</label></>}
-      {mode === 'dropoff' && <>{config.sessions_required&&!programmeData?.session_recording_available&&<p className="jp-warning">The programme session is unavailable. Refresh before recording this drop-off.</p>}<p className="jp-muted">{releasedToday?'Same-day re-entry starts a new custody handoff. Use this only when the child is physically back with the adult dropping them off. Confirm both screening answers and all required wristbands again.':config.dropoff_start_date?'After convention check-in, each JP day starts with a verified drop-off. This records today’s JP attendance.':'Each JP day starts with a verified drop-off. Confirming also completes convention check-in if needed and records today’s attendance.'}</p>{(programmeData?.sessions.length>0||config.sessions_required)&&<label>Programme session<select aria-label="Programme session" name="session_id" defaultValue={sessionContext?.sessionId||''} required={!!config.sessions_required} disabled={!programmeData?.session_recording_available}><option value="">{config.sessions_required?'Choose today’s session':'Standard drop-off (no named session)'}</option>{programmeData?.sessions.filter(s=>s.date===child.today).map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}<DropoffFields contacts={child.contacts}/></>}
+      {mode === 'dropoff' && <>{config.sessions_required&&!programmeData?.session_recording_available&&<p className="jp-warning">The programme session is unavailable. Refresh before recording this drop-off.</p>}<p className="jp-muted">{releasedToday?'Same-day re-entry starts a new custody handoff. Use this only when the child is physically back with the adult dropping them off. Confirm both screening answers and all required wristbands again.':config.dropoff_start_date?'After convention check-in, each JP day starts with a verified drop-off. This records today’s JP attendance.':'Each JP day starts with a verified drop-off. Confirming also completes convention check-in if needed and records today’s attendance.'}</p>{(programmeData?.sessions.length>0||config.sessions_required)&&<label>Programme session<select aria-label="Programme session" name="session_id" value={selectedSession} onChange={e=>setSelectedSession(e.target.value)} required={!!config.sessions_required} disabled={!programmeData?.session_recording_available}><option value="">{config.sessions_required?'Choose today’s session':'Standard drop-off (no named session)'}</option>{programmeData?.sessions.filter(s=>s.date===child.today).map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}{programmeGroups.length>0&&<JuniorProgrammeAssignment child={child} groups={programmeGroups} assignedGroup={assignedGroup} onPendingChange={setAssignmentPending} canEdit={intake} readOnly={config.read_only} busy={busy} call={call} refresh={refresh}/>}
+      {missingProgrammeGroup&&<p className="jp-warning" role="alert">Confirm and save this child’s programme group before choosing a session drop-off.</p>}
+      {wrongSessionGroup&&<p className="jp-warning" role="alert">This session does not include the child’s saved group. Choose a session for {assignedGroup.label}.</p>}<DropoffFields contacts={child.contacts}/></>}
       {['dropoff', 'screening'].includes(mode) && <JuniorScreeningFields profile={child.screening_profile}/>}
       {['dropoff','screening','assign_wristband'].includes(mode)&&<label className="jp-check jp-band-confirm"><input name="screening_wristband_assigned" type="checkbox" required defaultChecked={mode!=='dropoff'&&!!child.screening_wristband_assigned}/>Standard screening wristband physically issued or checked on this child</label>}
       {['clear_allergy', 'clear_accommodation'].includes(mode) && <>{deskProfile?.details&&<details><summary>Saved screening details</summary><p style={{whiteSpace:'pre-wrap'}}>{deskProfile.details}</p>{deskProfile.details.length>2000&&<p>Record the relevant summary below (up to 2,000 characters). The full saved answer remains above.</p>}</details>}<label>Restricted details<input name="notes" required maxLength={2000} defaultValue={deskDefault} /></label><label className="jp-check"><input name="wristband_assigned" type="checkbox" required />Details reviewed and wristband assigned</label></>}
@@ -196,7 +215,7 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
       {mode === 'contact' && <><h3>{editContact ? 'Edit guardian / authorization' : 'New guardian contact'}</h3><ContactFields contact={editContact || {}} guestPool={guestPool} /></>}
       {mode === 'correction' && <><label>Correct child name<input name="name" required defaultValue={child.name} /></label><label>Age group<input name="age_group" defaultValue={child.age_group} /></label><label>Classroom<select name="classroom" defaultValue={child.classroom}><option value="">Awaiting classroom assignment</option>{config.classrooms.map(x => <option key={x}>{x}</option>)}</select></label><label>Reason for correction<textarea name="notes" required minLength={3} /></label></>}
       {error && <p role="alert" className="jp-error">{error}</p>}
-      <Button busy={busy || missingClassroom || missingCollector || !juniorCan(config,['contact','correction'].includes(mode)?'children':mode.startsWith('clear_')?'support':'checkin') || config.read_only || (custodyBlocked&&!['convention_checkin','contact','correction'].includes(mode)) || (mode==='convention_checkin'&&child.convention_admitted) || (mode==='dropoff'&&config.sessions_required&&!programmeData?.session_recording_available) || (child.prior_day_unresolved&&!config.can_reconcile)} className="jp-primary">{busy ? 'Recording…' : mode === 'release' ? 'Confirm verified pickup' : mode === 'contact' ? 'Save guardian details' : mode === 'correction' ? 'Save shared record' : 'Confirm ' + ({convention_checkin:config.ncnmo_programme?'Platform check-in':'convention check-in',dropoff:releasedToday?'same-day re-entry':'drop-off',assign_wristband:'screening wristband',classroom:'classroom arrival',screening:'screening',clear_allergy:'allergy desk clearance',clear_accommodation:'accommodation desk clearance',clinic:'clinic departure',other:'temporary departure',return:'return to JP',outing_depart:'outing departure',outing_return:'outing return'}[mode] || 'movement')}</Button>
+      <Button busy={busy || missingClassroom || missingCollector || missingProgrammeGroup || wrongSessionGroup || assignmentBlocked || !juniorCan(config,['contact','correction'].includes(mode)?'children':mode.startsWith('clear_')?'support':'checkin') || config.read_only || (custodyBlocked&&!['convention_checkin','contact','correction'].includes(mode)) || (mode==='convention_checkin'&&child.convention_admitted) || (mode==='dropoff'&&config.sessions_required&&!programmeData?.session_recording_available) || (child.prior_day_unresolved&&!config.can_reconcile)} className="jp-primary">{busy ? 'Recording…' : mode === 'release' ? 'Confirm verified pickup' : mode === 'contact' ? 'Save guardian details' : mode === 'correction' ? 'Save shared record' : 'Confirm ' + ({convention_checkin:config.ncnmo_programme?'Platform check-in':'convention check-in',dropoff:releasedToday?'same-day re-entry':'drop-off',assign_wristband:'screening wristband',classroom:'classroom arrival',screening:'screening',clear_allergy:'allergy desk clearance',clear_accommodation:'accommodation desk clearance',clinic:'clinic departure',other:'temporary departure',return:'return to JP',outing_depart:'outing departure',outing_return:'outing return'}[mode] || 'movement')}</Button>
       <p className="jp-muted jp-delivery-hint"><Icon name="bell" size={15}/>{config.notifications_enabled ? 'Guardian updates are enabled. Check Notifications for delivery.' : 'Guardian sending is paused. This change will still be recorded.'}</p>
     </form>}
     <details className="jp-child-secondary"><summary>Festio Juniors badge QR</summary><img width="160" height="160" src={child.badge_data_url} alt={`Festio Juniors badge for ${child.name}`} /><p>This badge identifies the child; it does not authorize pickup.</p><a href={child.badge_data_url} download={`junior-${child.reference || child.id}.png`}>Download badge QR</a></details>

@@ -1,0 +1,62 @@
+"""Opt-in learning-series website, using only public event facts and safe links."""
+import base64
+import hashlib
+from datetime import datetime
+from html import escape, unescape
+from pathlib import Path
+import re
+from zoneinfo import ZoneInfo
+from .community import safe_url
+
+ROOT = Path(__file__).parent
+JS = (ROOT / 'readiness.js').read_text()
+CSS = (ROOT / 'readiness.css').read_text()
+for font in (ROOT / 'readiness_assets').glob('*.ttf'):
+    CSS = CSS.replace('assets/' + font.name, 'data:font/ttf;base64,' + base64.b64encode(font.read_bytes()).decode())
+SCRIPT_HASH = base64.b64encode(hashlib.sha256(JS.encode()).digest()).decode()
+
+def security_policy():
+    return ("default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src data:; "
+            f"script-src 'sha256-{SCRIPT_HASH}'; connect-src 'none'; frame-src 'self'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'none'")
+
+def render(content, *, preview=False):
+    html = (ROOT / 'readiness.html').read_text()
+    city = content.get('readiness_city') or 'Houston'
+    start = datetime.fromisoformat(content['start_date'].replace('Z', '+00:00'))
+    if start.tzinfo is None:
+        from datetime import timezone
+        start = start.replace(tzinfo=timezone.utc)
+    zone = ZoneInfo(content.get('timezone') or 'America/Chicago')
+    start = start.astimezone(zone)
+    end = datetime.fromisoformat((content.get('end_date') or content['start_date']).replace('Z', '+00:00'))
+    if end.tzinfo is None:
+        from datetime import timezone
+        end = end.replace(tzinfo=timezone.utc)
+    end = end.astimezone(zone)
+    date_long = start.strftime('%A, %B ') + str(start.day) + start.strftime(', %Y')
+    date_short = start.strftime('%a, %b ').upper() + str(start.day) + start.strftime(' · %Y')
+    time = start.strftime('%I:%M %p').lstrip('0') + '–' + end.strftime('%I:%M %p %Z').lstrip('0')
+    register = unescape(safe_url((content.get('primary_action') or {}).get('url')))
+    recovery = safe_url(content.get('guesthub_url'))
+    venue = content.get('venue') or ''
+    pending = not venue or any(t in venue.lower() for t in ('after confirmation', 'to be confirmed', 'to follow', 'tbd', 'tba'))
+    values = {
+        'TITLE': content.get('event_name') or 'Before the Nikah · The Readiness Lab',
+        'SUMMARY': content.get('summary') or 'A free, interactive marriage-readiness launch for Muslim adults 18+ in Houston.',
+        'DATE_SHORT': date_short, 'DATE_LONG': date_long, 'TIME': time,
+        'CITY': city, 'CITY_UPPER': city.upper(),
+        'VENUE_NOTE': 'Venue shared after confirmation' if pending else venue,
+        'VENUE_DESCRIPTION': f'{city}. The venue and final joining details will be shared with confirmed registrants.' if pending else f'{venue}. {content.get("venue_address") or "Arrival details will be shared with confirmed registrants."}',
+        'REGISTER': register,
+        'SOCIAL_IMAGE': unescape(safe_url(content.get('hero_image_url'))),
+    }
+    for key, value in values.items():
+        html = html.replace('@@' + key + '@@', escape(str(value), quote=True))
+    html = html.replace('@@RECOVERY@@', '<a href="' + recovery + '">Already registered? Open GuestHub</a>' if recovery and not preview else '')
+    if preview or not register:
+        html = re.sub(r'<a([^>]*?) href="' + re.escape(escape(register, quote=True)) + r'">([^<]*Register[^<]*|Find your starting point)</a>', r'<span\1 aria-disabled="true">Registration opens soon</span>', html, flags=re.I)
+    if preview:
+        html = html.replace('<body>', '<body><div class="concept-bar">Draft preview · registration is disabled</div>')
+    # Site-supplied text is escaped before fixed trusted assets are inserted.
+    return html.replace('@@CSS@@', CSS).replace('@@JS@@', JS)

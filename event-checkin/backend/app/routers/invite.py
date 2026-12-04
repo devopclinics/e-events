@@ -95,6 +95,8 @@ async def _require_questions_answered(
     A question with depends_on_question_id set is only enforced when the
     referenced question's submitted answer equals depends_on_value —
     matches the conditional show/hide on the public form."""
+    from ..services.registration_requirements import require_acknowledgements
+    await require_acknowledgements(event_id, answers, db)
     required = (await db.execute(
         select(RSVPQuestion).where(
             RSVPQuestion.event_id == event_id,
@@ -227,6 +229,7 @@ async def _invite_page_out(event: Event, db: AsyncSession) -> InvitePageOut:
     )).scalars().all()
     count = await _rsvp_count(event.id, db)
     return InvitePageOut(
+        registration_profile="adult_learning" if (event.setup_preferences or {}).get("learning_series") else None,
         self_checkin_enabled=event.self_checkin_enabled, event_code=event.event_code,
         id=event.id,
         external_website_url=event.external_website_url,

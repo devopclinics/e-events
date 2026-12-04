@@ -20,6 +20,7 @@ async def test_landing_selection_persists_is_public_and_reversible(ctx):
     url = f'/api/events/{event_id}/invite-settings'
     async with _Session() as db:
         event = await db.get(Event, event_id)
+        event.status = 'active'
         event.guest_hub_layout = 'app'
         await db.commit()
     result = await ctx.client.put(url, json={'rsvp_landing_layout': 'welcome'})

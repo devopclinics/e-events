@@ -2930,6 +2930,7 @@ class GuestHubRecoveryResponse(BaseModel):
 
 
 class InvitePageOut(BaseModel):
+    registration_profile: Literal["adult_learning"] | None = None
     external_registration_url: Optional[str] = Field(default=None, max_length=2000)
     organizer_phones: list[str] = Field(default_factory=list, max_length=5)
     external_website_url: Optional[str] = Field(default=None, max_length=2000)

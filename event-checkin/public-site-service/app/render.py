@@ -147,6 +147,9 @@ footer{{padding:2rem 5vw;border-top:1px solid #ddd;display:flex;justify-content:
 
 
 def _render_event_page(content: dict, family: str, *, preview: bool = False) -> str:
+    if content.get("readiness_compass") and canonical_template(family) == "modern-professional":
+        from .readiness import render
+        return render(content, preview=preview)
     if content.get("convention_editorial"):
         from .convention_editorial import render
         return render(content, preview=preview)

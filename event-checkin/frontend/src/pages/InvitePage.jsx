@@ -770,7 +770,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
             <nav className="guided-registration-steps" aria-label="Registration progress">
               {['details', 'guests', 'review'].map((step, index) => (
                 <button key={step} type="button" className={registrationStep === step ? 'current' : ['details', 'guests', 'review'].indexOf(registrationStep) > index ? 'done' : ''} onClick={() => index < ['details', 'guests', 'review'].indexOf(registrationStep) && setRegistrationStep(step)}>
-                  <i>{['details', 'guests', 'review'].indexOf(registrationStep) > index ? '✓' : index + 1}</i>{step === 'details' ? 'Your details' : step === 'guests' ? 'Family / Guests' : 'Review'}
+                  <i>{['details', 'guests', 'review'].indexOf(registrationStep) > index ? '✓' : index + 1}</i>{step === 'details' ? 'Your details' : step === 'guests' ? (event.registration_profile === 'adult_learning' ? 'Your curiosity' : 'Family / Guests') : 'Review'}
                 </button>
               ))}
             </nav>
@@ -806,11 +806,11 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
           {event.rsvp_collect_phone && form.phone.trim() && (
             <SmsConsentCheckbox checked={smsConsent} onChange={setSmsConsent} disabled={loading} />
           )}
-          {guidedFlow && <button type="button" className="guided-next" onClick={() => advanceRegistration('guests')}>Continue to Family / Guests →</button>}
+          {guidedFlow && <button type="button" className="guided-next" onClick={() => advanceRegistration('guests')}>{event.registration_profile === 'adult_learning' ? 'Continue to your curiosity' : 'Continue to Family / Guests →'}</button>}
           </fieldset>
 
           <fieldset data-registration-step="guests" disabled={guidedFlow && registrationStep !== 'guests'} hidden={guidedFlow && registrationStep !== 'guests'} className="space-y-5">
-          {guidedFlow && <div className="guided-step-heading"><span>Step 2</span><h3>Family / Guests</h3><p>Add anyone attending with you, then answer the event questions.</p></div>}
+          {guidedFlow && <div className="guided-step-heading"><span>Step 2</span><h3>{event.registration_profile === 'adult_learning' ? 'Your curiosity' : 'Family / Guests'}</h3><p>{event.registration_profile === 'adult_learning' ? 'Confirm eligibility, share what interests you and choose your optional permissions.' : 'Add anyone attending with you, then answer the event questions.'}</p></div>}
           {multiInvitee && (
             <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4">
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
@@ -994,12 +994,12 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
               <div className="guided-step-heading"><span>Step 3</span><h3>Review Registration</h3><p>Check these details before confirming your place.</p></div>
               <div className="guided-review-card">
                 <div><small>Primary guest</small><b>{[form.first_name, form.last_name].filter(Boolean).join(' ') || 'Name not entered'}</b><span>{[form.email, form.phone].filter(Boolean).join(' · ') || 'Contact not entered'}</span></div>
-                <div><small>Family / guests</small><b>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).length} additional</b><span>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).map((row) => `${[row.first_name, row.last_name].filter(Boolean).join(' ')} — ${row.guest_type}${row.age_group ? ' · ' + row.age_group : ''}${row.email ? ' · ' + row.email : ''}${row.phone ? ' · ' + row.phone : ''}`).join('; ') || 'No additional guests'}</span></div>
+                {event.registration_profile !== 'adult_learning' && <div><small>Family / guests</small><b>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).length} additional</b><span>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).map((row) => `${[row.first_name, row.last_name].filter(Boolean).join(' ')} — ${row.guest_type}${row.age_group ? ' · ' + row.age_group : ''}${row.email ? ' · ' + row.email : ''}${row.phone ? ' · ' + row.phone : ''}`).join('; ') || 'No additional guests'}</span></div>}
                 <div><small>Event</small><b>{eventTitle(event)}</b><span>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Venue to be announced'}</span></div>
                 {(event.questions || []).filter(q => questionConditionMet(q, answers)).map(q => <div key={q.id}><small>{q.label || q.question || q.prompt}</small><b>{String(answers[q.id] ?? 'Not answered')}</b></div>)}
               </div>
               <button type="button" className="guided-back" onClick={() => setRegistrationStep('details')}>Edit your details</button>
-              <button type="button" className="guided-back" onClick={() => setRegistrationStep('guests')}>← Edit family / guests</button>
+              <button type="button" className="guided-back" onClick={() => setRegistrationStep('guests')}>{event.registration_profile === 'adult_learning' ? 'Edit your curiosity and permissions' : '← Edit family / guests'}</button>
             </fieldset>
           )}
 

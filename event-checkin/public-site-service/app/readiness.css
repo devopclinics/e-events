@@ -6,3 +6,9 @@
 @media(max-width:800px){.hero-meta{font-size:12px;gap:15px;display:grid;grid-template-columns:1fr 1fr}.hero-meta b{font-size:12px}.hero-meta span{line-height:1.65}.eyebrow{font-size:10px}.intro{font-size:16px}.button.small{font-size:12px}.button,.text-link{font-size:14px}.hero-actions{gap:20px}.activity p,.session p,.section-head>p,.faq-list details p{font-size:16px}.session h3{font-size:29px}.month-tabs span{display:none}.month-tabs button{font-size:13px}.tag,#session-facts{font-size:12px}.small-note{font-size:12px}.form-progress{font-size:12px;gap:10px}.studio-visual{height:340px}.speech{font-size:22px;padding:22px}.speech.one{left:1%;width:84%;top:25px}.speech.two{top:165px;right:1%;width:86%}.speech.three{top:300px;font-size:10px;width:90%;left:5%}body.studio .hero-art{min-height:495px}.faq-list summary{font-size:16px}.final-cta>p:last-child{font-size:12px}}
 
 .session{justify-content:flex-start;gap:20px}.topic-buttons button{font-size:14px;text-align:left;line-height:1.45}.topic-buttons{gap:9px}.question-wall blockquote{margin-top:26px}
+
+.launch-date-banner{background:var(--mint);color:var(--bg);padding:22px 5%;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.launch-date-lead{display:flex;flex-direction:column;gap:2px}.launch-date-lead>span{font-size:12px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase}.launch-date-lead strong{font-size:clamp(28px,3.3vw,46px);line-height:1.2;letter-spacing:-1.2px;font-weight:800}
+.launch-date-facts{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:17px;font-weight:700}
+@media(max-width:800px){.launch-date-banner{padding:19px 5%;display:block}.launch-date-lead strong{font-size:31px;letter-spacing:-1px}.launch-date-lead>span{font-size:11px}.launch-date-facts{align-items:flex-start;font-size:14px;margin-top:11px;gap:3px}}
+@media(max-width:350px){.launch-date-lead strong{font-size:28px}}

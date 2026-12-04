@@ -45,6 +45,7 @@ def render(content, *, preview=False):
         'TITLE': content.get('event_name') or 'Before the Nikah · The Readiness Lab',
         'SUMMARY': content.get('summary') or 'A free, interactive marriage-readiness launch for Muslim adults 18+ in Houston.',
         'DATE_SHORT': date_short, 'DATE_LONG': date_long, 'TIME': time,
+        'WEEKDAY': start.strftime('%A'), 'DATE_FEATURE': start.strftime('%B ') + str(start.day) + start.strftime(', %Y'),
         'CITY': city, 'CITY_UPPER': city.upper(),
         'VENUE_NOTE': 'Venue shared after confirmation' if pending else venue,
         'VENUE_DESCRIPTION': f'{city}. The venue and final joining details will be shared with confirmed registrants.' if pending else f'{venue}. {content.get("venue_address") or "Arrival details will be shared with confirmed registrants."}',

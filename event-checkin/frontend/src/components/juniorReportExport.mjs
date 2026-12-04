@@ -42,6 +42,7 @@ export function reportPdf(data,fonts){
  newPage();heading('At a glance')
  const stats=[['On JP roster',data.summary.roster],['In classrooms now',data.summary.in_classroom],['At JP now',data.summary.at_jp],['Temporarily away',data.summary.away],['Period drop-offs',data.summary.period_dropoffs],['Period pickups',data.summary.period_pickups]]
  const box=CW/6;stats.forEach(([label,value],i)=>{doc.setFillColor(231,244,239);doc.roundedRect(M+i*box,y,box-8,59,5,5,'F');text(value,M+i*box+10,y+25,20,true,teal);text(label,M+i*box+10,y+45,8,false,muted)});y+=80
+ if(data.summary.volunteers_total!==undefined){text('Volunteer team: '+data.summary.volunteers_total+' · On duty now: '+data.summary.volunteers_on_duty+' · Upcoming shifts: '+data.summary.volunteer_upcoming_shifts,M,y,10,true,teal);y+=23}
  text('Live classroom and roster sections show the current position. Activity sections follow the selected period.',M,y,9,false,muted);y+=17;text('Operational records only. Contact addresses and restricted desk notes are omitted.',M,y,8,false,muted);y+=26
  for(const s of data.sections)table(s)
  const total=doc.getNumberOfPages();for(let p=1;p<=total;p++){doc.setPage(p);doc.setDrawColor(202,220,214);doc.line(M,H-27,W-M,H-27);text('Festio · Staff operational report'+(data.event.practice?' · Practice data':''),M,H-14,7,false,muted);text(p+' / '+total,W-M-40,H-14,7,false,muted)}

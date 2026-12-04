@@ -104,6 +104,37 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
         people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'read_only':eu.access_level=='view'})
     return {'people':people,'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'permission_catalog':permissions.CATALOG}
 
+class ProfileEditIn(BaseModel):
+    request_id:str=Field(min_length=8,max_length=80)
+    event_user_id:str
+    version:int
+    name:str=Field(min_length=1,max_length=255)
+    phone:str|None=Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
+    @field_validator('name')
+    @classmethod
+    def nonblank(cls,value):
+        if not value.strip():raise ValueError('Volunteer name is required')
+        return value.strip()
+
+@router.post('/profile')
+async def edit_profile(event_id:str,body:ProfileEditIn,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    key,fingerprint,previous=await service.prior(db,event,actor,'volunteer_profile_updated',body)
+    if previous:return previous
+    eu,user=(await selected(db,event,[body.event_user_id]))[0]
+    if user.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):raise HTTPException(409,'Choose a Junior Platform volunteer')
+    p=await db.get(Profile,eu.id)
+    if body.version!=(p.version if p else 0):raise HTTPException(409,'Volunteer details changed. Refresh before saving.')
+    if not p:
+        p=Profile(event_user_id=eu.id,event_id=event.id,name=body.name,phone=body.phone,classrooms=[]);db.add(p)
+    else:
+        if p.phone!=body.phone:p.messaging_permissions={}
+        p.name=body.name;p.phone=body.phone;p.version+=1;p.updated_at=datetime.utcnow()
+    await db.flush()
+    result={'event_user_id':eu.id,'version':p.version}
+    service.finish(db,event,actor,'volunteer_profile_updated',key,fingerprint,result)
+    await db.commit();return result
+
 @router.post('/bulk',status_code=201)
 async def bulk_add(event_id:str,body:BatchIn,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
@@ -229,8 +260,9 @@ async def mine(event_id:str,db=Depends(get_db),actor=Depends(require_event_membe
         for row in own_shifts:row['snapshot']={**row['snapshot'],'away':[]}
         for row in own_hands:
             for key in ('snapshot','current_snapshot'):row[key]={**row[key],'away':[]}
+    profiles={p.event_user_id:p.name for p in (await db.scalars(select(Profile).where(Profile.event_id==event_id))).all()}
     return {'user_id':actor.id,'shifts':own_shifts,'handovers':own_hands,
-        'incoming':[{'id':s.id,'name':u.name,'station':s.station,'classroom':s.plan.get('classroom'),'version':s.version,'starts_at':instant(s.starts_at),'ends_at':instant(s.ends_at)} for s,u in candidates if await reminders.team_member(event,s,db)]}
+        'incoming':[{'id':s.id,'name':profiles.get(s.event_user_id,u.name),'station':s.station,'classroom':s.plan.get('classroom'),'version':s.version,'starts_at':instant(s.starts_at),'ends_at':instant(s.ends_at)} for s,u in candidates if await reminders.team_member(event,s,db)]}
 
 class CheckIn(BaseModel):
     version:int
@@ -343,9 +375,10 @@ async def dashboard(event_id:str,db=Depends(get_db),actor=Depends(require_event_
     event,cfg,role,_=await context(event_id,actor,db,write=False)
     # Receipt reconciliation is performed by the worker; dashboard reads do not submit email.
     shifts=(await db.scalars(select(Shift).where(Shift.event_id==event_id).order_by(Shift.starts_at))).all();now=datetime.utcnow();rows=[];cache={}
+    profiles={p.event_user_id:p.name for p in (await db.scalars(select(Profile).where(Profile.event_id==event_id))).all()}
     for s in shifts:
         user=await reminders.team_member(event,s,db)
-        if user:rows.append({**(await shift_data(db,event,s,cache)),'name':user.name,'user_id':user.id})
+        if user:rows.append({**(await shift_data(db,event,s,cache)),'name':profiles.get(s.event_user_id,user.name),'user_id':user.id})
     hands=(await db.scalars(select(Handover).where(Handover.event_id==event_id,Handover.status.in_(['pending','attention'])).order_by(Handover.created_at))).all()
     hands+=(await db.scalars(select(Handover).where(Handover.event_id==event_id,Handover.status.not_in(['pending','attention'])).order_by(Handover.created_at.desc()).limit(100))).all()
     messages=(await db.scalars(select(Message).where(Message.event_id==event_id).order_by(Message.created_at.desc()).limit(300))).all()

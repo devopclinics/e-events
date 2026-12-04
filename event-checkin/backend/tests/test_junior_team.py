@@ -150,3 +150,28 @@ async def test_bulk_shift_phone_uses_current_canonical_profile(ctx):
     async with _Session() as db:
         shift=await db.get(Shift,assigned[0]['id']);assert await volunteer_phone(shift,db)=='+12025550146'
         profile=await db.get(Profile,result['event_user_ids'][0]);profile.phone='+12025550147';await db.commit();assert await volunteer_phone(shift,db)=='+12025550147'
+
+@pytest.mark.asyncio
+async def test_profile_edit_is_scoped_versioned_and_resets_phone_permissions(ctx):
+    root=await setup(ctx);result,_=await add(ctx,root);eid=result['event_user_ids'][0]
+    async with _Session() as db:
+        p=await db.get(Profile,eid);version=p.version;p.messaging_permissions={'sms':True};u=await db.get(User,(await db.get(EventUser,eid)).user_id);original=u.name;await db.commit()
+    body={'request_id':key(),'event_user_id':eid,'version':version,'name':'Updated event name','phone':'+12025550147'}
+    r=await ctx.client.post(root+'/team/profile',json=body);assert r.status_code==200,r.text
+    assert (await ctx.client.post(root+'/team/profile',json=body)).json()==r.json()
+    assert (await ctx.client.post(root+'/team/profile',json={**body,'request_id':key()})).status_code==409
+    async with _Session() as db:
+        p=await db.get(Profile,eid);assert p.name=='Updated event name' and p.phone==body['phone'] and p.messaging_permissions=={}
+        assert (await db.get(User,(await db.get(EventUser,eid)).user_id)).name==original
+    ctx.login((await users([eid]))[0]);assert (await ctx.client.post(root+'/team/profile',json={**body,'request_id':key()})).status_code==403
+    ctx.login(ctx.ids['user_b']);assert (await ctx.client.post(root+'/team/profile',json={**body,'request_id':key()})).status_code==404
+
+@pytest.mark.asyncio
+async def test_unstarted_shift_transfer_reassigns_without_changing_attendance(ctx):
+    root=await setup(ctx);result,_=await add(ctx,root,[person(),person('transfer@example.com')]);assigned,body=await shifts(ctx,root,[result['event_user_ids'][0]])
+    shift=assigned[0];payload={**body,'event_user_id':result['event_user_ids'][1],'version':shift['version'],'request_id':key()}
+    r=await ctx.client.put(root+'/volunteers/'+shift['id'],json=payload);assert r.status_code==200,r.text
+    async with _Session() as db:
+        s=await db.get(Shift,shift['id']);assert s.event_user_id==result['event_user_ids'][1] and not s.checked_in_at and not s.checked_out_at
+    first,second=await users(result['event_user_ids']);ctx.login(first);assert (await ctx.client.get(root+'/team/mine')).json()['shifts']==[]
+    ctx.login(second);assert len((await ctx.client.get(root+'/team/mine')).json()['shifts'])==1

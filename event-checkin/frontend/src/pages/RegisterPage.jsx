@@ -1,7 +1,7 @@
 import FestioLogo from '../components/branding/FestioLogo'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { createUserWithEmailAndPassword, updateProfile, sendEmailVerification } from 'firebase/auth'
+import { createUserWithEmailAndPassword, updateProfile, sendEmailVerification, signOut } from 'firebase/auth'
 import { auth } from '../firebase'
 import { googleSignIn } from '../auth/googleSignIn'
 import { useAuth } from '../context/AuthContext'
@@ -54,7 +54,10 @@ export default function RegisterPage() {
   // orgs default to legacy_only). Every other entry point into /register
   // omits this and keeps today's behavior.
   const goToRedesign = params.get('redesign') === '1'
-  const quickReturn = params.get('next') === '/create-invitation'
+  const requestedReturn=params.get('next')||''
+  const juniorReturn=/^\/juniors\/?\?/.test(requestedReturn)
+  const loginUrl='/login'+(requestedReturn?'?next='+encodeURIComponent(requestedReturn):'')
+  const quickReturn = requestedReturn === '/create-invitation'
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [marketingEmail, setMarketingEmail] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -63,6 +66,7 @@ export default function RegisterPage() {
   const [verificationNotice, setVerificationNotice] = useState('')
 
   useEffect(() => {
+    if (user && !loading && juniorReturn) { navigate(loginUrl,{replace:true});return }
     if (user && !loading && quickReturn) {
       navigate('/create-invitation', { replace: true })
       return
@@ -70,7 +74,7 @@ export default function RegisterPage() {
     if (user && !pickerRole && !loading) {
       navigate(goToRedesign ? `/setup-redesign${setupQuery}` : `/setup${setupQuery}`, { replace: true })
     }
-  }, [user, pickerRole, loading, navigate, setupQuery, goToRedesign, quickReturn])
+  }, [user, pickerRole, loading, navigate, setupQuery, goToRedesign, quickReturn, juniorReturn, loginUrl])
 
   // Partner referral: remember the code through the Firebase signup redirect
   // so AuthContext can attribute this org once the account exists.
@@ -103,12 +107,19 @@ export default function RegisterPage() {
         Authorization: `Bearer ${token}`,
         'X-Festio-Attribution': signupAttributionHeader(marketingEmail),
       } })
-      if (!response.ok) throw new Error('Account sync failed')
+      if (!response.ok) {
+        const detail=await response.json().catch(()=>({}));
+        if(response.status===403&&/verify your email/i.test(detail.detail||'')){
+          await signOut(auth);setVerificationNotice('Your account was created. Open the verification email, then sign in using the same assigned email to access Festio Juniors.');return
+        }
+        throw new Error(detail.detail||'Account sync failed')
+      }
       if (cred.user.emailVerified) clearSignupConsent(cred.user.uid)
-      if (quickReturn) navigate('/create-invitation', { replace: true })
+      if (juniorReturn) navigate(loginUrl,{replace:true})
+      else if (quickReturn) navigate('/create-invitation', { replace: true })
       else setPickerRole('official')
     } catch (err) {
-      setError(friendlyError(err.code))
+      setError(err.code?friendlyError(err.code):err.message||'Account setup could not be completed.')
     } finally {
       setLoading(false)
     }
@@ -124,12 +135,19 @@ export default function RegisterPage() {
         Authorization: `Bearer ${token}`,
         'X-Festio-Attribution': signupAttributionHeader(marketingEmail),
       } })
-      if (!response.ok) throw new Error('Account sync failed')
+      if (!response.ok) {
+        const detail=await response.json().catch(()=>({}));
+        if(response.status===403&&/verify your email/i.test(detail.detail||'')){
+          await signOut(auth);setVerificationNotice('Your account was created. Open the verification email, then sign in using the same assigned email to access Festio Juniors.');return
+        }
+        throw new Error(detail.detail||'Account sync failed')
+      }
       if (cred.user.emailVerified) clearSignupConsent(cred.user.uid)
-      if (quickReturn) navigate('/create-invitation', { replace: true })
+      if (juniorReturn) navigate(loginUrl,{replace:true})
+      else if (quickReturn) navigate('/create-invitation', { replace: true })
       else setPickerRole('official')
     } catch (err) {
-      if (err.code !== 'auth/popup-closed-by-user') setError(friendlyError(err.code))
+      if (err.code !== 'auth/popup-closed-by-user') setError(err.code?friendlyError(err.code):err.message||'Account setup could not be completed.')
     } finally {
       setLoading(false)
     }
@@ -165,6 +183,8 @@ export default function RegisterPage() {
           <p className="text-gray-500 dark:text-slate-400 text-sm mt-1">Create your organizer account</p>
         </div>
 
+        {juniorReturn&&<p className="text-sm mb-4">Use the exact email your Junior Platform administrator assigned to you. Verify the email before signing in.</p>}
+        {verificationNotice&&<p role="status" className="text-sm mb-4 text-teal-700">{verificationNotice} <Link to={loginUrl}>Go to sign in</Link></p>}
         <div className="mb-5">
           <MarketingEmailConsent checked={marketingEmail} onChange={setMarketingEmail} disabled={loading} />
         </div>
@@ -209,7 +229,7 @@ export default function RegisterPage() {
         <p className="text-sm mt-4">Use an email you can access for account recovery. Read our <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.</p>
         <p className="text-center text-sm text-gray-500 dark:text-slate-400 mt-6">
           Already have an account?{' '}
-          <Link to="/login" className="text-indigo-600 font-medium hover:underline">Sign in</Link>
+          <Link to={loginUrl} className="text-indigo-600 font-medium hover:underline">Sign in</Link>
         </p>
       </div>
     </div>

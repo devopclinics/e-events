@@ -77,3 +77,18 @@ async def test_date_picker_includes_days_with_outings_or_inventory_without_dropo
   db.add(JuniorOuting(event_id=ctx.ids['event_a'],name='Future outing',outing_date='2021-05-02'))
   item=JuniorInventory(event_id=ctx.ids['event_a'],name='Stock',total=5);db.add(item);await db.flush();db.add(JuniorInventoryEntry(item_id=item.id,request_id='past-stock',action='issue',quantity=1,responsible='Volunteer',actor_id=ctx.ids['user_a'].id,created_at=datetime(2022,1,1,12)));await db.commit()
  r=await ctx.client.get(root+'/reports?on=2020-01-01');assert r.status_code==200,r.text;assert {'2021-05-02','2022-01-01'}<=set(r.json()['dates'])
+
+@pytest.mark.asyncio
+async def test_report_includes_volunteers_without_shifts_and_live_team_summary(ctx):
+ from test_junior_team import add,person,shifts
+ from app.junior_models import JuniorVolunteerShift
+ root=await setup(ctx)
+ people,_=await add(ctx,root,[person('report-volunteer@example.com'),person('report-unscheduled@example.com',name='Unscheduled volunteer')])
+ assigned,_=await shifts(ctx,root,[people['event_user_ids'][0]])
+ async with _Session() as db:
+  shift=await db.get(JuniorVolunteerShift,assigned[0]['id']);shift.checked_in_at=datetime.utcnow();await db.commit()
+ r=await ctx.client.get(root+'/reports');assert r.status_code==200,r.text;data=r.json();sections={s['key']:s for s in data['sections']}
+ assert any(v['name']=='Unscheduled volunteer' for v in sections['volunteer_roster']['rows'])
+ assert data['summary']['volunteers_total']>=2 and data['summary']['volunteers_on_duty']==1
+ assert data['summary']['volunteer_upcoming_shifts']==0
+ assert 'report-volunteer@example.com' not in r.text

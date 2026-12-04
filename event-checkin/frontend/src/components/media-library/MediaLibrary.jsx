@@ -260,7 +260,7 @@ function MediaStudio({ template, onClose }) {
   )
 }
 function FileCard({ asset, onPreview, onCopy, archived = false }) {
-  const stem = asset.filename.replace(/\.(pdf|html|pptx|png)$/, '')
+  const stem = (asset.filename || asset.id || '').replace(/\.(pdf|html|pptx|png)$/, '')
   const formats = asset.formats || [asset]
   const previewAsset =
     formats.find((item) => item.type === 'HTML') ||
@@ -270,10 +270,17 @@ function FileCard({ asset, onPreview, onCopy, archived = false }) {
     <article className="ml-file">
       <button
         className="ml-file-cover"
+        style={asset.live ? {background:'#e5f2eb',color:'#315b45',textAlign:'left'} : undefined}
         onClick={() => onPreview(previewAsset)}
         aria-label={`Preview ${asset.title}`}
       >
-        {MEDIA_COVERS.has(stem) ? (
+        {asset.live ? (
+          <span style={{display:'flex',height:'100%',flexDirection:'column',justifyContent:'space-between',padding:'7px 8px 16px'}}>
+            <span className="ml-eyebrow" style={{color:'#6d927a'}}>FESTIO JUNIORS / LIVE GUIDE</span>
+            <span style={{font:'normal 28px/1.12 Georgia,serif',letterSpacing:'-.6px'}}>A clear start.<br/><em>For every team member.</em></span>
+            <span style={{fontSize:'10px',color:'#6d8774'}}>NCNMO Practice · Staff welcome ↗</span>
+          </span>
+        ) : MEDIA_COVERS.has(stem) ? (
           <img
             src={`/media/library-covers/${stem}.jpg`}
             alt=""
@@ -283,14 +290,14 @@ function FileCard({ asset, onPreview, onCopy, archived = false }) {
           <span>{asset.title}</span>
         )}
         <span className="ml-cover-format">
-          {formats.map((item) => item.type).join(' / ')}
+          {asset.live ? 'LIVE WEB GUIDE' : formats.map((item) => item.type).join(' / ')}
         </span>
       </button>
       <div className="ml-file-body">
         <div className="ml-file-meta">
           <span>{formats.map((item) => item.type).join(' · ')}</span>
           <span>
-            {archived
+            {asset.live ? 'Live staff guide' : archived
               ? 'Review before sharing'
               : asset.collection === 'internal'
                 ? 'Team use'
@@ -309,15 +316,10 @@ function FileCard({ asset, onPreview, onCopy, archived = false }) {
           <button className="ml-button" onClick={() => onPreview(previewAsset)}>
             Preview
           </button>
-          {formats.map((item) => (
-            <a
-              key={item.href}
-              className="ml-text-link"
-              href={item.href}
-              download={item.filename}
-            >
-              {item.type} ↓
-            </a>
+          {formats.map((item) => item.live ? (
+            <a key={item.href} className="ml-text-link" href={item.href} target="_blank" rel="noreferrer">Open guide ↗</a>
+          ) : (
+            <a key={item.href} className="ml-text-link" href={item.href} download={item.filename}>{item.type} ↓</a>
           ))}
           <button className="ml-text-link" onClick={() => onCopy(asset)}>
             Copy link
@@ -374,7 +376,7 @@ export default function MediaLibrary() {
         new URL(asset.href, window.location.origin).href,
       )
       setStatus(
-        `Link copied: ${asset.title}. Anyone with this static file link may be able to open it.`,
+        asset.live ? `Guide link copied: ${asset.title}. Share it with your team.` : `Link copied: ${asset.title}. Anyone with this static file link may be able to open it.`,
       )
     } catch {
       setStatus(
@@ -455,7 +457,7 @@ export default function MediaLibrary() {
                 <option>HTML</option>
                 <option>PDF</option>
                 <option>PPTX</option>
-                {collection === 'juniors' && <option>PNG</option>}
+                {collection === 'juniors' && <><option>PNG</option><option value="WEB">Web guides</option></>}
               </select>
             </label>
           )}
@@ -697,27 +699,21 @@ export default function MediaLibrary() {
               target="_blank"
               rel="noreferrer"
             >
-              Open original ↗
+              {preview.live ? 'Open guide ↗' : 'Open original ↗'}
             </a>
-            <a
-              className="ml-button"
-              href={preview.href}
-              download={preview.filename}
-            >
-              Download {preview.type}
-            </a>
+            {!preview.live && <a className="ml-button" href={preview.href} download={preview.filename}>Download {preview.type}</a>}
             <button className="ml-button" onClick={() => copy(preview)}>
               Copy link
             </button>
           </div>
           <p className="ml-small ml-preview-caption">
-            {preview.collection === 'juniors' ? 'Public Festio Juniors resource. Anyone with the file link can open it.' : preview.type === 'PNG'
+            {preview.live ? 'Live staff welcome and guide for NCNMO Practice. Open the guide in a new tab to follow the steps or sign in.' : preview.collection === 'juniors' ? 'Public Festio Juniors resource. Anyone with the file link can open it.' : preview.type === 'PNG'
               ? 'Reference image. Check that the screen is current before sharing.'
               : 'Source material. Review all client details and terms before sharing.'}
           </p>
           {previewFailed ? (
             <p className="ml-notice">
-              This preview could not load. Try opening the original file above.
+              This preview could not load. Use the open link above.
             </p>
           ) : preview.type === 'PNG' ? (
             <img
@@ -736,7 +732,7 @@ export default function MediaLibrary() {
               className="ml-original-frame"
               title={`Preview: ${preview.title}`}
               src={preview.href}
-              sandbox="allow-scripts"
+              sandbox={preview.live ? 'allow-scripts allow-same-origin allow-forms allow-popups' : 'allow-scripts'}
               onError={() => setPreviewFailed(true)}
             />
           )}

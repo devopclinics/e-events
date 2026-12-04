@@ -1,0 +1,5 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {juniorSigninMeUrl} from '../src/utils/juniorSigninMeUrl.mjs'
+test('First sign-in context follows a JP event through sign-in and direct workspace entry',()=>{const next='/juniors/?event=event-a&tab=welcome';assert.equal(juniorSigninMeUrl(next),'/api/auth/me?junior_event_id=event-a');assert.equal(juniorSigninMeUrl('',{pathname:'/login',search:'?next='+encodeURIComponent(next)}),'/api/auth/me?junior_event_id=event-a');assert.equal(juniorSigninMeUrl('',{pathname:'/junior-platform',search:'?event=event-b'}),'/api/auth/me?junior_event_id=event-b')})
+test('Public browsing, ordinary profiles and external return URLs do not trigger welcome mail',()=>{for(const path of ['/juniors/welcome?event=event-a','/setup','https://evil.example/juniors/?event=event-a','/juniors/'])assert.equal(juniorSigninMeUrl(path),'/api/auth/me');assert.equal(juniorSigninMeUrl('',{pathname:'/media-redesign',search:'?event=event-a'}),'/api/auth/me')})

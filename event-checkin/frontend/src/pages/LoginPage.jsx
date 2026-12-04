@@ -1,3 +1,4 @@
+import { juniorSigninMeUrl } from '../utils/juniorSigninMeUrl.mjs'
 import FestioLogo from '../components/branding/FestioLogo'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
@@ -104,7 +105,7 @@ export default function LoginPage() {
     try {
       const cred = await signInWithEmailAndPassword(auth, form.email, form.password)
       const token = await cred.user.getIdToken()
-      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
+      const res = await fetch(juniorSigninMeUrl(requestedReturn), { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
       if (!res.ok) {
         const detail=await res.json().catch(()=>({}));
         if(res.status===403 && /verify your email/i.test(detail.detail||''))setNeedsVerification(true)
@@ -124,7 +125,7 @@ export default function LoginPage() {
     try {
       const cred = await googleSignIn()
       const token = await cred.user.getIdToken()
-      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
+      const res = await fetch(juniorSigninMeUrl(requestedReturn), { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
       if (!res.ok) {
         const detail=await res.json().catch(()=>({}));
         if(res.status===403 && /verify your email/i.test(detail.detail||''))setNeedsVerification(true)
@@ -144,7 +145,7 @@ export default function LoginPage() {
     try {
       const cred = await oidcSignIn()
       const token = await cred.user.getIdToken()
-      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
+      const res = await fetch(juniorSigninMeUrl(requestedReturn), { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
       if (!res.ok) {
         const detail=await res.json().catch(()=>({}));
         if(res.status===403 && /verify your email/i.test(detail.detail||''))setNeedsVerification(true)

@@ -6,7 +6,7 @@ from urllib.parse import quote
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from ..database import AsyncSessionLocal
-from ..models import Event,User,EventUser,Membership,EmailDeliveryEvent,MessageCreditLedger
+from ..models import Event,User,EventUser,Membership,Organization,EmailDeliveryEvent,MessageCreditLedger
 from ..junior_models import JuniorConfig,JuniorAudit,JuniorChild,JuniorVolunteerProfile as Profile,JuniorVolunteerMessage as Message,JuniorVolunteerShift as Shift
 from ..config import settings
 from .junior_practice import is_practice
@@ -122,6 +122,45 @@ async def queue(db,event,eu,user,kind,key,actor,body=None,subject=None):
     db.add(row);await db.flush();return row
 
 
+async def queue_first_signin_welcome(event_id,user,db):
+    """One durable welcome per assigned staff member/event, never one per request."""
+    pair=(await db.execute(select(Profile,EventUser).join(EventUser,EventUser.id==Profile.event_user_id).where(Profile.event_id==event_id,EventUser.event_id==event_id,EventUser.user_id==user.id))).first()
+    if not pair:return False
+    profile,eu=pair
+    # All JP writes take the event lock first. This also serializes concurrent sign-ins.
+    event=await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True))
+    if not event or not event.junior_program_enabled or event.status in ('archived','deleted','cancelled','suspended'):return False
+    profile=await db.scalar(select(Profile).where(Profile.event_user_id==eu.id,Profile.event_id==event.id).execution_options(populate_existing=True))
+    eu=await db.scalar(select(EventUser).where(EventUser.id==eu.id,EventUser.event_id==event.id,EventUser.user_id==user.id).execution_options(populate_existing=True))
+    if not profile or not eu:return False
+    org=await db.get(Organization,event.org_id)
+    if not org or not org.is_active:return False
+    from .junior_volunteers import team_member
+    member=await team_member(event,type('Assignment',(),{'event_user_id':eu.id})(),db)
+    if not member or member.id!=user.id:return False
+    key='first-sign-in:'+eu.id
+    if await db.scalar(select(Message.id).where(Message.event_id==event.id,Message.request_key==key)):return False
+    designation='Teacher' if profile.staff_type=='teacher' else 'Volunteer'
+    rooms=', '.join(profile.classrooms or []) or 'Your lead will confirm your classroom'
+    body=(f'Asalamu alaykum {profile.name},\n\n'
+          f'Welcome to the Junior Platform team for {event.name}. You have successfully signed in to Festio.\n'
+          f'Team position: {designation}. Classroom: {rooms}.\n'
+          f'Your assigned sign-in email: {user.email}\n\n'
+          f'Keep your step-by-step welcome guide: {welcome_url(event)}\n\n'
+          'YOUR NEXT STEPS\n'
+          '1. Review your classroom assignment, permitted tasks and My shifts.\n'
+          '2. Arrive at your station before recording shift check-in.\n'
+          '3. Count the children and review open movements with the outgoing staff member before accepting a handover.\n'
+          '4. Record child movements promptly and verify the authorized adult before final pickup.\n'
+          '5. Complete a safe handover before finishing your shift.\n\n'
+          f'Open your event workspace: {app_url(event)}&tab=welcome\n'
+          'If your assignment is missing or incorrect, contact your Junior Platform lead. Keep children supervised while resolving any issue.')
+    row=await queue(db,event,eu,user,'first_signin',key,user,body=body,subject='Welcome to Junior Platform — your guide and next steps')
+    db.add(JuniorAudit(event_id=event.id,actor_id=user.id,action='staff_first_signin_welcome',detail={'event_user_id':eu.id,'message_id':row.id,'staff_type':profile.staff_type}))
+    await db.commit()
+    return True
+
+
 async def snapshot(db,event,classroom=None):
     q=select(JuniorChild).where(JuniorChild.event_id==event.id).execution_options(populate_existing=True)
     if classroom:q=q.where(JuniorChild.classroom==classroom)
@@ -150,7 +189,7 @@ async def reconcile(db):
 
 
 def email_html(row,event):
-    invitation=row.kind=='invite'
+    invitation=row.kind in ('invite','first_signin')
     heading='Welcome to the Junior Platform team' if invitation else 'Your Junior Platform update'
     paragraphs=''.join('<p style="margin:0 0 16px;line-height:1.7">'+'<br>'.join(escape(part).splitlines())+'</p>' for part in row.body.split('\n\n'))
     return ('<div style="background:#edf5f3;padding:24px;font-family:Arial,sans-serif;color:#18343d">'

@@ -4,6 +4,13 @@ const guide = (title, description, file, formats) => formats.map(type => ({
   filename: file.split('/').pop() + '.' + type.toLowerCase(), type, collection: 'juniors',
 }))
 export const JUNIOR_MEDIA_ASSETS = [
+  {
+    id: 'ncnmo-practice-staff-welcome',
+    title: 'NCNMO Practice — Staff welcome & live guide',
+    description: 'The live welcome page for teachers and volunteers: sign in, find your event workspace and follow the Junior Platform guide. Share this link with the NCNMO Practice team.',
+    href: 'https://festio.events/juniors/welcome?event=9f0326d7-bcac-4cb1-a273-4115abc4983d',
+    type: 'WEB', collection: 'juniors', live: true,
+  },
   ...guide('Festio Juniors — A–Z illustrated staff guide',
     'Start here: 12 pages of colourful flows and numbered steps covering event setup, staff access, children, screening, daily care, parent messages, verified pickup and closeout. Public links; no login required.',
     'festio-juniors-a-to-z', ['HTML', 'PDF']),

@@ -12,13 +12,15 @@ class Fields{constructor(form){this.values=form.values}get(key){return this.valu
 runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorInventory.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:mod,exports:mod.exports,require:n=>n.endsWith('.css')?{}:req(n),crypto:webcrypto,FormData:Fields})
 const Inventory=mod.exports.default,item={id:'item1',name:'Colouring books',total:20,issued:5,damaged:0,lost:0,version:1,unit:'books',category:'Activities',storage_location:'Cupboard A',minimum_stock:3,outstanding_issue_count:1}
 const text=node=>node.children.map(x=>typeof x==='string'?x:text(x)).join('')
-const button=(tree,label)=>tree.root.findAllByType('button').find(n=>text(n)===label)
+const button=(tree,label)=>tree.root.findAllByType('button').find(n=>n.props['aria-label']===label||text(n)===label)
 const options={createNodeMock:el=>el.type==='dialog'?{showModal(){},close(){}}:null}
 test('Inventory links a partial return to its original collector and reloads balances',async()=>{
  let tree,calls=[],refreshes=0,settled=false
  const call=async(path,method,body)=>{calls.push({path,method,body});if(method==='POST'){settled=true;return{ok:true}}return{item:{...item,version:settled?2:1},entries:[],outstanding:settled?[]:[{issue_id:'issue-one',responsible:'Amina Volunteer',quantity:5,outstanding:3,returned:2,actor_name:'Supply lead',classroom:'Room A'}]}}
  await act(async()=>{tree=create(React.createElement(Inventory,{items:[item],call,refresh:async()=>refreshes++,tz:'America/Chicago',classrooms:['Room A']}),options)})
+ assert.equal(tree.root.findAllByType('table').length,0)
  await act(async()=>button(tree,'Manage item →').props.onClick())
+ assert.equal(tree.root.findAllByProps({name:'responsible'}).length,0)
  await act(async()=>button(tree,'Returns & losses (1)').props.onClick())
  await act(async()=>button(tree,'Record outcome').props.onClick())
  const quantity=tree.root.findByProps({name:'quantity'});assert.equal(quantity.props.max,3)

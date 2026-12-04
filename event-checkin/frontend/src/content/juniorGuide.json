@@ -23,7 +23,7 @@
       "icon": "01",
       "steps": [
         "Open festio.events/juniors/ and sign in with your existing account. New staff create and verify an account using the exact email assigned by the Admin. Choose the correct event.",
-        "On desktop use Overview, Children, My classroom, Programme and More. On a phone use Home, Children, Scan, My shift and More. More groups tools under Daily workspace, Child movements, Team & operations, and Help & setup.",
+        "On desktop, leads have Overview, Children, Team, Supplies and JP Reports. Classroom staff have their own classroom, programme and shifts. More groups the other tools. On a phone use Home, Children, Scan, Team or My shift, and More.",
         "Use the theme button for light or dark mode. Open Account & app to install or sign out. On iPhone/iPad use Safari Share → Add to Home Screen; on Android use the browser's Install app option."
       ],
       "check": "Admin is full Juniors access within its assigned scope; Volunteer receives only checked permissions. Existing event/organization Admins inherit the appropriate access. A missing tool may be a permission restriction. Stay online: handoffs are not queued offline."

@@ -15,6 +15,10 @@ def test_live_actions_event_time_and_no_mock_collection():
     for forbidden in ['@@','DESIGN PREVIEW','No registrations collected','Website concept','registration-form','plan.html','<dialog','studio.html']:
         assert forbidden not in html
     assert 'proposed groupings' in html and 'private scores' in html
+    assert 'https://festio.events/privacy' in html and 'https://festio.events/terms' in html
+    assert 'PRACTICE' in html and 'programme' not in html
+    for topic in ['What marriage is actually for','Am I personally ready?','Emotional maturity','Choosing well','Handling expectations','Money and responsibility']:
+        assert topic in html
 
 def test_preview_has_no_live_registration_and_escapes_untrusted_content():
     c=content();c['event_name']='<script>alert(1)</script>';c['readiness_city']='Houston <img src=x onerror=alert(1)>'

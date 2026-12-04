@@ -2929,7 +2929,14 @@ class GuestHubRecoveryResponse(BaseModel):
     message: str
 
 
+class RegistrationRequirementOut(BaseModel):
+    question_id: str
+    accepted_answer: str
+    message: str
+
+
 class InvitePageOut(BaseModel):
+    registration_requirements: list[RegistrationRequirementOut] = Field(default_factory=list)
     registration_profile: Literal["adult_learning"] | None = None
     external_registration_url: Optional[str] = Field(default=None, max_length=2000)
     organizer_phones: list[str] = Field(default_factory=list, max_length=5)

@@ -228,7 +228,9 @@ async def _invite_page_out(event: Event, db: AsyncSession) -> InvitePageOut:
         .order_by(RSVPQuestion.sort_order)
     )).scalars().all()
     count = await _rsvp_count(event.id, db)
+    from ..services.registration_requirements import public_acknowledgements
     return InvitePageOut(
+        registration_requirements=public_acknowledgements(event),
         registration_profile="adult_learning" if (event.setup_preferences or {}).get("learning_series") else None,
         self_checkin_enabled=event.self_checkin_enabled, event_code=event.event_code,
         id=event.id,

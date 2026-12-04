@@ -1,3 +1,4 @@
+import { readRegistrationDraft, saveRegistrationDraft, removeRegistrationDraft, restoreDraftAnswers, registrationBlocker } from '../lib/registrationDraft.mjs'
 import GuestSelfCheckinLink from '../components/checkin/GuestSelfCheckinLink'
 import ConventionGuestHub, { ConventionRegistration } from '../components/convention/ConventionReview'
 import { ConventionCreative } from '../components/convention/ConventionCreative'
@@ -447,7 +448,9 @@ function DetailRow({ icon, label, value, tone, href }) {
 
 // ── Question input components ──────────────────────────────────────────────────
 
-function QuestionField({ question, value, onChange }) {
+function QuestionField({ question, value, onChange, feedback = '', multiline = false }) {
+  const fieldId = `rsvp-question-${question.id}`
+  const Field = multiline ? 'textarea' : 'input'
   const baseInput = 'w-full min-h-12 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-950 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-teal-300/20'
 
   if (question.question_type === 'boolean') {
@@ -470,11 +473,12 @@ function QuestionField({ question, value, onChange }) {
     try { options = JSON.parse(question.options || '[]') } catch { /* noop */ }
     return (
       <div>
-        <label className="mb-2 block text-sm font-bold text-slate-700">
+        <label htmlFor={fieldId} className="rsvp-question-label mb-2 block text-sm font-bold text-slate-700">
           {question.question}
           {question.is_required && <span className="ml-1 text-red-500" aria-label="required">*</span>}
         </label>
         <select
+          id={fieldId} aria-invalid={!!feedback} aria-describedby={feedback ? `${fieldId}-feedback` : undefined} ref={el => el?.setCustomValidity(feedback)}
           value={value || ''}
           onChange={(e) => onChange(e.target.value)}
           className={baseInput}
@@ -483,6 +487,7 @@ function QuestionField({ question, value, onChange }) {
           <option value="">Select an option</option>
           {options.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
+        {feedback && <p id={`${fieldId}-feedback`} role="alert" className="rsvp-eligibility-error">{feedback}</p>}
       </div>
     )
   }
@@ -490,12 +495,14 @@ function QuestionField({ question, value, onChange }) {
   // default: text
   return (
     <div>
-      <label className="mb-2 block text-sm font-bold text-slate-700">
+      <label htmlFor={fieldId} className="rsvp-question-label mb-2 block text-sm font-bold text-slate-700">
         {question.question}
         {question.is_required && <span className="ml-1 text-red-500" aria-label="required">*</span>}
       </label>
-      <input
-        type="text"
+      <Field
+        id={fieldId}
+        type={multiline ? undefined : "text"}
+        rows={multiline ? 3 : undefined}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
         className={baseInput}
@@ -592,6 +599,31 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
   const [error, setError] = useState('')
   const [registrationStep, setRegistrationStep] = useState('details')
   const formRef = useRef(null)
+  const learning = event.registration_profile === 'adult_learning'
+  const [savedDraft, setSavedDraft] = useState(() => {
+    if (!learning) return null
+    try { return readRegistrationDraft(window.localStorage,event.id) } catch { return null }
+  })
+  const [draftStatus,setDraftStatus] = useState('')
+  function saveDraft() {
+    try {
+      setSavedDraft(saveRegistrationDraft(window.localStorage,event.id,{form,answers,smsConsent}))
+      setDraftStatus('Draft saved on this device for 7 days. You have not registered yet.')
+    } catch { setDraftStatus('This browser could not save your draft. Keep this page open or copy your answers before leaving.') }
+  }
+  function resumeDraft() {
+    let draft
+    try { draft = readRegistrationDraft(window.localStorage,event.id) } catch { /* unavailable storage */ }
+    if (!draft) { setSavedDraft(null);setDraftStatus('This draft has expired or is no longer available.');return }
+    setForm(draft.form);setAnswers(restoreDraftAnswers(draft,event.questions));setSmsConsent(draft.smsConsent===true);setRegistrationStep('details');setError('')
+    setDraftStatus('Draft restored. Review your details and permissions before confirming registration.')
+  }
+  function deleteDraft() {
+    let removed = false
+    try { removed = removeRegistrationDraft(window.localStorage,event.id) } catch { /* unavailable storage */ }
+    if (removed) { setSavedDraft(null);setDraftStatus('Saved draft deleted from this device.') }
+    else setDraftStatus('This browser could not delete the saved draft. Clear this site’s storage in your browser settings.')
+  }
 
   const set = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }))
   const multiInvitee = !!event.rsvp_multi_invitee_enabled
@@ -625,6 +657,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
     : DEFAULT_INVITEE_TYPES
 
   function advanceRegistration(nextStep) {
+    if (nextStep === 'review' && registrationBlocker(event,answers)) return
     const activeSection = formRef.current?.querySelector(`[data-registration-step="${registrationStep}"]`)
     const invalid = activeSection?.querySelector(':invalid')
     if (invalid) {
@@ -665,7 +698,10 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (learning && guidedFlow && registrationStep !== 'review') { advanceRegistration(registrationStep === 'details' ? 'guests' : 'review');return }
     setError('')
+    const blocked = registrationBlocker(event,answers)
+    if (blocked) { setError(blocked.message);setRegistrationStep('guests');return }
     setLoading(true)
     try {
       const path = event.rsvp_token
@@ -717,6 +753,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.detail || 'Something went wrong — please try again.')
+      if (learning) { try { removeRegistrationDraft(window.localStorage,event.id) } catch { /* optional browser storage */ } }
       onConfirmed(data)
     } catch (err) {
       setError(err.message)
@@ -765,7 +802,8 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
       )}
 
       {choice === 'yes' && (
-        <form ref={formRef} onSubmit={handleSubmit} className={`space-y-5 ${guidedFlow ? 'guided-rsvp-form' : ''}`}>
+        <form ref={formRef} onSubmit={handleSubmit} className={`space-y-5 ${guidedFlow ? 'guided-rsvp-form' : ''} ${learning ? 'adult-learning-form' : ''}`}>
+          {learning && <section className="rsvp-draft-tools" aria-label="Registration draft"><div><button type="button" onClick={saveDraft}>Save draft</button>{savedDraft && <><button type="button" onClick={resumeDraft}>Resume saved draft</button><button type="button" onClick={deleteDraft}>Delete saved draft</button></>}</div><p>Optional. Save your details and answers only on this device for 7 days. Avoid saving on a shared device. No registration or email is sent. Use Save draft again after making changes.</p>{draftStatus && <p role="status">{draftStatus}</p>}</section>}
           {guidedFlow && (
             <nav className="guided-registration-steps" aria-label="Registration progress">
               {['details', 'guests', 'review'].map((step, index) => (
@@ -976,6 +1014,8 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
                 <QuestionField
                   key={q.id}
                   question={q}
+                  multiline={learning && q.question_type === 'text'}
+                  feedback={(event.registration_requirements || []).find(rule => rule.question_id === q.id && answers[q.id] && answers[q.id] !== rule.accepted_answer)?.message || ''}
                   value={answers[q.id] || ''}
                   onChange={(v) => setAnswers((p) => ({ ...p, [q.id]: v }))}
                   theme={theme}
@@ -986,7 +1026,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
 
           <ShippingSection shipping={event.shipping} addr={shipAddr} setAddr={setShipAddr}
             sizes={sizes} setSizes={setSizes} inputCls={inputCls} accent={t.accent} />
-          {guidedFlow && <div className="guided-step-actions"><button type="button" onClick={() => setRegistrationStep('details')}>← Back</button><button type="button" className="guided-next" onClick={() => advanceRegistration('review')}>Review registration →</button></div>}
+          {guidedFlow && <div className="guided-step-actions"><button type="button" onClick={() => setRegistrationStep('details')}>← Back</button><button type="button" className="guided-next" onClick={() => advanceRegistration('review')} disabled={!!registrationBlocker(event,answers)}>Review registration →</button></div>}
           </fieldset>
 
           {guidedFlow && (
@@ -995,7 +1035,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
               <div className="guided-review-card">
                 <div><small>Primary guest</small><b>{[form.first_name, form.last_name].filter(Boolean).join(' ') || 'Name not entered'}</b><span>{[form.email, form.phone].filter(Boolean).join(' · ') || 'Contact not entered'}</span></div>
                 {event.registration_profile !== 'adult_learning' && <div><small>Family / guests</small><b>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).length} additional</b><span>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).map((row) => `${[row.first_name, row.last_name].filter(Boolean).join(' ')} — ${row.guest_type}${row.age_group ? ' · ' + row.age_group : ''}${row.email ? ' · ' + row.email : ''}${row.phone ? ' · ' + row.phone : ''}`).join('; ') || 'No additional guests'}</span></div>}
-                <div><small>Event</small><b>{eventTitle(event)}</b><span>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Venue to be announced'}</span></div>
+                <div><small>Event</small><b>{eventTitle(event)}</b><span>{fmtDate(event.event_date, event.timezone)} · {learning ? `${fmtTime(event.event_date,event.timezone)}${event.event_end_date ? ` to ${fmtTime(event.event_end_date,event.timezone)}` : ''} · ` : ''}{event.venue_name || 'Venue to be announced'}</span></div>
                 {(event.questions || []).filter(q => questionConditionMet(q, answers)).map(q => <div key={q.id}><small>{q.label || q.question || q.prompt}</small><b>{String(answers[q.id] ?? 'Not answered')}</b></div>)}
               </div>
               <button type="button" className="guided-back" onClick={() => setRegistrationStep('details')}>Edit your details</button>
@@ -1010,7 +1050,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
           )}
 
           {(!guidedFlow || registrationStep === 'review') && (
-            <PrimaryButton type="submit" disabled={loading} className="gh-cta w-full" style={tone?.accent ? { background: tone.accent } : undefined}>
+            <PrimaryButton type="submit" disabled={loading || !!registrationBlocker(event,answers)} className="gh-cta w-full" style={tone?.accent ? { background: tone.accent } : undefined}>
               {loading ? 'Submitting...' : guidedFlow ? 'Confirm Registration →' : multiInvitee ? (dWording.submitButtonLabel || 'Complete Registration') : 'Confirm My RSVP'}
             </PrimaryButton>
           )}
@@ -3556,7 +3596,7 @@ export default function InvitePage() {
   const dateLabel = dWording.date || (event.event_end_date
     ? fmtEventDateRange(event.event_date, event.event_end_date, event.timezone)
     : fmtDate(event.event_date, event.timezone))
-  const timeLabel = event.event_time_tbd ? 'Time to be announced' : (dWording.time || fmtTime(event.event_date, event.timezone))
+  const timeLabel = event.event_time_tbd ? 'Time to be announced' : (dWording.time || `${fmtTime(event.event_date, event.timezone)}${event.registration_profile === 'adult_learning' && event.event_end_date ? ` to ${fmtTime(event.event_end_date,event.timezone)}` : ''}`)
   const heroVenue = dWording.venue || event.venue_name || ''
   const heroAddress = dWording.address || event.venue_address || ''
   const venue = [heroVenue, heroAddress].filter(Boolean).join(' · ') || venueText(event)

@@ -29,3 +29,10 @@ async def test_requirements_cannot_reference_other_events_questions(ctx):
         e=await db.get(Event,ctx.ids['event_a']);e.setup_preferences={'registration_acknowledgements':[{'question_id':q.id,'accepted_answer':'Yes'}]};await db.commit()
         with pytest.raises(HTTPException) as error:await require_acknowledgements(e.id,{q.id:'Yes'},db)
         assert error.value.status_code==409
+
+@pytest.mark.asyncio
+async def test_public_registration_requirements_explain_age_and_conduct_without_exposing_private_setup(ctx):
+    async with _Session() as db:
+        e=await db.get(Event,ctx.ids['event_a']);e.status='active';e.setup_preferences={'learning_series':{'registration_question_ids':{'age':'age-q','conduct':'conduct-q'},'private_note':'never public'},'registration_acknowledgements':[{'question_id':'age-q','accepted_answer':'Yes'},{'question_id':'conduct-q','accepted_answer':'Yes'}]};await db.commit()
+    response=await ctx.client.get(f"/api/invite/{ctx.ids['event_a']}");assert response.status_code==200,response.text
+    data=response.json();rules=data['registration_requirements'];assert len(rules)==2 and '18' in rules[0]['message'] and 'educational' in rules[1]['message'];assert 'never public' not in response.text and 'setup_preferences' not in data

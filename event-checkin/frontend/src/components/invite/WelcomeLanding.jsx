@@ -113,7 +113,7 @@ export default function WelcomeLanding({ event, title, dateLabel, timeLabel, ven
           {settings.sectionOrder.map(id => <Fragment key={id}>{sections[id]}</Fragment>)}
 
         </>}
-      </main><footer className="rw-footer">{title} · Powered by Festio</footer>
+      </main><footer className="rw-footer">{title} · Powered by Festio <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a> <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a></footer>
       {screen !== 'register' && <nav className="rw-mobile-actions" aria-label="Registration actions"><button className="rw-btn rw-outline" onClick={() => returningGuest ? navigate('register') : setRecover(true)}>My GuestHub</button><button className="rw-btn rw-gold" onClick={() => navigate('register')}>{returningGuest ? 'My RSVP →' : 'Register →'}</button></nav>}
     </div>
     <dialog ref={dialog} onCancel={() => setRecover(false)} aria-labelledby="rw-dialog-title">

@@ -33,3 +33,17 @@ the associated event. Update the launch event before publishing changed facts.
 Final venue announcements and subsequent seminar invitations must use the
 appropriate event/optional consent audiences. Registration-linked curiosity
 answers are not anonymous; any anonymous evaluation is separate.
+
+
+Audit follow-up: the public requirements projection exposes only the question ID,
+accepted answer and guest-facing explanation. Declined eligibility displays an
+inline message and blocks progression as well as server submission. The form
+and review show the event's start and end time. Learning-series text questions
+use multiline controls with explicit label wrapping.
+
+The learning flow offers explicit Save draft, Resume saved draft and Delete
+saved draft actions. Drafts are browser-local, event-scoped and expire after
+seven days; expired records are removed on the next visit to the form. No draft
+is restored automatically, emailed or sent to the registration API. Successful
+registration deletes the stored copy. Saving requires an explicit guest action,
+and the UI advises against saving personal answers on shared devices.

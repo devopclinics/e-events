@@ -12,7 +12,7 @@ export default function JuniorVolunteerEntryTable({classrooms=[],disabled,practi
   const people=active.map(({name,email,phone,role,staff_type,permissions,classrooms})=>({name:name.trim(),email:email.trim(),phone:phone.trim()||null,role,staff_type,permissions,classrooms}))
   if(new Set(people.map(p=>p.email.toLowerCase())).size!==people.length){setError('Use each email address only once.');return}
   if(people.some(p=>!p.name||!p.email)){setError('Add a name and email for each person.');return}
-  try{if(await onSave(people,notify)){setRows([blank()]);setStep(0);onCancel?.()}else setError('Your details are kept. Review the message above, then try again.')}catch(e){setError(e.message)}
+  try{if(await onSave(people,notify)){setRows([blank()]);setStep(0);onCancel?.()}else setError('The save was not confirmed. Your details are kept; check your connection and try again.')}catch(e){setError(e.message)}
  }
  function fields(r,i,kind){const patch=p=>update(r.key,p);return <>
   {(kind==='all'||kind==='position')&&<fieldset className="jp-invite-position"><legend>How will they help?</legend>{[['volunteer','Volunteer','Support a station and safe handoffs'],['teacher','Teacher','Care for and lead a classroom']].map(([value,title,desc])=><label className={'jp-position-choice '+(r.staff_type===value?'is-selected':'')} key={value}><input type="radio" name={'position-'+r.key} aria-label={`Staff ${i+1} team position ${title}`} checked={r.staff_type===value} disabled={disabled} onChange={()=>patch({staff_type:value})}/><span><strong>{title}</strong><small>{desc}</small></span></label>)}</fieldset>}

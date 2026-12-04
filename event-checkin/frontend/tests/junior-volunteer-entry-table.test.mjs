@@ -42,3 +42,10 @@ test('default staff invite walks through position, contact, assignment and revie
  assert.equal(writes.length,0);assert.match(text(tree.toJSON()),/Ready to invite Teacher/);assert.match(text(tree.toJSON()),/teacher@example.com/)
  await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}));assert.equal(writes.length,1);assert.equal(writes[0][0][0].staff_type,'teacher');assert.deepEqual(JSON.parse(JSON.stringify(writes[0][0][0].classrooms)),['Room A']);assert.equal(writes[0][1],true);await act(async()=>tree.unmount())
 })
+
+test('specific save error is visible inside the form and retains the contact',async()=>{
+ let tree;await act(async()=>{tree=create(React.createElement(Component,{initialMode:'batch',onSave:async()=>{throw Error('Choose Admin for this account.')}}))})
+ await act(async()=>input(tree,'Volunteer 1 name').props.onChange({target:{value:'Demo Teacher'}}));await act(async()=>input(tree,'Volunteer 1 email').props.onChange({target:{value:'demo@example.com'}}))
+ await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
+ assert.equal(tree.root.findByProps({role:'alert'}).children.join(''),'Choose Admin for this account.');assert.equal(input(tree,'Volunteer 1 email').props.value,'demo@example.com');await act(async()=>tree.unmount())
+})

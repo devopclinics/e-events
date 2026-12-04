@@ -15,7 +15,8 @@ from services import messaging
 from services.email_service import send_simple_email
 from services.outbound_safety import recipient_allowed
 from . import junior_guests as shared
-from ..junior_models import JuniorChild
+from ..junior_models import JuniorChild, JuniorMovement
+from .junior_notification_policy import GUARDIAN_HANDOFF_ACTIONS
 
 logger=logging.getLogger(__name__)
 
@@ -73,6 +74,10 @@ async def deliver(notification_id, sessions=None, sender=None):
                     row._attention_keys=list(approved.variables)
                     row._attention_params=[request.template_values[key] for key in approved.variables]
         else:
+            movement=await db.get(JuniorMovement,row.movement_id) if row.movement_id else None
+            if not movement or movement.action not in GUARDIAN_HANDOFF_ACTIONS:
+                row.status='paused';row.error='Staff-only update retained in history; guardian delivery disabled'
+                await db.commit();return
             if is_practice(event):reason='Practice events never send guardian messages'
             elif not event or not event.junior_program_enabled or not config or not config.notifications_enabled:
                 reason='Junior Programme sending is paused'

@@ -199,7 +199,7 @@ async def test_notification_worker_acceptance_uncertainty_and_paused_history(ctx
     async with _Session() as db:
         rows=(await db.scalars(select(JuniorNotification).where(JuniorNotification.status=='queued',JuniorNotification.channel=='email'))).all();assert len(rows)==1
         row_id=rows[0].id
-        paused=(await db.scalars(select(JuniorNotification).where(JuniorNotification.status=='paused'))).all();assert len(paused)==2
+        paused=(await db.scalars(select(JuniorNotification).where(JuniorNotification.status=='paused'))).all();assert len(paused)==0
     calls=[]
     async def sender(row):calls.append(row.id);return {'accepted':True}
     await junior_outbox.deliver(row_id,sessions=_Session,sender=sender)
@@ -428,7 +428,7 @@ async def test_guest_directory_permission_does_not_expose_jp_custody(ctx):
 
 @pytest.mark.asyncio
 async def test_retry_reads_current_guest_list_recipient_without_roster_refresh(ctx):
-    root=await setup(ctx);await child(ctx,root)
+    root=await setup(ctx);c=await child(ctx,root);await drop(ctx,root,c)
     async with _Session() as db:
         config=await db.get(JuniorConfig,ctx.ids['event_a']);config.notifications_enabled=True
         row=await db.scalar(select(JuniorNotification).where(JuniorNotification.channel=='email'));rid=row.id

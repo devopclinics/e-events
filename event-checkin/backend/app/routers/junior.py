@@ -89,6 +89,9 @@ async def audit(db, event, child, actor, action, *, request_id, before=None, **d
         actor_id=actor.id, occurred_at=days.utcnow(),programme_date=(child.programme_date if action not in ('intake','correction','contact','convention_checkin') else None) or days.day(event),wristbands={'screening':bool(child.screening_wristband_assigned),'allergy':bool(child.allergy and child.allergy_cleared),'accommodation':bool(child.accommodation and child.accommodation_cleared)}, **details)
     db.add(movement)
     await db.flush()
+    from ..services.junior_notification_policy import GUARDIAN_HANDOFF_ACTIONS
+    if action not in GUARDIAN_HANDOFF_ACTIONS:
+        return movement
     # A missing contact still produces two visible setup-required records.
     contacts = list((await db.scalars(select(JuniorContact).where(
         JuniorContact.child_id == child.id, JuniorContact.notify.is_(True)))).all())
@@ -857,6 +860,10 @@ async def retry_notice(event_id: str, notification_id: str, db=Depends(get_db), 
     if not row:raise HTTPException(404,'Notification not found')
     if row.attention_request_id:
         raise HTTPException(409,'Review the child’s current attention need and create a new parent attention request.')
+    from ..services.junior_notification_policy import GUARDIAN_HANDOFF_ACTIONS
+    movement=await db.get(JuniorMovement,row.movement_id) if row.movement_id else None
+    if not movement or movement.action not in GUARDIAN_HANDOFF_ACTIONS:
+        raise HTTPException(409,'This staff update belongs in history and cannot be sent to guardians')
     if row.status not in ('setup_required','paused') or row.attempted_at:
         raise HTTPException(409,'Only unattempted notices may be queued. Reconcile attempted provider outcomes first.')
     if (datetime.utcnow()-row.created_at).total_seconds()>86400:raise HTTPException(409,'This historical notice has expired')

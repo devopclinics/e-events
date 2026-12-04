@@ -10,7 +10,7 @@ import {JUNIOR_PERMISSIONS} from '../src/utils/juniorPermissions.js'
 const require=createRequire(import.meta.url),module={exports:{}}
 const code=transformSync(readFileSync(new URL('../src/components/JuniorVolunteerEntryTable.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code
 const childModule={exports:{}}
-runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorPermissionChoices.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:childModule,exports:childModule.exports,require:n=>n==='react'?React:n==='../utils/juniorPermissions'?{JUNIOR_PERMISSIONS}:require(n)})
+runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorPermissionChoices.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:childModule,exports:childModule.exports,require:n=>n==='react'?React:n==='../utils/juniorPermissions'?{JUNIOR_PERMISSIONS}:n.endsWith('.css')?{}:require(n)})
 runInNewContext(code,{module,exports:module.exports,crypto:globalThis.crypto,require:n=>n==='react'?React:n==='./JuniorPermissionChoices'?childModule.exports:n.endsWith('.css')?{}:require(n)})
 const Component=module.exports.default,text=n=>typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):n?.children?text(n.children):''
 const input=(tree,name)=>tree.root.findAllByType('input').find(i=>i.props['aria-label']===name)

@@ -17,6 +17,7 @@ from .junior_volunteers import ShiftIn,allowed,save_shift,instant
 router=APIRouter(prefix='/team')
 
 class PersonIn(BaseModel):
+    staff_type:Literal['teacher','volunteer']='volunteer'
     name:str=Field(min_length=1,max_length=255)
     email:EmailStr
     phone:str|None=Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
@@ -97,14 +98,18 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
     rows=(await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event_id).order_by(User.name))).all()
     profiles={p.event_user_id:p for p in (await db.scalars(select(Profile).where(Profile.event_id==event_id))).all()}
     org_roles=dict((await db.execute(select(Membership.user_id,Membership.role).where(Membership.org_id==event.org_id))).all())
+    invite_rows=(await db.scalars(select(Message).where(Message.event_id==event_id,Message.kind=='invite').order_by(Message.created_at.desc()))).all()
+    invitations={}
+    for msg in invite_rows:invitations.setdefault(msg.event_user_id,{'status':msg.status,'created_at':instant(msg.created_at),'error':msg.error})
     people=[]
     for eu,u in rows:
         if u.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):continue
         p=profiles.get(eu.id)
-        people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'read_only':eu.access_level=='view'})
-    return {'people':people,'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'permission_catalog':permissions.CATALOG}
+        people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'staff_type':p.staff_type if p else 'volunteer','classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'read_only':eu.access_level=='view','invitation':invitations.get(eu.id)})
+    return {'people':people,'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG}
 
 class ProfileEditIn(BaseModel):
+    staff_type:Literal['teacher','volunteer']|None=None
     request_id:str=Field(min_length=8,max_length=80)
     event_user_id:str
     version:int
@@ -130,6 +135,7 @@ async def edit_profile(event_id:str,body:ProfileEditIn,db=Depends(get_db),actor=
     else:
         if p.phone!=body.phone:p.messaging_permissions={}
         p.name=body.name;p.phone=body.phone;p.version+=1;p.updated_at=datetime.utcnow()
+    if body.staff_type is not None:p.staff_type=body.staff_type
     await db.flush()
     result={'event_user_id':eu.id,'version':p.version}
     service.finish(db,event,actor,'volunteer_profile_updated',key,fingerprint,result)
@@ -143,11 +149,24 @@ async def bulk_add(event_id:str,body:BatchIn,db=Depends(get_db),actor=Depends(re
     for row in body.rows:rooms(cfg,row.classrooms)
     result={'event_user_ids':[],'messages':[],'practice_mode':service.is_practice(event)}
     for row in body.rows:
-        eu,user,p=await service.provision(db,event,row.name,str(row.email).lower(),row.phone,row.role,rooms(cfg,row.classrooms),cfg,permissions=row.permissions)
+        eu,user,p=await service.provision(db,event,row.name,str(row.email).lower(),row.phone,row.role,rooms(cfg,row.classrooms),cfg,permissions=row.permissions,staff_type=row.staff_type)
         result['event_user_ids'].append(eu.id)
         if body.notify_email:
             msg=await service.queue(db,event,eu,user,'invite',key+':'+eu.id,actor);result['messages'].append({'id':msg.id,'status':msg.status})
     service.finish(db,event,actor,'volunteer_batch_added',key,fingerprint,result);await db.commit();return result
+
+@router.post('/invitations')
+async def invite_selected(event_id:str,body:Selection,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    key,fingerprint,previous=await service.prior(db,event,actor,'staff_invitations_requested',body)
+    if previous:return previous
+    result={'messages':[],'practice_mode':service.is_practice(event)}
+    for eu,user in await selected(db,event,body.event_user_ids):
+        if not await reminders.team_member(event,type('Duty',(),{'event_user_id':eu.id})(),db):raise HTTPException(409,'Select active Junior Platform staff')
+        msg=await service.queue(db,event,eu,user,'invite',key+':'+eu.id,actor)
+        result['messages'].append({'id':msg.id,'status':msg.status})
+    service.finish(db,event,actor,'staff_invitations_requested',key,fingerprint,result)
+    await db.commit();return result
 
 @router.post('/assign')
 async def bulk_assign(event_id:str,body:AssignIn,db=Depends(get_db),actor=Depends(require_event_member)):

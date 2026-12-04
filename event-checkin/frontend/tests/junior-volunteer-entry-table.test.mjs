@@ -19,8 +19,9 @@ test('Rows save individual contacts, roles and classrooms; empty added rows are 
  let tree;const writes=[];await act(async()=>{tree=create(React.createElement(Component,{classrooms:['Room A'],onSave:async(...args)=>{writes.push(args);return true}}))})
  await act(async()=>input(tree,'Volunteer 1 name').props.onChange({target:{value:'Amina'}}));await act(async()=>input(tree,'Volunteer 1 email').props.onChange({target:{value:'amina@example.com'}}));await act(async()=>input(tree,'Volunteer 1 classroom Room A').props.onChange())
  await act(async()=>button(tree,'+ Add volunteer row').props.onClick());await act(async()=>input(tree,'Volunteer 2 name').props.onChange({target:{value:'Musa'}}));await act(async()=>input(tree,'Volunteer 2 email').props.onChange({target:{value:'musa@example.com'}}));await act(async()=>input(tree,'Volunteer 2: Support desks & restricted notes').props.onChange());await act(async()=>button(tree,'+ Add volunteer row').props.onClick())
+ await act(async()=>tree.root.findAllByType('select').find(s=>s.props['aria-label']==='Staff 1 team position').props.onChange({target:{value:'teacher'}}))
  await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
- assert.deepEqual(JSON.parse(JSON.stringify(writes)),[[[{name:'Amina',email:'amina@example.com',phone:null,role:'volunteer',permissions:['checkin'],classrooms:['Room A']},{name:'Musa',email:'musa@example.com',phone:null,role:'volunteer',permissions:['checkin','support'],classrooms:[]}],true]])
+ assert.deepEqual(JSON.parse(JSON.stringify(writes)),[[[{name:'Amina',email:'amina@example.com',phone:null,role:'volunteer',staff_type:'teacher',permissions:['checkin'],classrooms:['Room A']},{name:'Musa',email:'musa@example.com',phone:null,role:'volunteer',staff_type:'volunteer',permissions:['checkin','support'],classrooms:[]}],true]])
  assert.equal(input(tree,'Volunteer 1 name').props.value,'');await act(async()=>tree.unmount())
 })
 test('Rejected bulk save retains row values and removing a row preserves its neighbour',async()=>{

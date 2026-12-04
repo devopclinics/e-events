@@ -175,3 +175,34 @@ async def test_unstarted_shift_transfer_reassigns_without_changing_attendance(ct
         s=await db.get(Shift,shift['id']);assert s.event_user_id==result['event_user_ids'][1] and not s.checked_in_at and not s.checked_out_at
     first,second=await users(result['event_user_ids']);ctx.login(first);assert (await ctx.client.get(root+'/team/mine')).json()['shifts']==[]
     ctx.login(second);assert len((await ctx.client.get(root+'/team/mine')).json()['shifts'])==1
+
+@pytest.mark.asyncio
+async def test_teacher_designation_keeps_permissions_and_invitation_is_guided(ctx):
+    root=await setup(ctx)
+    result,_=await add(ctx,root,[person('teacher@example.com',staff_type='teacher',role='volunteer',permissions=['checkin'])])
+    eid=result['event_user_ids'][0];roster=(await ctx.client.get(root+'/team')).json();teacher=next(p for p in roster['people'] if p['event_user_id']==eid)
+    assert teacher['staff_type']=='teacher' and teacher['role']=='volunteer' and teacher['permissions']==['checkin']
+    assert teacher['invitation']['status']=='queued' and '/juniors/welcome?event=' in roster['welcome_url']
+    async with _Session() as db:
+        msg=await db.get(Message,result['messages'][0]['id']);assert 'teacher@example.com' in msg.body and 'Team position: Teacher' in msg.body
+        assert 'GET STARTED' in msg.body and 'verification email' in msg.body and 'My shifts' in msg.body
+        assert '&tab=welcome' in msg.body and '/juniors/welcome?event=' in msg.body
+        event=await db.get(Event,ctx.ids['event_a']);html=service.email_html(msg,event);assert 'Open your step-by-step welcome guide' in html
+    r=await ctx.client.post(root+'/team/profile',json={'request_id':key(),'event_user_id':eid,'version':teacher['version'],'name':'Updated teacher','phone':teacher['phone'],'staff_type':'volunteer'})
+    assert r.status_code==200,r.text
+    teacher=next(p for p in (await ctx.client.get(root+'/team')).json()['people'] if p['event_user_id']==eid)
+    assert teacher['staff_type']=='volunteer' and teacher['permissions']==['checkin']
+
+@pytest.mark.asyncio
+async def test_invitation_resend_scoped_idempotent_and_practice_paused(ctx):
+    root=await setup(ctx)
+    async with _Session() as db:
+        event=await db.get(Event,ctx.ids['event_a']);event.is_test=True;event.setup_preferences={'junior_practice_source':'source'};await db.commit()
+    result,_=await add(ctx,root,[person('teacher@example.com',staff_type='teacher')],notify_email=False)
+    body={'request_id':key(),'event_user_ids':result['event_user_ids']}
+    r=await ctx.client.post(root+'/team/invitations',json=body);assert r.status_code==200,r.text;assert r.json()['messages'][0]['status']=='paused'
+    assert (await ctx.client.post(root+'/team/invitations',json=body)).json()==r.json()
+    async with _Session() as db:assert await db.scalar(select(func.count()).select_from(Message).where(Message.event_id==ctx.ids['event_a']))==1
+    staff=(await users(result['event_user_ids']))[0];ctx.login(staff)
+    assert (await ctx.client.post(root+'/team/invitations',json={**body,'request_id':key()})).status_code==403
+    ctx.login(ctx.ids['user_b']);assert (await ctx.client.post(root+'/team/invitations',json={**body,'request_id':key()})).status_code in (403,404)

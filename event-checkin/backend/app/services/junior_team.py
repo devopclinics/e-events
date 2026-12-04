@@ -20,17 +20,21 @@ from services.outbound_safety import recipient_allowed
 def app_url(event):return settings.frontend_url.rstrip('/')+'/juniors/?event='+quote(event.id,safe='')
 
 
+def welcome_url(event):return settings.frontend_url.rstrip('/')+'/juniors/welcome?event='+quote(event.id,safe='')
+
 def operation_id(event_id,kind,key):return str(uuid.uuid5(uuid.NAMESPACE_URL,'juniors:'+event_id+':'+kind+':'+key))
 
 
 async def prior(db,event,actor,kind,body):
     identity=operation_id(event.id,kind,body.request_id)
     payload=body.model_dump(mode='json')
+    if payload.get('staff_type') is None:payload.pop('staff_type',None)
     # Keep existing announcement retry fingerprints stable when no child is selected.
     if kind=='junior_broadcast' and payload.get('child_id') is None:payload.pop('child_id',None)
     # Preserve replay fingerprints for older onboarding requests without custom grants.
     for row in payload.get('rows',[]):
         if row.get('permissions') is None:row.pop('permissions',None)
+        if row.get('staff_type')=='volunteer':row.pop('staff_type',None)
     fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
     audit=await db.get(JuniorAudit,identity)
     if audit:
@@ -44,7 +48,7 @@ def finish(db,event,actor,kind,identity,fingerprint,result):
     db.add(JuniorAudit(id=identity,event_id=event.id,actor_id=actor.id,action=kind,detail={'fingerprint':fingerprint,'result':result}))
 
 
-async def provision(db,event,name,email,phone,role,classrooms,cfg,permissions=None):
+async def provision(db,event,name,email,phone,role,classrooms,cfg,permissions=None,staff_type='volunteer'):
     # Savepoints handle concurrent invitations in different events without a partial batch.
     from sqlalchemy import func
     from fastapi import HTTPException
@@ -83,6 +87,7 @@ async def provision(db,event,name,email,phone,role,classrooms,cfg,permissions=No
     else:
         if profile.phone!=phone:profile.messaging_permissions={}
         profile.name=name;profile.phone=phone;profile.classrooms=classrooms;profile.version+=1;profile.updated_at=datetime.utcnow()
+    profile.staff_type=staff_type
     cfg.staff={**(cfg.staff or {}),user.id:grant}
     await db.flush()
     return eu,user,profile
@@ -97,9 +102,23 @@ async def queue(db,event,eu,user,kind,key,actor,body=None,subject=None):
         grant=access_policy.info((cfg.staff or {}).get(user.id),eu.event_role=='manager' and not eu.guest_service_scoped)
         role=grant['role']
         permission_names=', '.join(access_policy.CATALOG[k] for k in grant['permissions']) or 'Volunteer guide and own shifts'
-        body=f'Hello {profile.name if profile else user.name},\nYou have been assigned to {event.name} in Festio Juniors.\nRole: {role}. Permissions: {permission_names}. Classes: {rooms or "See your shift assignment"}.\nOpen Festio Juniors and sign in with {user.email}. If you do not yet have an account, create one using this same email and verify it. This is staff access, not a guest registration.'
+        designation='Teacher' if profile and profile.staff_type=='teacher' else 'Volunteer'
+        body=(f'Asalamu alaykum {profile.name if profile else user.name},\n\n'
+              f'You are invited to the Junior Platform team for {event.name}.\n'
+              f'Team position: {designation}. Access: {role}. Classrooms: {rooms or "Your lead will confirm your classroom"}.\n'
+              f'Your assigned sign-in email: {user.email}\n\n'
+              'GET STARTED\n'
+              f'1. Open your step-by-step welcome guide: {welcome_url(event)}\n'
+              f'2. Already use Festio? Sign in using {user.email}. Otherwise create an account with this exact email.\n'
+              '3. Open the verification email and verify your address, then sign in again. Google sign-in is also available using the same assigned email.\n'
+              f'4. Open your event workspace: {app_url(event)}&tab=welcome\n'
+              '5. Read your permitted tasks, classroom assignment and My shifts. Arrive at your station and record your shift check-in.\n'
+              '6. Count children and review open movements together before accepting a handover. Never leave a class unattended.\n'
+              '7. Record movements promptly. Final pickup requires an authorized verified adult and the required pickup checks.\n\n'
+              f'Your permitted tasks: {permission_names}.\n'
+              'If your event or shift is missing, contact your Junior Platform lead. This invitation gives staff access; it does not register you as a guest.')
     paused=is_practice(event)
-    row=Message(event_id=event.id,event_user_id=eu.id,user_id=user.id,request_key=key,kind=kind,recipient=user.email,subject=subject or ('Your Festio Juniors staff access' if kind=='invite' else 'Your Festio Juniors assignment'),body=body,status='paused' if paused else 'queued',error='Practice events never send staff email' if paused else None,created_by=actor.id)
+    row=Message(event_id=event.id,event_user_id=eu.id,user_id=user.id,request_key=key,kind=kind,recipient=user.email,subject=subject or ('Your Junior Platform invitation and getting-started guide' if kind=='invite' else 'Your Festio Juniors assignment'),body=body,status='paused' if paused else 'queued',error='Practice events never send staff email' if paused else None,created_by=actor.id)
     db.add(row);await db.flush();return row
 
 
@@ -130,10 +149,22 @@ async def reconcile(db):
     await db.commit()
 
 
-async def transport(row,event):
-    text='<br>'.join(escape(row.body).splitlines())
-    return bool(await send_simple_email(row.recipient,row.subject,'<p>'+text+'</p><p><a href="'+escape(app_url(event),quote=True)+'">Open Festio Juniors</a></p>',event_id=event.id,message_kind='jp-team:'+row.id))
+def email_html(row,event):
+    invitation=row.kind=='invite'
+    heading='Welcome to the Junior Platform team' if invitation else 'Your Junior Platform update'
+    paragraphs=''.join('<p style="margin:0 0 16px;line-height:1.7">'+'<br>'.join(escape(part).splitlines())+'</p>' for part in row.body.split('\n\n'))
+    return ('<div style="background:#edf5f3;padding:24px;font-family:Arial,sans-serif;color:#18343d">'
+            '<div style="max-width:640px;margin:auto;background:#fff;border-radius:16px;overflow:hidden">'
+            '<div style="background:#086c63;color:#fff;padding:28px"><p style="font-size:12px;letter-spacing:2px">FESTIO JUNIORS</p>'
+            '<h1 style="font-size:27px;line-height:1.2;margin:12px 0">'+heading+'</h1>'
+            '<p style="margin:0;color:#daf6ed">'+escape(event.name)+'</p></div>'
+            '<div style="padding:28px">'+paragraphs+
+            '<p><a style="display:inline-block;background:#086c63;color:#fff;padding:14px 18px;border-radius:8px;text-decoration:none;font-weight:bold" href="'+escape(welcome_url(event),quote=True)+'">Open your step-by-step welcome guide</a></p>'
+            '<p><a style="color:#086c63" href="'+escape(app_url(event),quote=True)+'">Already set up? Open your event workspace</a></p>'
+            '<p style="font-size:12px;color:#5c747b;margin-top:24px">Every child. Every safe handoff. Contact your Junior Platform lead if you need help with your assignment.</p></div></div></div>')
 
+async def transport(row,event):
+    return bool(await send_simple_email(row.recipient,row.subject,email_html(row,event),event_id=event.id,message_kind='jp-team:'+row.id))
 
 async def deliver(message_id,sessions=None,sender=None):
     sessions=sessions or AsyncSessionLocal;sender=sender or transport

@@ -166,7 +166,8 @@ async def test_inventory_balance_duplicate_and_audit(ctx):
     request.update(action='damaged',quantity=1)
     assert (await ctx.client.post(path,json=request)).status_code==200
     item=(await ctx.client.get(root+'/inventory')).json()[0];assert (item['issued'],item['damaged'],item['total'])==(1,1,3)
-    history=(await ctx.client.get(root+f"/inventory/{item['id']}/history")).json();assert len(history)==2
+    history=(await ctx.client.get(root+f"/inventory/{item['id']}/history")).json();assert len(history)==3
+    receipt=next(e for e in history if e['action']=='receive');assert receipt['quantity']==3 and receipt['actor_id']==ctx.ids['user_a'].id
 
 
 @pytest.mark.asyncio

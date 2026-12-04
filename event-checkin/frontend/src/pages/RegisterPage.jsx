@@ -180,7 +180,7 @@ export default function RegisterPage() {
             F
           </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Create Account</h1>
-          <p className="text-gray-500 dark:text-slate-400 text-sm mt-1">Create your organizer account</p>
+          <p className="text-gray-500 dark:text-slate-400 text-sm mt-1">{juniorReturn?'Join your assigned Junior Platform team':'Create your organizer account'}</p>
         </div>
 
         {juniorReturn&&<p className="text-sm mb-4">Use the exact email your Junior Platform administrator assigned to you. Verify the email before signing in.</p>}

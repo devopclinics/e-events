@@ -92,3 +92,14 @@ async def test_report_includes_volunteers_without_shifts_and_live_team_summary(c
  assert data['summary']['volunteers_total']>=2 and data['summary']['volunteers_on_duty']==1
  assert data['summary']['volunteer_upcoming_shifts']==0
  assert 'report-volunteer@example.com' not in r.text
+
+@pytest.mark.asyncio
+async def test_inventory_report_tracks_receipts_collector_outstanding_and_consumed_stock(ctx):
+ root=await setup(ctx)
+ created=await ctx.client.post(root+'/inventory',json={'request_id':str(uuid.uuid4()),'name':'Demo art packs','total':20,'unit':'packs','storage_location':'JP cupboard','minimum_stock':3});assert created.status_code==201,created.text;item_id=created.json()['id']
+ issued=await ctx.client.post(root+f'/inventory/{item_id}/actions',json={'request_id':str(uuid.uuid4()),'version':1,'action':'issue','quantity':5,'responsible':'Teacher Amina','classroom':'Group A'});assert issued.status_code==200,issued.text
+ consumed=await ctx.client.post(root+f'/inventory/{item_id}/actions',json={'request_id':str(uuid.uuid4()),'version':2,'action':'consume','quantity':2,'responsible':'Teacher Amina','source_entry_id':issued.json()['entry_id']});assert consumed.status_code==200,consumed.text
+ response=await ctx.client.get(root+'/reports');assert response.status_code==200,response.text;sections={s['key']:s for s in response.json()['sections']}
+ stock=next(row for row in sections['inventory']['rows'] if row['item']=='Demo art packs');assert stock['consumed']==2 and stock['issued']==3 and stock['available']==15;assert stock['created_by'] and stock['created_at']
+ outstanding=next(row for row in sections['inventory_outstanding']['rows'] if row['item']=='Demo art packs');assert outstanding['recipient']=='Teacher Amina' and outstanding['outstanding']==3 and outstanding['consumed']==2
+ ledger=[row for row in sections['inventory_log']['rows'] if row['item']=='Demo art packs'];assert len(ledger)==3 and all(row['staff'] for row in ledger);assert ledger[-1]['source']==issued.json()['entry_id']

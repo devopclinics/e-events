@@ -4,7 +4,7 @@ from datetime import datetime,timezone
 from sqlalchemy import select
 from ..models import Guest,User,EventUser,Membership,ExperienceWorkflow,ExperienceStep
 from ..junior_models import *
-from . import junior_days as days,junior_guests as guests,junior_programme as programme
+from . import junior_days as days,junior_guests as guests,junior_programme as programme,junior_inventory as inventory_service
 from .junior_permissions import can,principal
 from .junior_practice import is_practice
 
@@ -100,21 +100,31 @@ async def build(event,cfg,role,db,on=None):
         for eu,u in team:
             if u.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):continue
             p=profile_map.get(eu.id)
-            volunteer_roster.append({'name':p.name if p else u.name,'rooms':', '.join(p.classrooms or []) if p else '', 'access':'View only' if eu.access_level=='view' else 'Can update', 'account':'Suspended' if not u.is_active else 'Signed in' if u.firebase_uid else 'Awaiting first sign-in'})
-        sections.append(section('volunteer_roster','Volunteer team and access',[('name','Volunteer'),('rooms','Classroom assignments'),('access','Access'),('account','Account status')],volunteer_roster))
+            volunteer_roster.append({'name':p.name if p else u.name,'rooms':', '.join(p.classrooms or []) if p else '', 'designation':'Teacher' if p and p.staff_type=='teacher' else 'Volunteer','access':'View only' if eu.access_level=='view' else 'Can update', 'account':'Suspended' if not u.is_active else 'Signed in' if u.firebase_uid else 'Awaiting first sign-in'})
+        sections.append(section('volunteer_roster','Teachers and volunteers: team and access',[('name','Team member'),('designation','Designation'),('rooms','Classroom assignments'),('access','Access'),('account','Account status')],volunteer_roster))
         shift_rows=[s for s in shifts if not selected or days.day(event,s.starts_at)==selected]
-        sections.append(section('volunteers','Volunteer rotations and attendance',[('name','Volunteer'),('station','Station'),('room','Classroom'),('start','Shift starts','datetime'),('end','Shift ends','datetime'),('in','Checked in','datetime'),('out','Checked out','datetime'),('status','Status')],[{'name':people.get(s.event_user_id,'Former team member'),'station':s.station,'room':s.plan.get('classroom',''),'start':iso(s.starts_at),'end':iso(s.ends_at),'in':iso(s.checked_in_at),'out':iso(s.checked_out_at),'status':'Finished' if s.checked_out_at else 'On duty' if s.checked_in_at else 'Scheduled' if s.enabled else 'Paused'} for s in shift_rows]))
+        sections.append(section('volunteers','Team rotations and attendance',[('name','Team member'),('designation','Designation'),('station','Station'),('room','Classroom'),('start','Shift starts','datetime'),('end','Shift ends','datetime'),('in','Checked in','datetime'),('out','Checked out','datetime'),('status','Status')],[{'name':people.get(s.event_user_id,'Former team member'),'designation':'Teacher' if profile_map.get(s.event_user_id) and profile_map[s.event_user_id].staff_type=='teacher' else 'Volunteer','station':s.station,'room':s.plan.get('classroom',''),'start':iso(s.starts_at),'end':iso(s.ends_at),'in':iso(s.checked_in_at),'out':iso(s.checked_out_at),'status':'Finished' if s.checked_out_at else 'On duty' if s.checked_in_at else 'Scheduled' if s.enabled else 'Paused'} for s in shift_rows]))
         hands=list((await db.scalars(select(JuniorVolunteerHandover).where(JuniorVolunteerHandover.event_id==event.id).order_by(JuniorVolunteerHandover.created_at))).all())
         dates.update(days.day(event,h.created_at) for h in hands)
         hands=[h for h in hands if not selected or days.day(event,h.created_at)==selected]
         sections.append(section('handovers','Volunteer handovers',[('time','Offered at','datetime'),('classroom','Classroom'),('from','Outgoing volunteer'),('to','Incoming volunteer'),('headcount','Confirmed count'),('status','Status'),('accepted','Accepted at','datetime')],[{'time':iso(h.created_at),'classroom':h.classroom or '', 'from':h.from_name,'to':h.to_name,'headcount':h.headcount,'status':title(h.status),'accepted':iso(h.accepted_at)} for h in hands]))
     if can(role,'inventory'):
         stock=list((await db.scalars(select(JuniorInventory).where(JuniorInventory.event_id==event.id).order_by(JuniorInventory.name))).all());stock_map={s.id:s for s in stock}
-        sections.append(section('inventory','Current inventory balances',[('item','Item'),('total','Total'),('issued','Issued'),('damaged','Damaged'),('lost','Lost'),('available','Available')],[{'item':s.name,'total':s.total,'issued':s.issued,'damaged':s.damaged,'lost':s.lost,'available':s.total-s.issued-s.damaged-s.lost} for s in stock]))
-        entries=list((await db.scalars(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id.in_(list(stock_map))).order_by(JuniorInventoryEntry.created_at))).all()) if stock_map else []
-        dates.update(days.day(event,e.created_at) for e in entries)
-        entries=[e for e in entries if not selected or days.day(event,e.created_at)==selected]
-        sections.append(section('inventory_log','Inventory issue and return log',[('time','Recorded at','datetime'),('item','Item'),('action','Action'),('quantity','Quantity'),('responsible','Responsible person')],[{'time':iso(e.created_at),'item':stock_map[e.item_id].name,'action':title(e.action),'quantity':e.quantity,'responsible':e.responsible} for e in entries]))
+        all_entries=list((await db.scalars(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id.in_(list(stock_map))).order_by(JuniorInventoryEntry.created_at,JuniorInventoryEntry.id))).all()) if stock_map else []
+        inventory_actors=await inventory_service.actor_names(db,all_entries,stock)
+        grouped={s.id:[] for s in stock}
+        for entry in all_entries:grouped[entry.item_id].append(entry)
+        sections.append(section('inventory','Current inventory balances',[('item','Item'),('unit','Unit'),('category','Category'),('storage','Storage location'),('total','Received total'),('issued','Outstanding'),('damaged','Damaged'),('lost','Lost'),('consumed','Used / consumed'),('available','Available'),('minimum','Minimum stock'),('created_by','Item added by'),('created_at','Item added at','datetime')],[{'item':s.name,'unit':s.unit,'category':s.category,'storage':s.storage_location,'total':s.total,'issued':s.issued,'damaged':s.damaged,'lost':s.lost,'consumed':s.consumed,'available':s.total-s.issued-s.damaged-s.lost-s.consumed,'minimum':s.minimum_stock,'created_by':inventory_actors.get(s.created_by,'Historical record - recorder not stored'),'created_at':iso(s.created_at)} for s in stock]))
+        open_issues=[]
+        for item in stock:
+            allocations,legacy=inventory_service.allocations(item,grouped[item.id])
+            for row in allocations:
+                if row['outstanding']>0:open_issues.append({'item':item.name,'issue_reference':row['issue_id'],'recipient':row['responsible'],'classroom':row['classroom'] or '', 'issued':row['quantity'],'returned':row['returned'],'damaged':row['damaged'],'lost':row['lost'],'consumed':row['consumed'],'outstanding':row['outstanding'],'time':row['created_at'],'staff':inventory_actors.get(row['actor_id'],'Former staff')})
+            if legacy:open_issues.append({'item':item.name,'issue_reference':'Historical aggregate','recipient':'Recipient not recorded','classroom':'','issued':legacy,'returned':None,'damaged':None,'lost':None,'consumed':None,'outstanding':legacy,'time':None,'staff':'Historical record - recorder not stored'})
+        sections.append(section('inventory_outstanding','Outstanding inventory by collector',[('item','Item'),('issue_reference','Original issue reference'),('recipient','Collected by'),('classroom','Classroom'),('issued','Issued quantity'),('returned','Returned'),('damaged','Damaged'),('lost','Lost'),('consumed','Used / consumed'),('outstanding','Outstanding quantity'),('time','Issued at','datetime'),('staff','Issued by')],open_issues))
+        dates.update(days.day(event,e.created_at) for e in all_entries)
+        entries=[e for e in all_entries if not selected or days.day(event,e.created_at)==selected]
+        sections.append(section('inventory_log','Complete inventory stock ledger',[('time','Recorded at','datetime'),('item','Item'),('action','Action'),('quantity','Quantity'),('responsible','Supplier / collector'),('classroom','Classroom'),('source','Original issue reference'),('staff','Recorded by')],[{'time':iso(e.created_at),'item':stock_map[e.item_id].name,'action':title(e.action),'quantity':e.quantity,'responsible':e.responsible,'classroom':e.classroom or '', 'source':e.source_entry_id or ('Historical aggregate' if e.legacy_settlement else ''),'staff':inventory_actors.get(e.actor_id,'Former staff')} for e in entries]))
     deliveries=[]
     if can(role,'messages'):
         notifications=list((await db.scalars(select(JuniorNotification).where(JuniorNotification.event_id==event.id).order_by(JuniorNotification.created_at))).all())

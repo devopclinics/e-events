@@ -59,4 +59,4 @@ async def test_inventory_retry_identical_succeeds_changed_payload_conflicts(ctx)
     for change in [{'action':'return'},{'quantity':2},{'responsible':'Other volunteer'},{'notes':'Different notes'}]:assert (await ctx.client.post(url,json={**body,**change})).status_code==409
     stock=(await ctx.client.get(root+'/inventory')).json()[0]
     assert stock['issued']==1 and stock['version']==2
-    assert len((await ctx.client.get(root+'/inventory/'+item+'/history')).json())==1
+    assert len((await ctx.client.get(root+'/inventory/'+item+'/history')).json())==2

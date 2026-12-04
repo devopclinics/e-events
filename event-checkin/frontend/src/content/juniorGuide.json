@@ -157,16 +157,17 @@
     {
       "id": "inventory",
       "role": "Inventory",
-      "title": "Record supplies issued and returned",
-      "subtitle": "Use the current inventory form accurately.",
+      "title": "Track supplies from receipt to final outcome",
+      "subtitle": "Know who collected what, what is outstanding, and who recorded each change.",
       "tab": "inventory",
       "icon": "11",
       "steps": [
-        "Open Inventory and the correct item. Check available quantity before issuing supplies.",
-        "Record the action, quantity and responsible volunteer. Put the destination, such as Room A, and useful handover details in Note; the current form has no separate destination selector.",
-        "Record good-condition returns, damaged returns and lost issued items separately. Check the issue/return history. Only mark items returned when physically received."
+        "Open Inventory. Add the item, opening quantity, unit, category, storage location and minimum stock. The opening receipt records the staff member and time. Use Receive more stock for later deliveries.",
+        "Open the item and choose Issue to someone. Enter the actual collector, quantity and classroom or station. Each collection becomes a separate outstanding issue.",
+        "Use Returns & losses to select the original issue. Record partial returns, used/consumed quantities, damage or loss against that issue. Review Who has this item? and the Complete stock ledger for the recipient, quantities, recorder and time.",
+        "Edit item details for names, units, storage and stock alerts. Download balances, outstanding collections and the stock ledger from JP Reports."
       ],
-      "check": "Inventory totals are not proof that a particular classroom returned its allocation. Keep clear responsibility and destination notes; reconcile against the physical stock."
+      "check": "Historical issued balances without a reliable recipient are shown explicitly as legacy stock. Do not invent a collector. Reconcile that balance explicitly; do not settle it against a new collection."
     },
     {
       "id": "volunteers",

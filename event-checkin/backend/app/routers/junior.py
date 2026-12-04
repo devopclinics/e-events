@@ -255,13 +255,19 @@ class ContactIn(BaseModel):
     guardian_guest_id: str | None = None
     guardian_updated_at: datetime | None = None
     name: str = Field(min_length=1,max_length=255)
-    relationship: Relationship
+    relationship: str = Field(min_length=1,max_length=30)
     email: EmailStr | None = None
     phone: str | None = Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
     sms_consent: bool = False
     adult_verified: bool = False
     pickup_authorized: bool = False
     notify: bool = True
+
+    @field_validator('relationship')
+    @classmethod
+    def relationship_not_blank(cls,value):
+        if not value.strip():raise ValueError('Relationship is required')
+        return value.strip()
 
     @field_validator('name')
     @classmethod
@@ -555,6 +561,20 @@ async def contact_remove(event_id: str, child_id: str, contact_id: str, db=Depen
     await db.commit()
 
 
+class PickupCollectorIn(BaseModel):
+    name: str = Field(min_length=1,max_length=255)
+    phone: str = Field(pattern=r'^\+[1-9]\d{7,14}$')
+    relationship: str = Field(min_length=1,max_length=30)
+    adult_verified: bool = False
+    authorization_confirmed: bool = False
+
+    @field_validator('name','relationship')
+    @classmethod
+    def nonblank(cls,value):
+        if not value.strip():raise ValueError('Collector name and relationship are required')
+        return value.strip()
+
+
 class ActionIn(BaseModel):
     request_id: str = Field(min_length=8,max_length=80)
     version: int
@@ -564,6 +584,7 @@ class ActionIn(BaseModel):
     phone: str | None = Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
     adult_verified: bool = False
     contact_id: str | None = None
+    new_collector: PickupCollectorIn | None = None
     identity_checked: bool = False
     allergy: bool | None = None
     accommodation: bool | None = None
@@ -585,11 +606,16 @@ class ActionIn(BaseModel):
 async def action(event_id: str, child_id: str, body: ActionIn, background_tasks: BackgroundTasks, db=Depends(get_db), actor=Depends(require_event_member)):
     event,config,role,_=await access(event_id,actor,db,roles=['scanner','intake','support','supervisor'])
     if not can(role,'support' if body.action in ('clear_allergy','clear_accommodation') else 'checkin'):raise HTTPException(403,'Permission for this child movement is required')
+    if body.new_collector:
+        if body.action!='release':raise HTTPException(400,'New collector details are only used for final pickup')
+        if not can(role,'children'):raise HTTPException(403,'Add/correct children and guardians permission is required to authorize a new collector')
+        if body.contact_id:raise HTTPException(400,'Choose an existing collector or enter a new collector, not both')
     child=await child_for(event_id,child_id,db,True)
     prior=await db.scalar(select(JuniorMovement).where(JuniorMovement.event_id==event_id,JuniorMovement.request_id==body.request_id))
     if prior:
         if prior.child_id!=child_id or prior.action!=body.action:
             raise HTTPException(409,'Request ID was already used for another operation')
+        if body.new_collector and (prior.adult_name!=body.new_collector.name or prior.phone!=body.new_collector.phone or prior.relationship!=body.new_collector.relationship):raise HTTPException(409,'This pickup request was used for different collector details')
         if body.action=='dropoff' and prior.session_id!=body.session_id:raise HTTPException(409,'This request belongs to a different session. Refresh before continuing.')
         if body.action=='dropoff' and (prior.programme_date or days.day(event,prior.occurred_at))!=days.day(event):
             raise HTTPException(409,'That drop-off request belongs to a previous day. Refresh and record a new drop-off for today.')
@@ -630,7 +656,7 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
                 if not dropoff_contact or not await shared.refresh_contact(event,child,dropoff_contact,db):
                     raise HTTPException(409,'This guardian is no longer linked to this child. Refresh and choose the person present.')
                 adult_name=dropoff_contact.name
-                relationship=dropoff_contact.relationship if dropoff_contact.relationship in ('parent','chaperone','adult_sibling') else body.relationship
+                relationship=dropoff_contact.relationship
                 phone=dropoff_contact.phone
             if not adult_name or not adult_name.strip() or not relationship or not body.identity_checked:
                 raise HTTPException(400,'Record the dropping-off adult, relationship and staff verification')
@@ -729,12 +755,21 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         details={'notes':'Outing '+outing.id}
     elif a=='release':
         if before not in ('classroom','reception','support_desk'):raise HTTPException(409,'Reconcile temporary departures or outings before final release')
-        contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==child_id,JuniorContact.id==body.contact_id))
+        if not body.identity_checked:raise HTTPException(400,'Staff must verify the collecting adult in person')
+        if body.new_collector:
+            collector=body.new_collector
+            if not collector.adult_verified or not collector.authorization_confirmed:
+                raise HTTPException(400,'Confirm this person is an adult and that the parent or guardian authorized them to collect this child')
+            contact=await add_contact(event,child,ContactIn(name=collector.name,phone=collector.phone,relationship=collector.relationship,adult_verified=True,pickup_authorized=True,notify=False),actor,db)
+            await db.flush()
+            db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='collector_authorized_at_pickup',detail={'child_id':child.id,'contact_id':contact.id,'authorization_confirmed':True,'adult_verified':True}))
+        else:
+            contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==child_id,JuniorContact.id==body.contact_id))
         if not contact or not contact.pickup_authorized or not contact.adult_verified:
             raise HTTPException(409,'An authorized adult collector is required. Ask the help desk to resolve missing authorization.')
         if not body.identity_checked:raise HTTPException(400,'Staff must verify the collecting adult in person')
         child.location='released'
-        details={'adult_name':contact.name,'relationship':contact.relationship,'contact_id':contact.id}
+        details={'adult_name':contact.name,'relationship':contact.relationship,'phone':contact.phone,'contact_id':contact.id}
     tick(child)
     await audit(db,event,child,actor,a,request_id=body.request_id,before=before,**details)
     await db.commit()
@@ -838,82 +873,8 @@ async def retry_notice(event_id: str, notification_id: str, db=Depends(get_db), 
     return {'status':'queued'}
 
 
-class ItemIn(BaseModel):
-    name: str = Field(min_length=1,max_length=255)
-    total: int = Field(ge=1,le=1000000)
-
-
-@router.get('/inventory')
-async def inventory(event_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
-    await access(event_id,actor,db,roles=['inventory','supervisor'],write=False)
-    rows=(await db.scalars(select(JuniorInventory).where(JuniorInventory.event_id==event_id).order_by(JuniorInventory.name))).all()
-    return [{k:getattr(r,k) for k in ('id','name','total','issued','damaged','lost','version')} for r in rows]
-
-
-@router.post('/inventory',status_code=201)
-async def inventory_add(event_id: str, body: ItemIn, db=Depends(get_db), actor=Depends(require_event_member)):
-    await access(event_id,actor,db,roles=['inventory','supervisor'])
-    if not body.name.strip():raise HTTPException(400,'Item name required')
-    item=JuniorInventory(event_id=event_id,name=body.name.strip(),total=body.total)
-    db.add(item)
-    await db.commit()
-    return {'id':item.id}
-
-
-class ItemActionIn(BaseModel):
-    request_id: str = Field(min_length=8,max_length=80)
-    version: int
-    action: Literal['issue','return','damaged','lost']
-    quantity: int = Field(ge=1,le=1000000)
-    responsible: str = Field(min_length=1,max_length=255)
-    notes: str | None = Field(default=None,max_length=1000)
-
-
-@router.post('/inventory/{item_id}/actions')
-async def inventory_action(event_id: str, item_id: str, body: ItemActionIn, db=Depends(get_db), actor=Depends(require_event_member)):
-    await access(event_id,actor,db,roles=['inventory','supervisor'])
-    item=await db.scalar(select(JuniorInventory).where(JuniorInventory.id==item_id,JuniorInventory.event_id==event_id).with_for_update())
-    if not item:raise HTTPException(404,'Item not found')
-    previous=await db.scalar(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id==item_id,JuniorInventoryEntry.request_id==body.request_id))
-    if previous:
-        if any(getattr(previous,key)!=getattr(body,key) for key in ('action','quantity','responsible','notes')):
-            raise HTTPException(409,'This request ID belongs to a different inventory operation. Refresh before recording a new action.')
-        return {'ok':True}
-    check_version(item,body.version)
-    if not body.responsible.strip():raise HTTPException(400,'Responsible person required')
-    available=item.total-item.issued-item.damaged-item.lost
-    if body.action=='issue':
-        if body.quantity>available:raise HTTPException(409,'Not enough available items')
-        item.issued+=body.quantity
-    else:
-        if body.quantity>item.issued:raise HTTPException(409,'Quantity exceeds issued stock')
-        item.issued-=body.quantity
-        if body.action!='return':setattr(item,body.action,getattr(item,body.action)+body.quantity)
-    item.version+=1
-    db.add(JuniorInventoryEntry(item_id=item.id,actor_id=actor.id,**body.model_dump(exclude={'version'})))
-    await db.commit()
-    return {'ok':True}
-
-
-@router.get('/inventory/{item_id}/history')
-async def inventory_history(event_id: str, item_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
-    await access(event_id,actor,db,roles=['inventory','supervisor'],write=False)
-    item=await db.scalar(select(JuniorInventory).where(JuniorInventory.id==item_id,JuniorInventory.event_id==event_id))
-    if not item:raise HTTPException(404,'Item not found')
-    rows=(await db.scalars(select(JuniorInventoryEntry).where(JuniorInventoryEntry.item_id==item_id).order_by(JuniorInventoryEntry.created_at.desc(),JuniorInventoryEntry.id.desc()).limit(200))).all()
-    return [{k:getattr(r,k) for k in ('id','action','quantity','responsible','notes','actor_id','created_at')} for r in rows]
-
-
-@router.get('/inventory/{item_id}/history/page')
-async def inventory_history_page(event_id: str, item_id: str, before_id: str | None = None,
-                                 limit: int = Query(100,ge=1,le=300), db=Depends(get_db), actor=Depends(require_event_member)):
-    await access(event_id,actor,db,permission='inventory',write=False)
-    item=await db.scalar(select(JuniorInventory).where(JuniorInventory.id==item_id,JuniorInventory.event_id==event_id))
-    if not item:raise HTTPException(404,'Item not found')
-    rows,cursor=await history_page(db,JuniorInventoryEntry,[JuniorInventoryEntry.item_id==item_id],
-        JuniorInventoryEntry.created_at,before_id=before_id,limit=limit)
-    return {'items':[{k:getattr(row,k) for k in ('id','action','quantity','responsible','notes','actor_id','created_at')} for row in rows],
-            'next_cursor':cursor}
+from .junior_inventory import router as inventory_router
+router.include_router(inventory_router)
 
 
 from .junior_volunteers import router as volunteer_router

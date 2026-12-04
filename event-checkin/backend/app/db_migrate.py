@@ -351,6 +351,12 @@ SCHEMA_PATCHES: list[str] = [
 ]
 
 
+# Inventory receipt keys are optional for historical rows; never invent receipt actors or recipients.
+SCHEMA_PATCHES += [
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_junior_inventory_create ON junior_inventory (event_id, request_key)",
+    "CREATE INDEX IF NOT EXISTS ix_junior_inventory_entries_source_entry_id ON junior_inventory_entries (source_entry_id)",
+]
+
 def _render_python_default(default_arg) -> str | None:
     """Translate a Python literal default to a SQL DEFAULT value.
     Returns None for callables or unknown types (caller skips DEFAULT)."""

@@ -226,6 +226,21 @@
         "Review the people count, per-channel delivery counts and any skipped contacts. Explicitly acknowledge skips before confirming. For volunteer phone channels, record permission for the selected current phone numbers first. Practice deliveries stay paused."
       ],
       "check": "Bulk announcements do not change custody, pickup or volunteer attendance. Shared recipients are deduplicated per channel. Everyone includes parents of children not currently at JP and off-duty volunteers. Queued and accepted do not mean delivered."
+    },
+    {
+      "id": "reports",
+      "role": "Admin / lead",
+      "title": "JP reports and classroom headcounts",
+      "subtitle": "One report, complete records, clear live room counts.",
+      "tab": "reports",
+      "icon": "06",
+      "steps": [
+        "On Overview, In each classroom shows how many children are physically in class now. Select a room to see the matching child list. Assigned children, reception, temporary departures and unresolved previous-day custody are shown separately.",
+        "Open JP Reports & downloads from Overview, the JP Reports tab or More. Admins and reconciliation leads can review all operational report sections in one place.",
+        "Choose All programme dates or a specific activity day. Download the detailed PDF or CSV, or use Share PDF. Downloads include all records, including rows beyond the screen preview.",
+        "Live classroom and roster sections describe the current position. Activity sections follow the selected day. Contact addresses and restricted desk notes are omitted from exports."
+      ],
+      "check": "Compare the classroom count with its child list. Review the report period and generated time before sharing."
     }
   ],
   "practice": [

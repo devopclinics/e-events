@@ -930,3 +930,6 @@ router.include_router(message_templates_router)
 
 from .junior_broadcasts import router as broadcasts_router
 router.include_router(broadcasts_router)
+
+from .junior_reports import router as reports_router
+router.include_router(reports_router)

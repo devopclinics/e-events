@@ -106,7 +106,8 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
         if u.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):continue
         p=profiles.get(eu.id)
         people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'staff_type':p.staff_type if p else 'volunteer','classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'read_only':eu.access_level=='view','invitation':invitations.get(eu.id)})
-    return {'people':people,'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG}
+    from ..services.junior_pending_staff import people as pending_people
+    return {'people':people,'pending_people':pending_people(event),'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG}
 
 class ProfileEditIn(BaseModel):
     staff_type:Literal['teacher','volunteer']|None=None
@@ -418,3 +419,66 @@ async def dashboard(event_id:str,db=Depends(get_db),actor=Depends(require_event_
     return {'shifts':rows,'classes':classes,'handovers':hand_rows,
         'summary':{'on_duty':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and s['enabled']) for s in rows),'upcoming':sum(s['enabled'] and datetime.fromisoformat(s['starts_at'])>now.replace(tzinfo=timezone.utc) for s in rows),'pending_handovers':sum(h.status=='pending' for h in hands),'attention_handovers':sum(h.status=='attention' or (h.status in ('pending','attention') and (not h.from_shift_id or not h.to_shift_id)) for h in hands),'overdue_shifts':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and datetime.fromisoformat(s['ends_at'])<now.replace(tzinfo=timezone.utc)) for s in rows),'coverage_gaps':sum(c['needs_cover'] for c in classes),'email_and_reminder_status':counts},
         'messages':[{'id':m.id,'kind':m.kind,'recipient':m.recipient,'subject':m.subject,'body':m.body,'status':m.status,'error':m.error,'created_at':instant(m.created_at)} for m in messages]}
+
+# Name-only team records remain separate from sign-in identities until an email is added.
+class PendingStaffIn(BaseModel):
+    name:str=Field(default='',max_length=255)
+    phone:str|None=Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
+    staff_type:Literal['teacher','volunteer']='volunteer'
+    role:Literal['admin','supervisor','volunteer']='volunteer'
+    @field_validator('name')
+    @classmethod
+    def clean_name(cls,v):
+        return v.strip()
+    @model_validator(mode='after')
+    def planning_identity(self):
+        if not self.name and not self.phone:raise ValueError('Add a name or phone number for this pending record')
+        return self
+
+class PendingBatchIn(BaseModel):
+    request_id:str=Field(min_length=8,max_length=80)
+    rows:list[PendingStaffIn]=Field(min_length=1,max_length=100)
+
+class PendingUpdateIn(PendingStaffIn):
+    version:int=Field(ge=1)
+    email:EmailStr|None=None
+    phone:str|None=Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
+
+class PendingDeleteIn(BaseModel):
+    version:int=Field(ge=1)
+
+@router.post('/pending',status_code=201)
+async def add_pending(event_id:str,body:PendingBatchIn,db=Depends(get_db),actor=Depends(require_event_member)):
+    from ..services import junior_pending_staff as pending
+    event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    key,fingerprint,previous=await service.prior(db,event,actor,'staff_pending_added',body)
+    if previous:return previous
+    result={'pending_ids':[pending.create(event,row.name,row.staff_type,row.role,row.phone)['id'] for row in body.rows],'messages':[]}
+    service.finish(db,event,actor,'staff_pending_added',key,fingerprint,result);await db.commit();return result
+
+@router.put('/pending/{pending_id}')
+async def update_pending(event_id:str,pending_id:str,body:PendingUpdateIn,db=Depends(get_db),actor=Depends(require_event_member)):
+    from ..services import junior_pending_staff as pending
+    event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    old=pending.find(event,pending_id,body.version)
+    if body.email:
+        if not body.name:raise HTTPException(422,'Add a name before activating sign-in access')
+        email=str(body.email).lower()
+        existing=await db.scalar(select(EventUser.id).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event_id,func.lower(User.email)==email))
+        if existing:raise HTTPException(409,'This email already belongs to an existing team member. Use a separate sign-in email or edit that existing record.')
+        eu,user,profile=await service.provision(db,event,body.name,email,body.phone,body.role,[],cfg,staff_type=body.staff_type)
+        pending.store(event,[p for p in pending.people(event) if p['id']!=pending_id])
+        result={'activated':True,'event_user_id':eu.id,'messages':[]}
+    else:
+        updated={**old,'name':body.name,'staff_type':body.staff_type,'role':body.role,'phone':body.phone,'version':old['version']+1}
+        pending.store(event,[updated if p['id']==pending_id else p for p in pending.people(event)])
+        result={'activated':False,'pending_id':pending_id,'version':updated['version'],'messages':[]}
+    db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_pending_updated',detail={'pending_id':pending_id,**result}));await db.commit();return result
+
+@router.delete('/pending/{pending_id}')
+async def delete_pending(event_id:str,pending_id:str,body:PendingDeleteIn,db=Depends(get_db),actor=Depends(require_event_member)):
+    from ..services import junior_pending_staff as pending
+    event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    pending.find(event,pending_id,body.version)
+    pending.store(event,[p for p in pending.people(event) if p['id']!=pending_id])
+    db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_pending_removed',detail={'pending_id':pending_id}));await db.commit();return {'removed':True}

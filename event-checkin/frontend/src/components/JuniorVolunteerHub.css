@@ -14,3 +14,5 @@
 @media(max-width:900px){.jp-staff-list>.jp-staff-card{grid-template-areas:'identity name action' 'identity classroom action' 'contact contact status';grid-template-columns:76px minmax(0,1fr) 140px;gap:9px 14px}.jp-staff-list>.jp-staff-card>.jp-staff-details[open]{grid-row:4}}
 @media(max-width:540px){.jp-team-toolbar{padding:14px}.jp-staff-list>.jp-staff-card{grid-template-areas:'identity name' 'classroom classroom' 'contact contact' 'status action';grid-template-columns:74px minmax(0,1fr);gap:12px;padding:20px 17px}.jp-staff-list>.jp-staff-card>h3{font-size:16px;gap:5px}.jp-staff-list>.jp-staff-card>.jp-staff-details[open]{grid-row:5}.jp-staff-list>.jp-staff-card>.jp-staff-classroom{font-size:12px}.jp-staff-list .jp-staff-list-contact{font-size:13px}.jp-directory-pending>summary{font-size:12px;gap:10px}.jp-directory-pending>summary>span{white-space:nowrap}}
 .jp-vol-hub .jp-staff-select{flex-direction:row!important}
+
+.jp-team-toolbar{flex-wrap:wrap;gap:12px}.jp-team-toolbar .jp-team-filter{min-width:150px;flex:1 1 150px}.jp-team-toolbar .jp-team-search{flex:2 1 240px}.jp-team-toolbar>button{white-space:nowrap}

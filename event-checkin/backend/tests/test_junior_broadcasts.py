@@ -258,6 +258,54 @@ async def test_unscoped_announcement_retry_fingerprint_matches_previous_schema(c
  from app.routers.junior_broadcasts import Send
  from app.junior_models import JuniorAudit
  root,c,target=await prepare(ctx);value=draft();plan=await preview(ctx,root,value);r,body=await send(ctx,root,value,plan);assert r.status_code==201
- old_payload=Send(**body).model_dump(mode='json',exclude={'child_id'})
+ old_payload=Send(**body).model_dump(mode='json',exclude={'child_id','recipient_text','phone_permission_confirmed'})
  legacy=hashlib.sha256(json.dumps(old_payload,sort_keys=True).encode()).hexdigest()
  async with _Session() as db:assert (await db.get(JuniorAudit,r.json()['operation_id'])).detail['fingerprint']==legacy
+
+@pytest.mark.asyncio
+async def test_uploaded_phone_list_deduplicates_reviews_and_creates_no_people(ctx):
+ root,c,target=await prepare(ctx)
+ async with _Session() as db:
+  before=[await db.scalar(select(func.count(m.id))) for m in (Guest,JuniorChild,JuniorContact)]
+ value=draft(audience='uploaded',scope='selected',recipient_ids=[],channels=['sms'],body='Please join us.',recipient_text='Age Group\tPhone\nD\t(301) 703-6003\nE\t+13017036003\nE\t(773) 956',phone_permission_confirmed=True)
+ plan=await preview(ctx,root,value)
+ assert plan['people_count']==1 and plan['delivery_count']==1 and plan['duplicates_removed']==1
+ assert len(plan['skipped'])==1 and 'invalid' in plan['skipped'][0]['reason']
+ r,payload=await send(ctx,root,value,plan,acknowledge_skips=True);assert r.status_code==201,r.text
+ assert (await ctx.client.post(root+'/broadcasts/send',json=payload)).json()==r.json()
+ async with _Session() as db:
+  assert before==[await db.scalar(select(func.count(m.id))) for m in (Guest,JuniorChild,JuniorContact)]
+  row=await db.scalar(select(Delivery).where(Delivery.audience=='uploaded'))
+  assert row.status=='paused' and row.recipient=='+13017036003'
+  assert row.context['uploaded_target']['phone']==row.recipient
+ assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'phone_permission_confirmed':False})).status_code==400
+ assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'channels':['email']})).status_code==400
+ assert (await ctx.client.get(root+'/broadcasts/history?audience=uploaded')).status_code==200
+
+
+def test_uploaded_parser_csv_headers_international_and_invalid_numbers():
+ from app.services.junior_phone_list import parse
+ targets,issues,duplicates=parse('Name,Phone\n"Person, One",(301) 703-6003\nOther,+442079460123\nBroken,(968) 072-2\nAgain,13017036003')
+ assert {p['phone'] for p in targets.values()}=={'+13017036003','+442079460123'}
+ assert len(issues)==1 and duplicates==1
+
+@pytest.mark.asyncio
+async def test_uploaded_delivery_uses_reviewed_phone_once_and_rechecks_channel_policy(ctx,monkeypatch):
+ root,c,target=await prepare(ctx,practice=False)
+ monkeypatch.setattr(service.messaging,'_channel_ready',lambda *a:True)
+ monkeypatch.setattr(service,'can_use_paid_channels',lambda e:True)
+ value=draft(audience='uploaded',channels=['sms'],body='Event announcement',recipient_text='3017036003',phone_permission_confirmed=True)
+ plan=await preview(ctx,root,value);assert plan['estimated_credits']>0
+ r,_=await send(ctx,root,value,plan);assert r.status_code==201,r.text
+ calls=[]
+ async def sender(row):calls.append(row.recipient);return {'accepted':True,'provider_id':'offline-upload-test'}
+ identity=r.json()['delivery_ids'][0]
+ await service.deliver(identity,sessions=_Session,sender=sender)
+ await service.deliver(identity,sessions=_Session,sender=sender)
+ assert calls==['+13017036003']
+ value={**value,'body':'Second announcement'};plan=await preview(ctx,root,value);r,_=await send(ctx,root,value,plan)
+ async with _Session() as db:
+  event=await db.get(Event,ctx.ids['event_a']);event.blocked_messaging_channels=['sms'];await db.commit()
+ await service.deliver(r.json()['delivery_ids'][0],sessions=_Session,sender=sender)
+ assert len(calls)==1
+ async with _Session() as db:assert (await db.get(Delivery,r.json()['delivery_ids'][0])).status=='setup_required'

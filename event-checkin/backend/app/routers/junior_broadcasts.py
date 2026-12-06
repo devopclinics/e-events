@@ -11,10 +11,12 @@ from ..services import junior_broadcasts as service,junior_team
 from ..services.junior_history import page
 from ..services.junior_practice import is_practice
 router=APIRouter(prefix='/broadcasts')
-Audience=Literal['parent','volunteer']
+Audience=Literal['parent','volunteer','uploaded']
 Channel=Literal['email','sms','whatsapp']
 class Draft(BaseModel):
  audience:Audience
+ recipient_text:str=Field(default="",max_length=100000)
+ phone_permission_confirmed:bool=False
  child_id:str|None=Field(default=None,min_length=1,max_length=36)
  scope:Literal['selected','all']='selected'
  recipient_ids:list[str]=Field(default_factory=list,max_length=1000)
@@ -71,7 +73,11 @@ async def options(event_id:str,audience:Audience,db=Depends(get_db),actor=Depend
 async def preview(event_id:str,body:Draft,db=Depends(get_db),actor=Depends(require_event_member)):
  event,_,_,_=await service.access(event_id,actor,db,body.audience)
  value,fingerprint=await service.plan(event,body,db)
- return service.public_plan(value,fingerprint)
+ result=service.public_plan(value,fingerprint)
+ if body.audience=="uploaded":
+  from ..entitlements import channel_weight
+  result["estimated_credits"]=sum(channel_weight(d["channel"],org_id=event.org_id) for d in value["deliveries"])
+ return result
 
 @router.post('/send',status_code=201)
 async def send(event_id:str,body:Send,db=Depends(get_db),actor=Depends(require_event_member)):

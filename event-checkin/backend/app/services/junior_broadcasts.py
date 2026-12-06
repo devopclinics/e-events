@@ -21,7 +21,7 @@ logger=logging.getLogger(__name__)
 
 async def access(event_id,actor,db,audience,write=False):
  from ..routers.junior import access as junior_access
- event,cfg,role,admin=await junior_access(event_id,actor,db,write=write,permission='messages' if audience=='parent' else 'volunteers')
+ event,cfg,role,admin=await junior_access(event_id,actor,db,write=write,permission='messages' if audience in ('parent','uploaded') else 'volunteers')
  return event,cfg,role,admin
 
 def phone(value):
@@ -35,6 +35,7 @@ async def targets(event,audience,db,child_id=None):
   if not child or child.event_id!=event.id:raise HTTPException(404,'Child not found in this event')
   if not await shared.refresh_child(event,child,db):raise HTTPException(409,'This child is no longer an active junior in this event')
  result={}
+ if audience=='uploaded':return result
  if audience=='parent':
   rows=(await db.execute(select(JuniorContact,JuniorChild).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event.id,*([JuniorChild.id==child_id] if child_id else [])).order_by(JuniorContact.id))).all()
   for contact,child in rows:
@@ -93,15 +94,21 @@ def render(text,values):
 async def plan(event,body,db,providers=True):
  if await event_communications_blocked(event,db):raise HTTPException(409,'Event communications are blocked')
  child_id=getattr(body,'child_id',None)
- all_targets=await targets(event,body.audience,db,child_id=child_id)
- ids=sorted(all_targets) if body.scope=='all' else sorted(set(body.recipient_ids))
+ issues=[];duplicates=0
+ if body.audience=='uploaded':
+  from .junior_phone_list import parse
+  if child_id or 'email' in body.channels:raise HTTPException(400,'Uploaded phone lists support SMS and WhatsApp only')
+  if not body.phone_permission_confirmed:raise HTTPException(400,'Confirm permission to message these phone numbers')
+  all_targets,issues,duplicates=parse(body.recipient_text)
+ else:all_targets=await targets(event,body.audience,db,child_id=child_id)
+ ids=sorted(all_targets) if body.scope=='all' or body.audience=='uploaded' else sorted(set(body.recipient_ids))
  if not ids:raise HTTPException(400,'Select at least one recipient')
  if set(ids)-set(all_targets):raise HTTPException(409,'A recipient is no longer in this event audience. Refresh the recipients.')
  approved=None
  if 'whatsapp' in body.channels:
   approved=next((t for t in await templates(event,db) if ref(t)==body.whatsapp_template_ref),None)
   if not approved:raise HTTPException(409,'Choose an approved utility WhatsApp template')
- skipped=[];groups={};blocked=set()
+ skipped=[{**issue,'channel':channel} for issue in issues for channel in sorted(set(body.channels))];groups={};blocked=set()
  for channel in sorted(set(body.channels)):
   for id in ids:
    target=all_targets[id];destination=target['email'] if channel=='email' else target['phone']
@@ -134,13 +141,15 @@ async def plan(event,body,db,providers=True):
   else:text=render(body.body,context)
   deliveries.append({'channel':channel,'recipient':destination,'recipient_name':names[:255],'body':text,'subject':body.subject,
     'context':{'target_ids':sorted(p['id'] for p in people),'whatsapp_ref':ref(approved) if channel=='whatsapp' else None,'whatsapp_keys':list(approved.variables or []) if channel=='whatsapp' else [],'whatsapp_params':params}})
+  if body.audience=='uploaded':deliveries[-1]['context']['uploaded_target']=people[0]
   if child_id:deliveries[-1]['context']['child_id']=child_id
  value={'audience':body.audience,'scope':body.scope,'target_ids':ids,'deliveries':deliveries,'skipped':skipped,'channels':sorted(set(body.channels))}
+ if body.audience=='uploaded':value['duplicates_removed']=duplicates
  fingerprint=hashlib.sha256(json.dumps(value,sort_keys=True,default=str).encode()).hexdigest()
  return value,fingerprint
 
 def public_plan(value,fingerprint):
- return {'preview_token':fingerprint,'audience':value['audience'],'scope':value['scope'],'people_count':len(value['target_ids']),'delivery_count':len(value['deliveries']),'skipped':value['skipped'],
+ return {'duplicates_removed':value.get('duplicates_removed',0),'preview_token':fingerprint,'audience':value['audience'],'scope':value['scope'],'people_count':len(value['target_ids']),'delivery_count':len(value['deliveries']),'skipped':value['skipped'],
   'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient'])} for row in value['deliveries']]}
 
 async def transport(row):
@@ -173,7 +182,7 @@ async def deliver(identity,sessions=None,sender=None):
     try:await access(event.id,actor,db,row.audience,write=True)
     except HTTPException:reason='Messaging permission changed'
   if not reason:
-   try:current=await targets(event,row.audience,db,child_id=row.context.get('child_id'))
+   try:current={row.context['uploaded_target']['id']:row.context['uploaded_target']} if row.audience=='uploaded' else await targets(event,row.audience,db,child_id=row.context.get('child_id'))
    except HTTPException:current={}
    for id in row.context['target_ids']:
     target=current.get(id)

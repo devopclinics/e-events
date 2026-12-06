@@ -28,6 +28,9 @@ def operation_id(event_id,kind,key):return str(uuid.uuid5(uuid.NAMESPACE_URL,'ju
 async def prior(db,event,actor,kind,body):
     identity=operation_id(event.id,kind,body.request_id)
     payload=body.model_dump(mode='json')
+    if kind=='junior_broadcast':
+        if not payload.get('recipient_text'):payload.pop('recipient_text',None)
+        if not payload.get('phone_permission_confirmed'):payload.pop('phone_permission_confirmed',None)
     if payload.get('staff_type') is None:payload.pop('staff_type',None)
     # Keep existing announcement retry fingerprints stable when no child is selected.
     if kind=='junior_broadcast' and payload.get('child_id') is None:payload.pop('child_id',None)

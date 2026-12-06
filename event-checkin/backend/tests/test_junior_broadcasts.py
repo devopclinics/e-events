@@ -376,3 +376,28 @@ async def test_phone_list_prefix_and_footer_are_independent_reviewed_options(ctx
  assert captured==[expected]
  assert service.messaging._brand_sms('Other message').startswith('Festio: ')
  assert service.messaging._brand_sms('Other message').endswith(service.messaging._SMS_FOOTER)
+
+@pytest.mark.asyncio
+async def test_phone_batch_report_counts_full_batch_filters_and_exports_all_recipients(ctx):
+ import csv,io
+ root,c,target=await prepare(ctx)
+ value=draft(audience='phone_list',channels=['sms'],body='Delivery report test',recipient_text='\n'.join('+1202555'+str(i).zfill(4) for i in range(111)),phone_permission_confirmed=True)
+ plan=await preview(ctx,root,value);r,payload=await send(ctx,root,value,plan);assert r.status_code==201,r.text
+ operation=r.json()['operation_id'];url='/api/messaging/events/'+ctx.ids['event_a']+'/phone-lists'
+ async with _Session() as db:
+  rows=list(await db.scalars(select(Delivery).where(Delivery.operation_id==operation).order_by(Delivery.id)))
+  for i,row in enumerate(rows):row.status='delivered' if i<108 else 'accepted' if i<110 else 'failed';row.error='Provider failure' if row.status=='failed' else None
+  await db.commit()
+ history=(await ctx.client.get(url+'/history')).json();assert len(history['items'])==50
+ batch=history['batches'][0];assert (batch['total'],batch['delivered'],batch['pending'],batch['attention'])==(111,108,2,1)
+ failed=(await ctx.client.get(url+'/history?operation_id='+operation+'&delivery_status=attention')).json()
+ assert len(failed['items'])==1 and failed['items'][0]['status']=='failed'
+ report=(await ctx.client.get(url+'/report?operation_id='+operation)).json()
+ assert report['count']==111 and len(list(csv.reader(io.StringIO(report['csv'].lstrip('\ufeff')))))==112
+ assert 'Accepted (delivery unconfirmed)' in report['csv']
+ ack=(await ctx.client.get(url+'/requests/'+payload['request_id'])).json();assert ack['found'] and ack['result']['operation_id']==operation
+ assert (await ctx.client.get(url+'/requests/not-a-real-request')).json()=={'found':False}
+ ctx.login(ctx.ids['user_b'])
+ assert (await ctx.client.get(url+'/report?operation_id='+operation)).status_code in (403,404)
+ assert (await ctx.client.get(url+'/history')).status_code in (403,404)
+ assert (await ctx.client.get(url+'/requests/'+payload['request_id'])).status_code in (403,404)

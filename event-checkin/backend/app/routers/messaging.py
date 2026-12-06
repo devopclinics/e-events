@@ -244,7 +244,65 @@ async def phone_list_send(event_id:str,body:PhoneListSend,db=Depends(get_db),act
     from .junior_broadcasts import send
     return await send(event_id,body,db,actor)
 
+async def _phone_list_batches(event_id,db,operation_id=None):
+    from sqlalchemy import select,func,or_
+    from ..junior_models import JuniorMessageDelivery as Delivery
+    scope=[Delivery.event_id==event_id,Delivery.audience=='phone_list']
+    latest=select(Delivery.operation_id).where(*scope).group_by(Delivery.operation_id).order_by(func.max(Delivery.created_at).desc()).limit(10)
+    condition=Delivery.operation_id.in_(latest)
+    if operation_id:condition=or_(condition,Delivery.operation_id==operation_id)
+    rows=(await db.execute(select(Delivery.operation_id,Delivery.status,func.count(Delivery.id),func.min(Delivery.created_at)).where(*scope,condition).group_by(Delivery.operation_id,Delivery.status))).all()
+    batches={}
+    for op,status,count,created in rows:
+        batch=batches.setdefault(op,{'operation_id':op,'created_at':created,'total':0,'delivered':0,'pending':0,'attention':0,'paused':0,'statuses':{}})
+        batch['created_at']=min(batch['created_at'],created);batch['total']+=count;batch['statuses'][status]=count
+        key='delivered' if status=='delivered' else 'pending' if status in ('queued','sending','accepted') else 'paused' if status=='paused' else 'attention'
+        batch[key]+=count
+    return sorted(batches.values(),key=lambda b:b['created_at'],reverse=True)
+
 @router.get('/events/{event_id}/phone-lists/history')
-async def phone_list_history(event_id:str,before_id:str|None=None,limit:int=Query(50,ge=1,le=100),db=Depends(get_db),actor=Depends(require_event_member)):
-    from .junior_broadcasts import history
-    return await history(event_id,'phone_list',before_id,limit,db,actor)
+async def phone_list_history(event_id:str,before_id:str|None=None,limit:int=Query(50,ge=1,le=100),operation_id:str|None=Query(None,max_length=36),delivery_status:Literal['all','delivered','pending','attention']='all',db=Depends(get_db),actor=Depends(require_event_member)):
+    from ..junior_models import JuniorMessageDelivery as Delivery
+    from ..services.junior_history import page
+    await phone_broadcasts.access(event_id,actor,db,'phone_list')
+    batches=await _phone_list_batches(event_id,db,operation_id)
+    selected=operation_id or (batches[0]['operation_id'] if batches else None)
+    filters=[Delivery.event_id==event_id,Delivery.audience=='phone_list',Delivery.operation_id==selected]
+    if delivery_status=='delivered':filters.append(Delivery.status=='delivered')
+    elif delivery_status=='pending':filters.append(Delivery.status.in_(['queued','sending','accepted']))
+    elif delivery_status=='attention':filters.append(Delivery.status.notin_(['queued','sending','accepted','delivered','paused']))
+    rows,cursor=await page(db,Delivery,filters,Delivery.created_at,before_id=before_id,limit=limit)
+    return {'batches':batches,'operation_id':selected,'items':[{'id':r.id,'operation_id':r.operation_id,'channel':r.channel,'recipient':phone_broadcasts.masked(r.recipient),'body':r.body,'status':r.status,'error':r.error,'provider_id':r.provider_id,'created_at':r.created_at,'attempted_at':r.attempted_at} for r in rows],'next_cursor':cursor}
+
+@router.get('/events/{event_id}/phone-lists/report')
+async def phone_list_delivery_report(event_id:str,operation_id:str=Query(...,min_length=1,max_length=36),db=Depends(get_db),actor=Depends(require_event_member)):
+    import csv,io
+    from sqlalchemy import select
+    from fastapi import HTTPException
+    from ..junior_models import JuniorMessageDelivery as Delivery
+    await phone_broadcasts.access(event_id,actor,db,'phone_list',write=True)
+    rows=list(await db.scalars(select(Delivery).where(Delivery.event_id==event_id,Delivery.audience=='phone_list',Delivery.operation_id==operation_id).order_by(Delivery.created_at,Delivery.id)))
+    if not rows:raise HTTPException(404,'Delivery batch not found in this event')
+    out=io.StringIO();writer=csv.writer(out);writer.writerow(['Recipient','Channel','Status','Submitted (UTC)','Attempted (UTC)','Provider message ID','Error'])
+    def safe(value):
+        value=str(value or '')
+        return "'"+value if value.lstrip().startswith(('=','+','-','@')) or value.startswith(('\t','\r','\n')) else value
+    for r in rows:writer.writerow([safe(r.recipient),r.channel,'Accepted (delivery unconfirmed)' if r.status=='accepted' else r.status,str(r.created_at),str(r.attempted_at or ''),safe(r.provider_id),safe(r.error)])
+    return {'filename':'festio-delivery-'+operation_id[:8]+'.csv','csv':'\ufeff'+out.getvalue(),'count':len(rows)}
+
+@router.get('/events/{event_id}/phone-lists/requests/{request_id}')
+async def phone_list_submission_status(event_id:str,request_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+    from fastapi import HTTPException
+    from ..junior_models import JuniorAudit
+    from ..services.junior_team import operation_id
+    await phone_broadcasts.access(event_id,actor,db,'phone_list')
+    if not 8<=len(request_id)<=80:raise HTTPException(422,'Invalid submission reference')
+    identity=operation_id(event_id,'junior_broadcast',request_id)
+    row=await db.get(JuniorAudit,identity)
+    if not row or row.event_id!=event_id:return {'found':False}
+    result=(row.detail or {}).get('result') or {}
+    from sqlalchemy import select
+    from ..junior_models import JuniorMessageDelivery as Delivery
+    linked=await db.scalar(select(Delivery.id).where(Delivery.event_id==event_id,Delivery.audience=='phone_list',Delivery.operation_id==identity).limit(1))
+    if not linked:return {'found':False}
+    return {'found':bool(result.get('operation_id')),'result':result if result.get('operation_id') else None}

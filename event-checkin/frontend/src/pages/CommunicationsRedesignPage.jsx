@@ -890,6 +890,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
   const [templateTest, setTemplateTest] = useState(null)
   const [templateQuery, setTemplateQuery] = useState('')
   const [broadcastOpen, setBroadcastOpen] = useState(true)
+  const [broadcastAudience, setBroadcastAudience] = useState(searchParams.get('audience') === 'phone-list' ? 'phone-list' : 'guests')
   const [deliveryOpen, setDeliveryOpen] = useState(true)
   const [templatesOpen, setTemplatesOpen] = useState(true)
   const [templateAuditOpen, setTemplateAuditOpen] = useState(false)
@@ -1105,8 +1106,8 @@ function MessagesTab({ notify, onPreview, eventId }) {
       </div>
 
       {broadcastOpen && <div id="broadcast-center-content">
-        <BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />
-        <PhoneListMessaging key={eventId} eventId={eventId} />
+        <div className="cm-audience-switch" role="group" aria-label="Message audience"><button type="button" aria-pressed={broadcastAudience==='guests'} onClick={()=>setBroadcastAudience('guests')}>Event guests</button><button type="button" aria-pressed={broadcastAudience==='phone-list'} onClick={()=>setBroadcastAudience('phone-list')}>Upload a phone list</button></div>
+        {broadcastAudience==='guests'?<BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />:<PhoneListMessaging key={eventId} eventId={eventId} />}
       </div>}
 
       <div className="rr-section-title cm-collapsible-title">

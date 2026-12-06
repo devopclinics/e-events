@@ -57,11 +57,11 @@ _EMOJI_RE = re.compile(
 )
 
 
-def _brand_sms(body: str, *, include_footer: bool = True) -> str:
+def _brand_sms(body: str, *, include_footer: bool = True, include_prefix: bool = True) -> str:
     """Keep carrier-reviewed SMS bodies branded and compliance-copy aligned."""
     text = _EMOJI_RE.sub("", body)
     text = re.sub(r"[ \t]{2,}", " ", text).strip()
-    if not text.startswith("Festio:"):
+    if include_prefix and not text.startswith("Festio:"):
         text = f"Festio: {text}"
     upper = text.upper()
     has_required_footer = (
@@ -387,11 +387,11 @@ async def send_manual_invite_whatsapp(*, phone: str, name: str, event_name: str,
     )
 
 
-async def send_custom_sms(*, phone: str, body: str, include_footer: bool = True) -> dict | None:
+async def send_custom_sms(*, phone: str, body: str, include_footer: bool = True, include_prefix: bool = True) -> dict | None:
     """Send a fully-rendered SMS body (used by the customizable-template engine)."""
     if not _channel_ready("sms", phone):
         return
-    return await _send_sms(phone, _brand_sms(body, include_footer=include_footer))
+    return await _send_sms(phone, _brand_sms(body, include_footer=include_footer, include_prefix=include_prefix))
 
 
 # ── MMS (image ticket card) ─────────────────────────────────────────────────────

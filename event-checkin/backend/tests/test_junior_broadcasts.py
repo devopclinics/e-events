@@ -354,3 +354,25 @@ async def test_custom_sms_default_footer_and_explicit_omission(monkeypatch):
  await service.messaging.send_custom_sms(phone='+13017036003',body='Reminder')
  await service.messaging.send_custom_sms(phone='+13017036003',body='Reminder',include_footer=False)
  assert captured==['Festio: Reminder '+service.messaging._SMS_FOOTER,'Festio: Reminder']
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('prefix,footer',[(True,True),(True,False),(False,True),(False,False)])
+async def test_phone_list_prefix_and_footer_are_independent_reviewed_options(ctx,monkeypatch,prefix,footer):
+ root,c,target=await prepare(ctx)
+ body='As-salaamu Alaikum! Junior Platform outing: $33 per child, ages 7 to 9. Register and pay by Dec 13. No on-site payments. https://festio.events/api/s/ncnmo2026'
+ value=draft(audience='phone_list',channels=['sms'],body=body,recipient_text='3017036003',phone_permission_confirmed=True,sms_include_prefix=prefix,sms_include_footer=footer)
+ plan=await preview(ctx,root,value)
+ expected=('Festio: ' if prefix else '')+body+(' '+service.messaging._SMS_FOOTER if footer else '')
+ assert plan['deliveries'][0]['body']==expected
+ if not prefix and not footer:assert len(expected)==158
+ r,_=await send(ctx,root,value,plan);assert r.status_code==201,r.text
+ captured=[]
+ async def fake_send(phone,body):captured.append(body);return {'provider_message_id':'offline','status':'accepted'}
+ monkeypatch.setattr(service.messaging,'_channel_ready',lambda *a:True)
+ monkeypatch.setattr(service.messaging,'_send_sms',fake_send)
+ async with _Session() as db:
+  row=await db.get(Delivery,r.json()['delivery_ids'][0]);assert row.context.get('sms_include_prefix',True)==prefix
+  await service.transport(row)
+ assert captured==[expected]
+ assert service.messaging._brand_sms('Other message').startswith('Festio: ')
+ assert service.messaging._brand_sms('Other message').endswith(service.messaging._SMS_FOOTER)

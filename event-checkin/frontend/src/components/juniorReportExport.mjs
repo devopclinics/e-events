@@ -18,34 +18,48 @@ export function reportCsv(data){
 }
 export function reportFilename(data,extension){const slug=data.event.name.normalize('NFKD').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,65).toLowerCase();return 'festio-juniors-'+slug+'-'+(data.selected_date||'all-dates')+'.'+extension}
 export function reportPdf(data,fonts){
- const doc=new jsPDF({orientation:'landscape',unit:'pt',format:'a4',compress:true,putOnlyUsedFonts:true})
+ const doc=new jsPDF({orientation:'portrait',unit:'pt',format:'a4',compress:true,putOnlyUsedFonts:true})
  doc.addFileToVFS('JP-Regular.ttf',fonts[0]);doc.addFont('JP-Regular.ttf','JP','normal');doc.addFileToVFS('JP-Bold.ttf',fonts[1]);doc.addFont('JP-Bold.ttf','JP','bold')
- const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=34,CW=W-2*M,teal=[17,108,97],ink=[27,48,56],muted=[81,104,113]
- doc.setProperties({title:'Festio Juniors operational report',author:'Festio',subject:juniorEventName(data.event)})
- const event=juniorEventName(data.event),when=reportCell(data.generated_at,{type:'datetime'},data.event.timezone),period=data.selected_date||'All programme dates';let y=0,page=0
- function text(s,x,top,size=9,bold=false,color=ink){doc.setFont('JP',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);doc.text(Array.isArray(s)?s.map(String):String(s??''),x,top)}
- function newPage(){if(page)doc.addPage();page++;doc.setFillColor(...teal);doc.rect(0,0,W,66,'F');text('FESTIO JUNIORS',M,26,11,true,[255,255,255]);text('Operational report',M,48,18,true,[255,255,255]);text(data.event.practice?'PRACTICE DATA':'EVENT OPERATIONS',W-M-150,28,9,true,[216,244,233]);y=86;const lines=doc.splitTextToSize(event,CW-160);text(lines,M,y,11,true);text(period,W-M-155,y,9,false,muted);y+=Math.max(1,lines.length)*13+7;text('Generated '+when+' · '+data.event.timezone,M,y,8,false,muted);y+=22}
- function ensure(height){if(y+height>H-37)newPage()}
- function heading(label,count){ensure(45);text(label+(count===undefined?'':'  ·  '+count+' records'),M,y,12,true,teal);y+=20}
- function table(section){
-  if(!section.rows.length){heading(section.title,0);text('No records for this period.',M,y,9,false,muted);y+=22;return}
-  const cols=section.columns,width=CW/cols.length,font=cols.length>9?7:8,line=font+3,pad=5
-  const wrap=(s,bold=false)=>{doc.setFont('JP',bold?'bold':'normal');doc.setFontSize(font);return doc.splitTextToSize(String(s),width-pad*2)}
-  const headers=cols.map(c=>wrap(c.label,true)),headerH=Math.max(...headers.map(v=>v.length))*line+pad*2
-  const first=cols.map(c=>wrap(reportCell(section.rows[0][c.key],c,data.event.timezone)));ensure(20+headerH+Math.max(24,Math.max(...first.map(v=>v.length))*line+pad*2));heading(section.title,section.rows.length)
-  function header(){ensure(headerH+24);doc.setFillColor(...teal);doc.rect(M,y,CW,headerH,'F');cols.forEach((c,i)=>text(headers[i],M+i*width+pad,y+pad+font,font,true,[255,255,255]));y+=headerH}
-  header()
-  section.rows.forEach((row,index)=>{const cells=cols.map(c=>wrap(reportCell(row[c.key],c,data.event.timezone))),height=Math.max(...cells.map(v=>v.length))*line+pad*2;if(y+height>H-37){newPage();heading(section.title+' (continued)');header()}
-   doc.setFillColor(...(index%2?[255,255,255]:[239,247,245]));doc.rect(M,y,CW,height,'F');cells.forEach((v,i)=>text(v,M+i*width+pad,y+pad+font,font));y+=height})
-  y+=21
+ const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=40,CW=W-M*2,ink=[27,60,48],teal=[28,91,67],muted=[104,128,112]
+ const event=juniorEventName(data.event),period=data.selected_date||'All programme dates',when=reportCell(data.generated_at,{type:'datetime'},data.event.timezone)
+ doc.setProperties({title:'Junior Platform operations report',author:'Festio',subject:event})
+ let y=0,page=0,currentSection='Executive brief'
+ function text(value,x,top,size=10,bold=false,color=ink){doc.setFont('JP',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(...color);doc.text(Array.isArray(value)?value.map(String):String(value??''),x,top)}
+ function wrap(value,width,size=10,bold=false){doc.setFont('JP',bold?'bold':'normal');doc.setFontSize(size);return doc.splitTextToSize(String(value??''),width)}
+ function nextPage(){if(page)doc.addPage();page++;doc.setFillColor(252,253,249);doc.rect(0,0,W,H,'F');text('FESTIO JUNIORS',M,29,9,true,teal);text(currentSection,W-M-190,29,8,false,muted);doc.setDrawColor(219,230,216);doc.line(M,43,W-M,43);y=68}
+ function ensure(height){if(y+height>H-48)nextPage()}
+ function rule(){doc.setDrawColor(224,233,221);doc.line(M,y,W-M,y);y+=18}
+ const coverEvent=wrap(event,CW,15,true),coverHeight=Math.max(245,195+coverEvent.length*18)
+ nextPage();doc.setFillColor(...ink);doc.rect(0,0,W,coverHeight,'F');text('FESTIO JUNIORS / OPERATIONS',M,39,9,true,[180,213,181]);text('The Junior Platform',M,90,27,true,[255,255,255]);text('operational brief.',M,126,27,true,[255,255,255]);text(coverEvent,M,170,15,true,[225,240,221]);text(period,M,coverHeight-24,10,false,[184,209,184]);y=coverHeight+32
+ text('AT A GLANCE',M,y,9,true,teal);y+=20
+ const stats=[['Children on roster',data.summary.roster],['At JP now',data.summary.at_jp],['In classrooms',data.summary.in_classroom],['Period drop-offs',data.summary.period_dropoffs],['Period pickups',data.summary.period_pickups],...(data.summary.volunteers_total!==undefined?[['Team on duty',data.summary.volunteers_on_duty]]:[['Children in period',data.summary.period_children]])],gap=12,box=(CW-2*gap)/3
+ stats.forEach(([label,value],i)=>{const x=M+(i%3)*(box+gap),top=y+Math.floor(i/3)*88;doc.setFillColor(236,243,232);doc.roundedRect(x,top,box,75,9,9,'F');text(value??0,x+15,top+34,26,true,teal);text(label,x+15,top+57,8,false,muted)});y+=191
+ if(data.summary.volunteers_total!==undefined){text(data.summary.volunteers_total+' teachers & volunteers on the team',M,y,11,true,teal);y+=25}
+ if(data.classes?.length){text('CLASSROOM SNAPSHOT',M,y,9,true,teal);y+=19;data.classes.slice(0,6).forEach(c=>{const label=wrap(c.label||c.classroom,210,10,true),height=Math.max(23,label.length*13+8);ensure(height);text(label,M,y,10,true);text(c.in_classroom+' in class / '+c.assigned+' assigned',M+220,y,9,false,muted);y+=height});y+=10}
+ ensure(105);rule();text('A complete record, ready to share.',M,y,12,true);y+=20
+ text(data.sections.length+' report sections / '+data.sections.reduce((n,s)=>n+s.rows.length,0)+' records',M,y,10,false,teal);y+=19
+ const note='Live sections show the current recorded position. Activity sections follow the selected period. Contact addresses and restricted desk notes are omitted.'
+ text(wrap(note,CW,9),M,y,9,false,muted);y+=44;text('Generated '+when,M,y,8,false,muted)
+ if(data.event.practice){y+=18;text('PRACTICE DATA / NOT A LIVE EVENT RECORD',M,y,9,true,[150,102,35])}
+ for(const section of data.sections){
+  currentSection=section.title
+  if(section===data.sections[0])nextPage();else{y+=12;ensure(90)}
+  text(wrap(section.title,CW,17,true),M,y,17,true,teal);y+=wrap(section.title,CW,17,true).length*21+2;text(section.rows.length+' records / '+period,M,y,8,false,muted);y+=23
+  if(!section.rows.length){text('No records for this period.',M,y,10,false,muted);y+=24;continue}
+  const primary=section.columns.find(c=>['child','name','item','title','label','outing'].includes(c.key))||section.columns[0]
+  for(const row of section.rows){
+   const name=wrap(reportCell(row[primary.key],primary,data.event.timezone),CW-34,12,true),headHeight=Math.max(39,name.length*16+20)
+   ensure(headHeight+55);doc.setFillColor(232,240,226);doc.roundedRect(M,y,CW,headHeight,7,7,'F');text(name,M+12,y+20,12,true,ink);y+=headHeight+18
+   const fields=section.columns.filter(c=>c!==primary).map(c=>c.label+': '+reportCell(row[c.key],c,data.event.timezone))
+   const lines=wrap(fields.join('    /    '),CW-16,9.5);let offset=0
+   while(offset<lines.length){ensure(32);const count=Math.min(lines.length-offset,Math.max(1,Math.floor((H-55-y)/12)))
+    text(lines.slice(offset,offset+count),M+8,y,9.5,false,ink);y+=count*12+14;offset+=count
+    if(offset<lines.length){nextPage();text('Record continued',M,y,9,true,teal);y+=22}
+   }
+   rule()
+  }
  }
- newPage();heading('At a glance')
- const stats=[['On JP roster',data.summary.roster],['In classrooms now',data.summary.in_classroom],['At JP now',data.summary.at_jp],['Temporarily away',data.summary.away],['Period drop-offs',data.summary.period_dropoffs],['Period pickups',data.summary.period_pickups]]
- const box=CW/6;stats.forEach(([label,value],i)=>{doc.setFillColor(231,244,239);doc.roundedRect(M+i*box,y,box-8,59,5,5,'F');text(value,M+i*box+10,y+25,20,true,teal);text(label,M+i*box+10,y+45,8,false,muted)});y+=80
- if(data.summary.volunteers_total!==undefined){text('Teachers & volunteers: '+data.summary.volunteers_total+' · On duty now: '+data.summary.volunteers_on_duty+' · Upcoming shifts: '+data.summary.volunteer_upcoming_shifts,M,y,10,true,teal);y+=23}
- text('Live classroom and roster sections show the current position. Activity sections follow the selected period.',M,y,9,false,muted);y+=17;text('Operational records only. Contact addresses and restricted desk notes are omitted.',M,y,8,false,muted);y+=26
- for(const s of data.sections)table(s)
- const total=doc.getNumberOfPages();for(let p=1;p<=total;p++){doc.setPage(p);doc.setDrawColor(202,220,214);doc.line(M,H-27,W-M,H-27);text('Festio · Staff operational report'+(data.event.practice?' · Practice data':''),M,H-14,7,false,muted);text(p+' / '+total,W-M-40,H-14,7,false,muted)}
+ const total=doc.getNumberOfPages();for(let p=1;p<=total;p++){doc.setPage(p);doc.setDrawColor(218,229,214);doc.line(M,H-30,W-M,H-30);text('FESTIO / STAFF OPERATIONAL REPORT'+(data.event.practice?' / PRACTICE':''),M,H-15,7,false,muted);text(p+' / '+total,W-M-38,H-15,7,false,muted)}
  return new File([doc.output('arraybuffer')],reportFilename(data,'pdf'),{type:'application/pdf'})
 }
 export function downloadReport(file){const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000)}

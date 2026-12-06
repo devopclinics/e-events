@@ -218,8 +218,10 @@ from ..services import junior_broadcasts as phone_broadcasts
 
 class PhoneListDraft(BroadcastDraft):
     audience:Literal['phone_list']='phone_list'
+    sms_include_footer:bool=True
 class PhoneListSend(BroadcastSend):
     audience:Literal['phone_list']='phone_list'
+    sms_include_footer:bool=True
 
 @router.get('/events/{event_id}/phone-lists/options')
 async def phone_list_options(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):

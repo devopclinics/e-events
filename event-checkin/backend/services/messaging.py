@@ -57,7 +57,7 @@ _EMOJI_RE = re.compile(
 )
 
 
-def _brand_sms(body: str) -> str:
+def _brand_sms(body: str, *, include_footer: bool = True) -> str:
     """Keep carrier-reviewed SMS bodies branded and compliance-copy aligned."""
     text = _EMOJI_RE.sub("", body)
     text = re.sub(r"[ \t]{2,}", " ", text).strip()
@@ -69,7 +69,7 @@ def _brand_sms(body: str) -> str:
         and "STOP" in upper
         and ("MSG & DATA RATES MAY APPLY" in upper or "MESSAGE AND DATA RATES MAY APPLY" in upper)
     )
-    if not has_required_footer:
+    if include_footer and not has_required_footer:
         text = f"{text} {_SMS_FOOTER}"
     return text
 
@@ -387,11 +387,11 @@ async def send_manual_invite_whatsapp(*, phone: str, name: str, event_name: str,
     )
 
 
-async def send_custom_sms(*, phone: str, body: str) -> dict | None:
+async def send_custom_sms(*, phone: str, body: str, include_footer: bool = True) -> dict | None:
     """Send a fully-rendered SMS body (used by the customizable-template engine)."""
     if not _channel_ready("sms", phone):
         return
-    return await _send_sms(phone, _brand_sms(body))
+    return await _send_sms(phone, _brand_sms(body, include_footer=include_footer))
 
 
 # ── MMS (image ticket card) ─────────────────────────────────────────────────────

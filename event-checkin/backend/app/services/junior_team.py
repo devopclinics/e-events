@@ -29,6 +29,7 @@ async def prior(db,event,actor,kind,body):
     identity=operation_id(event.id,kind,body.request_id)
     payload=body.model_dump(mode='json')
     if kind=='junior_broadcast':
+        if payload.get('sms_include_footer') is True:payload.pop('sms_include_footer',None)
         if not payload.get('recipient_text'):payload.pop('recipient_text',None)
         if not payload.get('phone_permission_confirmed'):payload.pop('phone_permission_confirmed',None)
     if payload.get('staff_type') is None:payload.pop('staff_type',None)

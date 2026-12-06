@@ -144,7 +144,9 @@ async def plan(event,body,db,providers=True):
   else:text=render(body.body,context)
   deliveries.append({'channel':channel,'recipient':destination,'recipient_name':names[:255],'body':text,'subject':body.subject,
     'context':{'target_ids':sorted(p['id'] for p in people),'whatsapp_ref':ref(approved) if channel=='whatsapp' else None,'whatsapp_keys':list(approved.variables or []) if channel=='whatsapp' else [],'whatsapp_params':params}})
-  if body.audience=='phone_list':deliveries[-1]['context']['uploaded_target']=people[0]
+  if body.audience=='phone_list':
+   deliveries[-1]['context']['uploaded_target']=people[0]
+   if not getattr(body,'sms_include_footer',True):deliveries[-1]['context']['sms_include_footer']=False
   if child_id:deliveries[-1]['context']['child_id']=child_id
  value={'audience':body.audience,'scope':body.scope,'target_ids':ids,'deliveries':deliveries,'skipped':skipped,'channels':sorted(set(body.channels))}
  if body.audience=='phone_list':value['duplicates_removed']=duplicates
@@ -153,14 +155,14 @@ async def plan(event,body,db,providers=True):
 
 def public_plan(value,fingerprint):
  return {'duplicates_removed':value.get('duplicates_removed',0),'preview_token':fingerprint,'audience':value['audience'],'scope':value['scope'],'people_count':len(value['target_ids']),'delivery_count':len(value['deliveries']),'skipped':value['skipped'],
-  'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient'])} for row in value['deliveries']]}
+  'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True))} if value['audience']=='phone_list' and row['channel']=='sms' else {})} for row in value['deliveries']]}
 
 async def transport(row):
  if row.channel=='email':
   return {'accepted':bool(await send_simple_email(row.recipient,row.subject,'<p>'+escape(row.body).replace('\n','<br>')+'</p>',event_id=row.event_id,message_kind='jp-broadcast:'+row.id))}
  token=messaging._event_context.set(row.event_id)
  try:
-  if row.channel=='sms':result=await messaging.send_custom_sms(phone=row.recipient,body=row.body)
+  if row.channel=='sms':result=await messaging.send_custom_sms(phone=row.recipient,body=row.body,**({'include_footer':row.context.get('sms_include_footer',True)} if row.audience=='phone_list' else {}))
   else:result=await messaging.send_custom_template_whatsapp(phone=row.recipient,template_ref=row.context['whatsapp_ref'],params=[row.context['whatsapp_params'][k] for k in row.context['whatsapp_keys']],var_keys=row.context['whatsapp_keys'])
  finally:messaging._event_context.reset(token)
  result=result if isinstance(result,dict) else {}

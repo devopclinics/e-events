@@ -325,3 +325,32 @@ async def test_main_phone_list_access_is_event_scoped_without_juniors(ctx):
  ctx.login(ctx.ids['user_b'])
  assert (await ctx.client.get(url+'/options')).status_code in (403,404)
  assert (await ctx.client.post(url+'/preview',json=value)).status_code in (403,404)
+
+@pytest.mark.asyncio
+async def test_phone_list_footer_is_per_message_reviewed_and_used_by_transport(ctx,monkeypatch):
+ from types import SimpleNamespace
+ root,c,target=await prepare(ctx)
+ value=draft(audience='phone_list',channels=['sms'],body='JP outing reminder',recipient_text='3017036003',phone_permission_confirmed=True)
+ normal=await preview(ctx,root,value)
+ assert normal['deliveries'][0]['body'].endswith(service.messaging._SMS_FOOTER)
+ without=await preview(ctx,root,{**value,'sms_include_footer':False})
+ assert without['deliveries'][0]['body']=='Festio: JP outing reminder'
+ assert without['preview_token']!=normal['preview_token']
+ r,_=await send(ctx,root,{**value,'sms_include_footer':False},without);assert r.status_code==201,r.text
+ async with _Session() as db:
+  row=await db.get(Delivery,r.json()['delivery_ids'][0]);assert row.context['sms_include_footer'] is False
+  captured=[]
+  async def fake_sms(**kw):captured.append(kw);return {'provider_message_id':'offline','status':'accepted'}
+  monkeypatch.setattr(service.messaging,'send_custom_sms',fake_sms)
+  await service.transport(row)
+  assert captured[0]['include_footer'] is False
+
+@pytest.mark.asyncio
+async def test_custom_sms_default_footer_and_explicit_omission(monkeypatch):
+ captured=[]
+ monkeypatch.setattr(service.messaging,'_channel_ready',lambda *a:True)
+ async def fake_send(phone,body):captured.append(body);return {}
+ monkeypatch.setattr(service.messaging,'_send_sms',fake_send)
+ await service.messaging.send_custom_sms(phone='+13017036003',body='Reminder')
+ await service.messaging.send_custom_sms(phone='+13017036003',body='Reminder',include_footer=False)
+ assert captured==['Festio: Reminder '+service.messaging._SMS_FOOTER,'Festio: Reminder']

@@ -23,12 +23,12 @@ def draft(**kw):
  return {'audience':'parent','scope':'all','recipient_ids':[],'channels':['email','sms'],'subject':'JP update','body':'Asalamu alaykum. Hello {{child_name}}.',**kw}
 
 async def preview(ctx,root,value):
- r=await ctx.client.post(root+'/broadcasts/preview',json=value);assert r.status_code==200,r.text
+ r=await ctx.client.post(('/api/messaging'+root.removeprefix('/api').removesuffix('/junior')+'/phone-lists/preview') if value.get('audience')=='phone_list' else root+'/broadcasts/preview',json=value);assert r.status_code==200,r.text
  return r.json()
 
 async def send(ctx,root,value,plan,**kw):
  body={**value,'preview_token':plan['preview_token'],'request_id':str(uuid.uuid4()),'confirmed':True,**kw}
- return await ctx.client.post(root+'/broadcasts/send',json=body),body
+ return await ctx.client.post(('/api/messaging'+root.removeprefix('/api').removesuffix('/junior')+'/phone-lists/send') if value.get('audience')=='phone_list' else root+'/broadcasts/send',json=body),body
 
 @pytest.mark.asyncio
 async def test_all_parents_groups_siblings_without_custody_or_collector_requirement(ctx):
@@ -267,24 +267,24 @@ async def test_uploaded_phone_list_deduplicates_reviews_and_creates_no_people(ct
  root,c,target=await prepare(ctx)
  async with _Session() as db:
   before=[await db.scalar(select(func.count(m.id))) for m in (Guest,JuniorChild,JuniorContact)]
- value=draft(audience='uploaded',scope='selected',recipient_ids=[],channels=['sms'],body='Please join us.',recipient_text='Age Group\tPhone\nD\t(301) 703-6003\nE\t+13017036003\nE\t(773) 956',phone_permission_confirmed=True)
+ value=draft(audience='phone_list',scope='selected',recipient_ids=[],channels=['sms'],body='Please join us.',recipient_text='Age Group\tPhone\nD\t(301) 703-6003\nE\t+13017036003\nE\t(773) 956',phone_permission_confirmed=True)
  plan=await preview(ctx,root,value)
  assert plan['people_count']==1 and plan['delivery_count']==1 and plan['duplicates_removed']==1
  assert len(plan['skipped'])==1 and 'invalid' in plan['skipped'][0]['reason']
  r,payload=await send(ctx,root,value,plan,acknowledge_skips=True);assert r.status_code==201,r.text
- assert (await ctx.client.post(root+'/broadcasts/send',json=payload)).json()==r.json()
+ assert (await ctx.client.post('/api/messaging'+root.removeprefix('/api').removesuffix('/junior')+'/phone-lists/send',json=payload)).json()==r.json()
  async with _Session() as db:
   assert before==[await db.scalar(select(func.count(m.id))) for m in (Guest,JuniorChild,JuniorContact)]
-  row=await db.scalar(select(Delivery).where(Delivery.audience=='uploaded'))
+  row=await db.scalar(select(Delivery).where(Delivery.audience=='phone_list'))
   assert row.status=='paused' and row.recipient=='+13017036003'
   assert row.context['uploaded_target']['phone']==row.recipient
- assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'phone_permission_confirmed':False})).status_code==400
- assert (await ctx.client.post(root+'/broadcasts/preview',json={**value,'channels':['email']})).status_code==400
- assert (await ctx.client.get(root+'/broadcasts/history?audience=uploaded')).status_code==200
+ assert (await ctx.client.post('/api/messaging'+root.removeprefix('/api').removesuffix('/junior')+'/phone-lists/preview',json={**value,'phone_permission_confirmed':False})).status_code==400
+ assert (await ctx.client.post('/api/messaging'+root.removeprefix('/api').removesuffix('/junior')+'/phone-lists/preview',json={**value,'channels':['email']})).status_code==400
+ assert (await ctx.client.get('/api/messaging'+root.removeprefix('/api').removesuffix('/junior')+'/phone-lists/history')).status_code==200
 
 
 def test_uploaded_parser_csv_headers_international_and_invalid_numbers():
- from app.services.junior_phone_list import parse
+ from app.services.phone_lists import parse
  targets,issues,duplicates=parse('Name,Phone\n"Person, One",(301) 703-6003\nOther,+442079460123\nBroken,(968) 072-2\nAgain,13017036003')
  assert {p['phone'] for p in targets.values()}=={'+13017036003','+442079460123'}
  assert len(issues)==1 and duplicates==1
@@ -292,9 +292,11 @@ def test_uploaded_parser_csv_headers_international_and_invalid_numbers():
 @pytest.mark.asyncio
 async def test_uploaded_delivery_uses_reviewed_phone_once_and_rechecks_channel_policy(ctx,monkeypatch):
  root,c,target=await prepare(ctx,practice=False)
+ async with _Session() as db:
+  event=await db.get(Event,ctx.ids['event_a']);event.junior_program_enabled=False;await db.commit()
  monkeypatch.setattr(service.messaging,'_channel_ready',lambda *a:True)
  monkeypatch.setattr(service,'can_use_paid_channels',lambda e:True)
- value=draft(audience='uploaded',channels=['sms'],body='Event announcement',recipient_text='3017036003',phone_permission_confirmed=True)
+ value=draft(audience='phone_list',channels=['sms'],body='Event announcement',recipient_text='3017036003',phone_permission_confirmed=True)
  plan=await preview(ctx,root,value);assert plan['estimated_credits']>0
  r,_=await send(ctx,root,value,plan);assert r.status_code==201,r.text
  calls=[]
@@ -309,3 +311,17 @@ async def test_uploaded_delivery_uses_reviewed_phone_once_and_rechecks_channel_p
  await service.deliver(r.json()['delivery_ids'][0],sessions=_Session,sender=sender)
  assert len(calls)==1
  async with _Session() as db:assert (await db.get(Delivery,r.json()['delivery_ids'][0])).status=='setup_required'
+
+@pytest.mark.asyncio
+async def test_main_phone_list_access_is_event_scoped_without_juniors(ctx):
+ root,c,target=await prepare(ctx)
+ url='/api/messaging/events/'+ctx.ids['event_a']+'/phone-lists'
+ async with _Session() as db:
+  event=await db.get(Event,ctx.ids['event_a']);event.junior_program_enabled=False;await db.commit()
+ assert (await ctx.client.get(url+'/options')).status_code==200
+ assert (await ctx.client.post(root+'/broadcasts/preview',json=draft(audience='uploaded'))).status_code==422
+ value=draft(audience='phone_list',channels=['sms'],body='Hello',recipient_text='3017036003',phone_permission_confirmed=True)
+ assert (await ctx.client.post(url+'/preview',json=value)).status_code==200
+ ctx.login(ctx.ids['user_b'])
+ assert (await ctx.client.get(url+'/options')).status_code in (403,404)
+ assert (await ctx.client.post(url+'/preview',json=value)).status_code in (403,404)

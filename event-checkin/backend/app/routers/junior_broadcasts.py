@@ -11,7 +11,7 @@ from ..services import junior_broadcasts as service,junior_team
 from ..services.junior_history import page
 from ..services.junior_practice import is_practice
 router=APIRouter(prefix='/broadcasts')
-Audience=Literal['parent','volunteer','uploaded']
+Audience=Literal['parent','volunteer']
 Channel=Literal['email','sms','whatsapp']
 class Draft(BaseModel):
  audience:Audience
@@ -74,7 +74,7 @@ async def preview(event_id:str,body:Draft,db=Depends(get_db),actor=Depends(requi
  event,_,_,_=await service.access(event_id,actor,db,body.audience)
  value,fingerprint=await service.plan(event,body,db)
  result=service.public_plan(value,fingerprint)
- if body.audience=="uploaded":
+ if body.audience=="phone_list":
   from ..entitlements import channel_weight
   result["estimated_credits"]=sum(channel_weight(d["channel"],org_id=event.org_id) for d in value["deliveries"])
  return result

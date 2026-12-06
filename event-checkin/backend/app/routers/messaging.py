@@ -207,3 +207,40 @@ async def signalhouse_status_callback(request: Request) -> Response:
     except Exception:
         logger.exception("Signal House status callback reconciliation failed")
     return Response(status_code=204)
+
+# One-off phone audiences belong to Communications and require no JP enrolment.
+from typing import Literal
+from fastapi import Depends,Query
+from ..auth import require_event_member
+from ..database import get_db
+from .junior_broadcasts import Draft as BroadcastDraft,Send as BroadcastSend
+from ..services import junior_broadcasts as phone_broadcasts
+
+class PhoneListDraft(BroadcastDraft):
+    audience:Literal['phone_list']='phone_list'
+class PhoneListSend(BroadcastSend):
+    audience:Literal['phone_list']='phone_list'
+
+@router.get('/events/{event_id}/phone-lists/options')
+async def phone_list_options(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,_,_,_=await phone_broadcasts.access(event_id,actor,db,'phone_list')
+    if await phone_broadcasts.event_communications_blocked(event,db):
+        from fastapi import HTTPException
+        raise HTTPException(409,'Event communications are blocked')
+    approved=await phone_broadcasts.templates(event,db)
+    return {'practice_mode':phone_broadcasts.is_practice(event),'whatsapp_templates':[{'name':t.name,'ref':phone_broadcasts.ref(t),'body':t.body,'variables':t.variables or []} for t in approved]}
+
+@router.post('/events/{event_id}/phone-lists/preview')
+async def phone_list_preview(event_id:str,body:PhoneListDraft,db=Depends(get_db),actor=Depends(require_event_member)):
+    from .junior_broadcasts import preview
+    return await preview(event_id,body,db,actor)
+
+@router.post('/events/{event_id}/phone-lists/send',status_code=201)
+async def phone_list_send(event_id:str,body:PhoneListSend,db=Depends(get_db),actor=Depends(require_event_member)):
+    from .junior_broadcasts import send
+    return await send(event_id,body,db,actor)
+
+@router.get('/events/{event_id}/phone-lists/history')
+async def phone_list_history(event_id:str,before_id:str|None=None,limit:int=Query(50,ge=1,le=100),db=Depends(get_db),actor=Depends(require_event_member)):
+    from .junior_broadcasts import history
+    return await history(event_id,'phone_list',before_id,limit,db,actor)

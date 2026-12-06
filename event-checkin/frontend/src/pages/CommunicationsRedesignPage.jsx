@@ -7,6 +7,7 @@ import { useGuests } from '../hooks/useGuests'
 import { api } from '../api'
 import { seatingTerm } from '../seatingTerm'
 import './CommunicationsRedesignPage.css'
+import PhoneListMessaging from '../components/PhoneListMessaging'
 
 /* ── Announcement audience options ─────────────────────────────────── */
 
@@ -1105,6 +1106,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
 
       {broadcastOpen && <div id="broadcast-center-content">
         <BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />
+        <PhoneListMessaging key={eventId} eventId={eventId} />
       </div>}
 
       <div className="rr-section-title cm-collapsible-title">

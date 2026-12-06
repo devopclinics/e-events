@@ -451,7 +451,7 @@ class RouteChunkBoundary extends Component {
       <div role="alert" className="min-h-[45vh] grid place-items-center px-4">
         <div className="max-w-md rounded-xl border border-amber-200 bg-white p-5 text-center shadow-sm dark:border-amber-900 dark:bg-slate-800">
           <h1 className="font-bold text-slate-900 dark:text-white">This page could not be loaded</h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">The application may have been updated while this tab was open.</p>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{isChunkLoadError(this.state.error)?'The application may have been updated while this tab was open.':'Something went wrong while displaying this page. Reload to try again.'}</p>
           <button className="mt-4 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => window.location.reload()}>
             Reload page
           </button>

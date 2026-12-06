@@ -11,7 +11,7 @@ from ..models import Event, EventUser, User, Guest
 from ..services import junior_guests as shared
 from ..services import junior_days as days
 from ..services import junior_safety as safety
-from ..services.junior_history import page as history_page
+from ..services.junior_history import page as history_page,correction_details
 from ..services import junior_programme as programme
 from ..services import junior_permissions as permissions
 from ..services.junior_permissions import can, Role, Grant
@@ -429,8 +429,8 @@ async def movement_history_rows(event_id, role, db, history, session_id=None):
     for entry,m in zip(entries,history):
         entry['actor_name']=names.get(m.actor_id,'Former volunteer')
         if can(role,'children') and m.action=='correction':
-            import json
-            entry['correction']=json.loads(m.notes) if m.notes else None
+            entry['correction'],source=correction_details(m.notes)
+            if source:entry['record_source']=source
     return entries, titles.get(session_id)
 
 

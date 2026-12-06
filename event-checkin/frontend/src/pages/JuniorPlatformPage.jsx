@@ -27,6 +27,7 @@ import Outings from '../components/JuniorOutings'
 import {useAuth} from '../context/AuthContext'
 import JuniorParentAttention from '../components/JuniorParentAttention'
 import JuniorHistoryList from '../components/JuniorHistoryList'
+import JuniorMovementHistory from '../components/JuniorMovementHistory'
 import JuniorGuardianMessages from '../components/JuniorGuardianMessages'
 import JuniorQuickMessages from '../components/JuniorQuickMessages'
 import {juniorCan,juniorViewChildren} from '../utils/juniorPermissions'
@@ -262,7 +263,7 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
     <TemporaryCycle child={child} tz={tz}/>
     {support && <details><summary>Restricted desk notes</summary><p>Allergy: {child.allergy_notes || 'No details recorded'}</p><p>Accommodation: {child.accommodation_notes || 'No details recorded'}</p></details>}
     {(intake||juniorCan(config,'messages')) && <details><summary>Guardian contacts and authorizations</summary>{child.contacts.map(c => <div key={c.id} className="jp-contact"><strong>{c.name} · {label(c.relationship)}</strong><p>{c.email || 'Email missing'} · {c.phone || 'Phone missing'}</p><p>{c.pickup_authorized ? 'Pickup authorized' : 'Pickup not authorized'} · SMS {c.sms_consent ? 'permission recorded' : 'permission missing'}</p><>{intake&&<Button busy={busy} type="button" onClick={() => {setMode("contact");setEditContact(c);setError("")}}>Edit contact / authorization</Button>}{intake&&<Button busy={busy} type="button" onClick={async () => { if (!window.confirm(`Remove ${c.name} from this child’s contacts?`)) return; try { await call(`/children/${child.id}/contacts/${c.id}`, 'DELETE'); await refresh() } catch (err) { setError(err.message) } }}>Remove authorization / contact</Button>}</></div>)}</details>}
-    <JuniorHistoryList key={child.id+':'+child.version} items={child.history} initialCursor={child.history_next_cursor} path={`/children/${child.id}/history`} call={call} title="Movement history" buttonLabel="Load older movements" renderItems={history=>(<ol className="jp-history">{history.map(m => <li key={m.id}><strong>{m.action==='convention_checkin'&&config.ncnmo_programme?'Platform check-in':label(m.action)}</strong> · {stamp(m.occurred_at, tz)}{m.session_name&&<small>Session: {m.session_name}</small>}{m.programme_date&&<small>Programme day: {m.programme_date}</small>}<small>Recorded by {m.actor_name || 'Staff'}</small>{m.correction && <p>{m.correction.before.name} → {m.correction.after?.name || child.name} · {m.correction.reason}</p>}<br />{label(m.from_location)} → {label(m.to_location)}{m.adult_name && <span> · {m.adult_name}</span>}{m.wristbands&&<small>Wristbands recorded: {Object.entries(m.wristbands).filter(([,issued])=>issued).map(([name])=>label(name)).join(' · ')||'None at this step'}</small>}</li>)}</ol>)}/>
+    <JuniorHistoryList key={child.id+':'+child.version} items={child.history} initialCursor={child.history_next_cursor} path={`/children/${child.id}/history`} call={call} title="Movement history" buttonLabel="Load older movements" renderItems={history=><JuniorMovementHistory rows={history} childName={child.name} timezone={tz} ncnmo={config.ncnmo_programme}/>}/>
 
   </section>
 }

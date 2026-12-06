@@ -60,3 +60,21 @@ async def test_inventory_retry_identical_succeeds_changed_payload_conflicts(ctx)
     stock=(await ctx.client.get(root+'/inventory')).json()[0]
     assert stock['issued']==1 and stock['version']==2
     assert len((await ctx.client.get(root+'/inventory/'+item+'/history')).json())==2
+
+@pytest.mark.asyncio
+async def test_child_details_handle_roster_import_and_malformed_history_without_exposing_notes(ctx):
+    import json
+    root=await setup(ctx);c=await child(ctx,root)
+    notes=[('import',json.dumps({'source':'Full JP participant list','participant_id':'TEST-001','allergy_source':'PRIVATE SOURCE DETAIL'})),('edit',json.dumps({'before':{'name':'Old name','private':'PRIVATE EXTRA'},'after':{'name':'New name'},'reason':'Correct spelling'})),('malformed','{not valid JSON'),('array','[]')]
+    async with _Session() as db:
+        for key,value in notes:db.add(JuniorMovement(id='history-shape-'+key,event_id=ctx.ids['event_a'],child_id=c['id'],request_id='history-shape-'+key,action='correction',from_location='not_arrived',to_location='not_arrived',actor_id=ctx.ids['user_a'].id,notes=value))
+        await db.commit()
+    response=await ctx.client.get(root+'/children/'+c['id']);assert response.status_code==200,response.text
+    entries={m['id']:m for m in response.json()['history']}
+    assert entries['history-shape-import']['correction'] is None and entries['history-shape-import']['record_source']=='roster_import'
+    assert entries['history-shape-edit']['correction']=={'before':{'name':'Old name'},'after':{'name':'New name'},'reason':'Correct spelling'}
+    assert entries['history-shape-malformed']['correction'] is None and entries['history-shape-array']['correction'] is None
+    assert 'PRIVATE' not in str(response.json())
+    history=await ctx.client.get(root+'/children/'+c['id']+'/history');assert history.status_code==200
+    async with _Session() as db:
+        stored=await db.get(JuniorMovement,'history-shape-import');assert 'PRIVATE SOURCE DETAIL' in stored.notes

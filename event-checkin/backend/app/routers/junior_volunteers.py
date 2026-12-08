@@ -32,6 +32,7 @@ class ShiftIn(BaseModel):
     whatsapp_template_ref:str|None=Field(default=None,max_length=120)
     whatsapp_template_vars:dict[str,str]=Field(default_factory=dict)
     media_url:str|None=Field(default=None,max_length=1000)
+    reminders_enabled:bool=True
     enabled:bool=False
     version:int|None=None
 

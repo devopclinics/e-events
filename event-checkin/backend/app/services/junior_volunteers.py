@@ -21,6 +21,7 @@ def utc(value):
 
 
 def reminder_times(starts,plan):
+    if plan.get('reminders_enabled') is False:return []
     offsets=set(plan['minutes_before'])
     if plan.get('repeat_every_minutes'):
         offsets.update(range(plan['repeat_from_minutes'],0,-plan['repeat_every_minutes']))

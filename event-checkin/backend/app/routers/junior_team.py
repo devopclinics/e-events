@@ -482,3 +482,7 @@ async def delete_pending(event_id:str,pending_id:str,body:PendingDeleteIn,db=Dep
     pending.find(event,pending_id,body.version)
     pending.store(event,[p for p in pending.people(event) if p['id']!=pending_id])
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_pending_removed',detail={'pending_id':pending_id}));await db.commit();return {'removed':True}
+
+# Imported here after context is defined to share event and administrator checks.
+from .junior_schedule import router as schedule_router
+router.include_router(schedule_router, prefix='')

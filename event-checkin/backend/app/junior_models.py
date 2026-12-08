@@ -305,3 +305,10 @@ class JuniorMessageDelivery(Base):
     attempted_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
     receipt_checked_at: Mapped[datetime | None] = mapped_column(DateTime,nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime,default=datetime.utcnow)
+
+
+class JuniorScheduleState(Base):
+    """Private, reusable staff schedule connection and reconciliation state."""
+    __tablename__ = 'junior_schedule_state'
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)

@@ -192,10 +192,11 @@ async def classrooms_put(event_id: str, body: ClassroomIn, db=Depends(get_db), a
     shifts=(await db.scalars(select(JuniorVolunteerShift).where(JuniorVolunteerShift.event_id==event_id,JuniorVolunteerShift.enabled.is_(True),JuniorVolunteerShift.checked_out_at.is_(None)))).all()
     existing.update(c for profile in profiles for c in (profile.classrooms or []))
     existing.update(shift.plan['classroom'] for shift in shifts if shift.plan.get('classroom'))
-    if not existing.issubset(set(classrooms)):
+    if existing & (set(before)-set(classrooms)):
         raise HTTPException(409,'Reassign children, volunteers and active shifts before removing their classroom')
     if not config:config=JuniorConfig(event_id=event_id);db.add(config)
     config.classrooms=classrooms
+    programme.sync_classroom_groups(event,classrooms,db,actor)
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='classrooms_updated',detail={'before':before,'classrooms':classrooms}))
     await db.commit()
     return {'classrooms':classrooms}
@@ -245,6 +246,7 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
         'enabled':body.enabled,'classrooms':classrooms,'staff':staff,'notifications_enabled':body.notifications_enabled}))
     event.junior_program_enabled=body.enabled
     config.classrooms=classrooms
+    programme.sync_classroom_groups(event,classrooms,db,actor)
     config.staff=staff
     config.notifications_enabled=body.notifications_enabled
     if 'dropoff_start_date' in body.model_fields_set:

@@ -164,6 +164,8 @@ async def prepare_classrooms(event_id:str,body:Rows,db=Depends(get_db),actor=Dep
     before=list(cfg.classrooms or []);combined=list(dict.fromkeys(before+rooms))
     if len(combined)>30:raise HTTPException(400,'This event can have at most 30 configured classrooms')
     cfg.classrooms=combined;count=0
+    from ..services import junior_programme
+    junior_programme.sync_classroom_groups(event,combined,db,actor)
     for row in report['rows']:
         room=row['row']['classroom']
         if not room:continue

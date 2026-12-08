@@ -53,3 +53,36 @@ async def test_saving_other_settings_without_rooms_preserves_latest_classrooms(c
     r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':['Group A','Group B'],'classrooms':['Group A','Group B','Room C']});assert r.status_code==200,r.text
     r=await ctx.client.put(root+'/config',json={'enabled':True,'staff':{},'notifications_enabled':False});assert r.status_code==200,r.text
     assert r.json()['classrooms']==['Group A','Group B','Room C']
+
+@pytest.mark.asyncio
+async def test_saved_rooms_sync_explicit_group_links_and_remove_deleted_mapping(ctx):
+    root=await setup(ctx)
+    async with _Session() as db:
+        e=await db.get(Event,ctx.ids['event_a']);e.setup_preferences={**(e.setup_preferences or {}),'junior_programme':{'revision':4,'workflow_id':None,'groups':[{'key':'A','label':'Group A','age_groups':['2'],'classrooms':['Group A']},{'key':'D','label':'Group D','age_groups':['7-8'],'classrooms':[]}]}};await db.commit()
+    rooms=['Group A, Ages 2 (Congress II)','Group D - Class 1 (Chamber)','Group D - Class 2 (Caucus)']
+    r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':['Group A','Group B'],'classrooms':rooms});assert r.status_code==200,r.text
+    data=(await ctx.client.get(root+'/programme')).json();assert data['groups'][0]['classrooms']==rooms[:1];assert data['groups'][1]['classrooms']==rooms[1:];assert data['settings']['revision']==5
+    r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':rooms,'classrooms':rooms[:2]});assert r.status_code==200,r.text
+    data=(await ctx.client.get(root+'/programme')).json();assert data['groups'][1]['classrooms']==rooms[1:2];assert data['settings']['revision']==6
+
+
+def test_group_room_sync_preserves_manual_mapping_and_does_not_guess_generic_room():
+    from app.services.junior_programme import classroom_groups
+    from types import SimpleNamespace
+    e=SimpleNamespace(setup_preferences={'junior_programme':{'groups':[{'key':'A','label':'Group A','classrooms':[]},{'key':'B','label':'Group B','classrooms':['Group A (Shared room)']}]}})
+    groups=classroom_groups(e,['Group A (Shared room)','Room A','Library'])
+    assert groups[0]['classrooms']==[] and groups[1]['classrooms']==['Group A (Shared room)']
+    assert e.setup_preferences['junior_programme']['groups'][0]['classrooms']==[]
+
+
+@pytest.mark.asyncio
+async def test_legacy_stale_rooms_filtered_without_rewriting_staff_history(ctx):
+    from app.services.junior_programme import assigned_classrooms
+    from app.junior_models import JuniorVolunteerProfile
+    root=await setup(ctx);team,_=await add(ctx,root,[person(classrooms=['Group A','Group B'])]);actor=(await users(team['event_user_ids']))[0]
+    async with _Session() as db:
+        e=await db.get(Event,ctx.ids['event_a']);cfg=await db.get(JuniorConfig,e.id);cfg.classrooms=['Group B'];e.setup_preferences={**(e.setup_preferences or {}),'junior_programme':{'revision':2,'groups':[{'key':'A','label':'Group A','classrooms':['Group A'],'age_groups':[]},{'key':'B','label':'Group B','classrooms':['Group B'],'age_groups':[]}]}};await db.commit()
+        assert await assigned_classrooms(e,actor,db)==['Group B']
+        assert (await db.get(JuniorVolunteerProfile,team['event_user_ids'][0])).classrooms==['Group A','Group B']
+    data=(await ctx.client.get(root+'/programme')).json();assert data['groups'][0]['classrooms']==[] and data['groups'][1]['classrooms']==['Group B']
+    r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':['Group B'],'classrooms':['Group B','Library']});assert r.status_code==200,r.text

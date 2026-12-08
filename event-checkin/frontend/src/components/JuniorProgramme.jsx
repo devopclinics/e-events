@@ -11,9 +11,10 @@ export default function JuniorProgramme({view='programme',call,config,children:r
  const[editing,setEditing]=useState(null),[setupTab,setSetupTab]=useState('groups')
  useEffect(()=>{if(editing)editorRef.current?.scrollIntoView?.({block:'start'})},[editing?.id])
  const[data,setData]=useState(null),[error,setError]=useState(''),[on,setOn]=useState(''),[group,setGroup]=useState(''),[query,setQuery]=useState(''),[sessionId,setSessionId]=useState(''),[working,setWorking]=useState(false)
+ const savedRoomsKey=JSON.stringify(config.classrooms||[])
  const[settings,setSettings]=useState(null),[review,setReview]=useState([]),[confirmed,setConfirmed]=useState(false)
  async function load(){try{const d=await call('/programme'+(on?'?on='+on:''));setData(d);dirty.current=false;setSettings({groups:[],...(d.settings||{})});onLoaded?.(d);setError('')}catch(e){setError(e.message)}}
- useEffect(()=>{let alive=true;const fetchData=async()=>{try{const d=await call('/programme'+(on?'?on='+on:''));if(alive){setData(d);if(!dirty.current)setSettings({groups:[],...(d.settings||{})});onLoaded?.(d);setError('')}}catch(e){if(alive)setError(e.message)}};fetchData();const id=setInterval(()=>{if(!document.hidden&&!working)fetchData()},30000);return()=>{alive=false;clearInterval(id)}},[call,on,working])
+ useEffect(()=>{let alive=true;const fetchData=async()=>{try{const d=await call('/programme'+(on?'?on='+on:''));if(alive){setData(d);if(!dirty.current)setSettings({groups:[],...(d.settings||{})});onLoaded?.(d);setError('')}}catch(e){if(alive)setError(e.message)}};fetchData();const onFocus=()=>{if(!document.hidden&&!working)fetchData()};window.addEventListener('focus',onFocus);const id=setInterval(()=>{if(!document.hidden&&!working)fetchData()},30000);return()=>{alive=false;clearInterval(id);window.removeEventListener('focus',onFocus)}},[call,on,working,savedRoomsKey])
  const time=value=>value?new Date(value).toLocaleTimeString([],{timeZone:data?.timezone||'UTC',hour:'numeric',minute:'2-digit'}):'Time to confirm'
  const dateLabel=(value,options={month:'short',day:'numeric'})=>new Date(value+'T12:00:00Z').toLocaleDateString(undefined,{timeZone:'UTC',...options})
  const selectedGroup=group||((view==='classroom'?data?.my_groups:[])?.[0])||data?.groups?.[0]?.key||''

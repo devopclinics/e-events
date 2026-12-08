@@ -1,9 +1,10 @@
 """Juniors reads the existing Experience programme; custody remains staff-confirmed."""
 from datetime import datetime, timezone
+import re
 from fastapi import HTTPException
 from sqlalchemy import select
 from ..models import ExperienceWorkflow, ExperienceStep, EventUser
-from ..junior_models import JuniorVolunteerProfile, JuniorVolunteerShift
+from ..junior_models import JuniorConfig,JuniorVolunteerProfile, JuniorVolunteerShift
 from .junior_practice import is_practice
 from . import junior_days as days
 
@@ -11,6 +12,28 @@ from . import junior_days as days
 def settings(event):
     value=(event.setup_preferences or {}).get('junior_programme')
     return value if isinstance(value,dict) else {}
+
+
+def classroom_groups(event,classrooms):
+    """Saved rooms are authoritative. Preserve manual links; only infer explicit Group keys."""
+    saved=list(dict.fromkeys(classrooms or []));allowed=set(saved)
+    groups=[{**g,'classrooms':[c for c in g.get('classrooms',[]) if c in allowed]} for g in settings(event).get('groups',[])]
+    linked={c for g in groups for c in g['classrooms']}
+    for room in saved:
+        if room in linked:continue
+        matches=[g for g in groups if re.search(r'\bGroup\s+'+re.escape(str(g['key']))+r'\b',room,re.I)]
+        if len(matches)==1:matches[0]['classrooms'].append(room)
+    return groups
+
+
+def sync_classroom_groups(event,classrooms,db,actor):
+    old=settings(event);groups=classroom_groups(event,classrooms)
+    if groups==old.get('groups',[]):return False
+    value={**old,'groups':groups,'revision':old.get('revision',0)+1}
+    event.setup_preferences={**(event.setup_preferences or {}),'junior_programme':value}
+    from ..junior_models import JuniorAudit
+    db.add(JuniorAudit(event_id=event.id,actor_id=actor.id,action='programme_classrooms_synced',detail={'before':old.get('groups',[]),'groups':groups,'revision':value['revision']}))
+    return True
 
 
 def metadata(step):
@@ -61,7 +84,8 @@ async def assigned_classrooms(event,actor,db):
     for shift in shifts:
         room=(shift.plan or {}).get('classroom')
         if room:result.add(room)
-    return sorted(result)
+    cfg=await db.get(JuniorConfig,event.id)
+    return sorted(result & set(cfg.classrooms or [])) if cfg else []
 
 
 def group_for(child,groups):
@@ -80,7 +104,8 @@ async def validate_session(event,child,session_id,db):
     meta=metadata(step)
     start_at,end_at=time_window(step,event)
     if (start_at[:10] if start_at else meta.get('date'))!=days.day(event):raise HTTPException(409,'This session is not scheduled for today')
-    group=group_for(child,settings(event).get('groups',[]))
+    cfg=await db.get(JuniorConfig,event.id)
+    group=group_for(child,classroom_groups(event,cfg.classrooms if cfg else []))
     if not group or group not in meta.get('groups',[]):raise HTTPException(409,'Confirm this child’s programme group before session drop-off')
     session=(step.config or {}).get('session') or {}
     local=days.utcnow().replace(tzinfo=timezone.utc).astimezone(__import__('zoneinfo').ZoneInfo(event.timezone or 'UTC'))

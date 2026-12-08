@@ -74,7 +74,7 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
     prefs=service.settings(event);workflow,steps=await service.source(event,db)
     supervisor=admin or can(role,'volunteers') or can(role,'reconcile')
     visible=service.can_preview(event,workflow,admin)
-    groups=prefs.get('groups',[]);rooms=await service.assigned_classrooms(event,actor,db)
+    groups=service.classroom_groups(event,cfg.classrooms if cfg else []);rooms=await service.assigned_classrooms(event,actor,db)
     mine=[g['key'] for g in groups if set(g.get('classrooms',[]))&set(rooms)]
     selected=on.isoformat() if on else days.day(event)
     items=[service.step_out(s,event) for s in steps] if visible else []
@@ -150,7 +150,7 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
         'session_recording_available':service.session_available(event,workflow),'sessions_required':bool(prefs.get('sessions_required')),
         'totals':totals if can(role,'view_children') else None,'group_counts':group_counts if supervisor else {k:v for k,v in group_counts.items() if k in mine},'unmapped_children':unmapped if supervisor else None,
         'away':away,'coverage':coverage,'can_configure':admin,'can_supervise':supervisor,'issues':issues if visible else [],
-        'settings':prefs if admin else None,'workflows':workflows,'classrooms':cfg.classrooms if cfg else []}
+        'settings':{**prefs,'groups':groups} if admin else None,'workflows':workflows,'classrooms':cfg.classrooms if cfg else []}
 
 class ReviewIn(BaseModel):
     expected_revision:int=Field(ge=0)

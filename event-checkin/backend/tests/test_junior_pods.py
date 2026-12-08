@@ -109,3 +109,9 @@ async def test_reviewed_pod_schedule_projects_consistently_to_mine_and_live_cove
     async with _Session() as db:
         assert await db.scalar(select(func.count(JuniorVolunteerMessage.id)))==0
         assert await db.scalar(select(func.count(JuniorVolunteerNotice.id)))==0
+
+@pytest.mark.asyncio
+async def test_gala_childcare_task_uses_total_capacity_without_classroom_role_targets(ctx):
+    root=await setup(ctx);await add(ctx,root,[person('gala@example.com')],notify_email=False)
+    row={'row_id':'gala','date':'2026-12-25','start':'18:00','end':'20:00','timezone':'UTC','classroom':'','task':'Gala childcare','staff':'gala@example.com','required_staff':'2','required_leads':'0','required_support':'0'}
+    response=await ctx.client.post(root+'/team/schedule/preview',json={'rows':[row]});assert response.status_code==200,response.text;assert response.json()['issues']==0 and response.json()['vacancies']==1

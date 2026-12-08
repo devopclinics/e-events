@@ -112,7 +112,7 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
                 required=int(row['required_staff'])
                 if required<1 or required>100:raise ValueError()
             except ValueError:issues.append('People needed must be a whole number from 1 to 100')
-        if row['required_leads'] or row['required_support']:
+        if row['classroom'] and (row['required_leads'] or row['required_support']):
             try:
                 targets=[int(row[k]) for k in ('required_leads','required_support')]
                 if any(v<0 or v>100 for v in targets) or (required and sum(targets)!=required):raise ValueError()

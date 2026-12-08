@@ -180,3 +180,14 @@ async def test_recorded_attendance_cannot_be_removed_by_calendar_move(ctx):
 def test_master_blank_slots_preserve_explicit_staffing_capacity():
  grid=[['JP Day 1 (Friday December 25, 2026)'],['','Group A, Ages 2 (Congress II)'],['8:00am-9:00am','- Teacher 1: Example One\n- Teacher 2:\n- Volunteer 1:\n- Volunteer 2:'],['9:00am-10:00am','- Teacher 1:\n- Teacher 2:\n- Volunteer 1:\n- Volunteer 2:']]
  parsed=parse_grid(grid,'America/Indiana/Indianapolis');assert len(parsed)==2;assert parsed[0]['required_staff']=='4';assert parsed[1]['staff']=='';assert parsed[1]['required_staff']=='4'
+
+@pytest.mark.asyncio
+async def test_live_schedule_changes_invalidate_an_earlier_calendar_preview(ctx):
+ root=await setup(ctx);await add(ctx,root,notify_email=False)
+ rows=[row('one@example.com')]
+ first=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows})).json()
+ changed=[row('one@example.com',task='Changed by another editor')]
+ second=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':changed})).json()
+ assert (await ctx.client.post(root+'/team/schedule/apply',json={'rows':changed,'fingerprint':second['fingerprint']})).status_code==200
+ response=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':first['fingerprint']});assert response.status_code==409,response.text
+ async with _Session() as db:assert (await db.scalar(select(Shift))).station=='Changed by another editor'

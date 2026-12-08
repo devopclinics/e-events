@@ -154,13 +154,16 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
     keys={a['key'] for r in result for a in r['assignments']}
     omitted=sum(key not in keys for key in linked)
     if removal_issues and result:result[0]['issues'].extend(removal_issues)
-    return {'rows':result,'issues':sum(bool(r['issues']) for r in result),'omitted_assignments':omitted,'removed':removed,'vacancies':vacancies,'staff':options,'fingerprint':digest(rows)}
+    return {'rows':result,'issues':sum(bool(r['issues']) for r in result),'omitted_assignments':omitted,'removed':removed,'vacancies':vacancies,'staff':options,'fingerprint':digest({'rows':rows,'shifts':sorted((s.id,s.version,s.enabled,bool(s.checked_in_at)) for s in existing),'linked':linked})}
 
 async def apply(event,cfg,db,actor,rows,expected,*,cancel_removed=False,update_draft=True):
     from ..routers.junior_volunteers import ShiftIn,save_shift
     from .junior_team import operation_id
     report=await preview(event,cfg,db,rows,cancel_removed=cancel_removed)
-    if expected!=report['fingerprint']:raise HTTPException(409,'Schedule changed. Preview it again.')
+    if expected!=report['fingerprint']:
+        already_applied=state(event).get('last_applied_fingerprint')==digest(rows) and not report['issues'] and all(a['action']=='unchanged' for r in report['rows'] for a in r['assignments']) and not (cancel_removed and report['removed'])
+        if already_applied:return {'saved':0,'unchanged':sum(len(r['assignments']) for r in report['rows']),'cancelled':0,'omitted_assignments':report['omitted_assignments'],'draft_revision':state(event).get('draft_revision',0)}
+        raise HTTPException(409,'Live shifts changed after this preview. Review the schedule again before applying.')
     if report['issues']:raise HTTPException(409,'Resolve every flagged schedule row before applying')
     current=state(event);applied=dict(current.get('applied',{}));count=0;cancelled=0
     if cancel_removed:

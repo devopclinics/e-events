@@ -135,3 +135,48 @@ def test_schedule_router_can_import_independently_for_background_tools():
  with tempfile.TemporaryDirectory() as cwd:
   result=subprocess.run([sys.executable,'-c','import app.routers.junior_schedule'],env=env,cwd=cwd,capture_output=True,text=True)
  assert result.returncode==0,result.stderr
+
+@pytest.mark.asyncio
+async def test_calendar_draft_save_is_versioned_and_has_no_live_side_effects(ctx):
+ root=await setup(ctx);await add(ctx,root,notify_email=False)
+ rows=[row('one@example.com',required_staff='2')]
+ r=await ctx.client.put(root+'/team/schedule/draft',json={'rows':rows,'expected_revision':0});assert r.status_code==200,r.text;assert r.json()['revision']==1
+ assert (await ctx.client.put(root+'/team/schedule/draft',json={'rows':rows,'expected_revision':0})).status_code==409
+ state=(await ctx.client.get(root+'/team/schedule')).json();assert state['draft_rows']==rows
+ async with _Session() as db:
+  assert await db.scalar(select(func.count(Shift.id)))==0
+  assert await db.scalar(select(func.count(Message.id)))==0
+ ctx.login(ctx.ids['user_b']);assert (await ctx.client.put(root+'/team/schedule/draft',json={'rows':rows,'expected_revision':1})).status_code==404
+
+@pytest.mark.asyncio
+async def test_explicit_assignment_move_cancels_old_duty_atomically_without_deleting_history(ctx):
+ root=await setup(ctx);await add(ctx,root,notify_email=False)
+ rows=[row('one@example.com',required_staff='1')]
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows})).json();await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p['fingerprint']})
+ moved=[row('',required_staff='1'),row('one@example.com',row_id='slot-2',task='Outing support',required_staff='1')]
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':moved})).json();assert p['issues']==1
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':moved,'cancel_removed':True})).json();assert p['issues']==0;assert p['vacancies']==1
+ response=await ctx.client.post(root+'/team/schedule/apply',json={'rows':moved,'fingerprint':p['fingerprint'],'cancel_removed':True});assert response.status_code==200,response.text;assert response.json()['cancelled']==1
+ async with _Session() as db:
+  saved=list((await db.scalars(select(Shift))).all());assert len(saved)==2;assert sum(s.enabled for s in saved)==1
+ # Moving back creates an active duty; a retired request key cannot resurrect the wrong row.
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows,'cancel_removed':True})).json()
+ r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p['fingerprint'],'cancel_removed':True});assert r.status_code==200,r.text
+ async with _Session() as db:assert await db.scalar(select(func.count(Shift.id)).where(Shift.enabled.is_(True)))==1
+
+@pytest.mark.asyncio
+async def test_recorded_attendance_cannot_be_removed_by_calendar_move(ctx):
+ root=await setup(ctx);await add(ctx,root,notify_email=False)
+ rows=[row('one@example.com')];p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows})).json();await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p['fingerprint']})
+ async with _Session() as db:
+  s=await db.scalar(select(Shift));s.checked_in_at=datetime.utcnow();await db.commit()
+ moved=[row('one@example.com',row_id='other',start='11:00',end='12:00')]
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':moved,'cancel_removed':True})).json();assert p['issues']>0
+ assert (await ctx.client.post(root+'/team/schedule/apply',json={'rows':moved,'fingerprint':p['fingerprint'],'cancel_removed':True})).status_code==409
+ async with _Session() as db:
+  assert await db.scalar(select(func.count(Shift.id)))==1
+  assert (await db.scalar(select(Shift))).enabled
+
+def test_master_blank_slots_preserve_explicit_staffing_capacity():
+ grid=[['JP Day 1 (Friday December 25, 2026)'],['','Group A, Ages 2 (Congress II)'],['8:00am-9:00am','- Teacher 1: Example One\n- Teacher 2:\n- Volunteer 1:\n- Volunteer 2:'],['9:00am-10:00am','- Teacher 1:\n- Teacher 2:\n- Volunteer 1:\n- Volunteer 2:']]
+ parsed=parse_grid(grid,'America/Indiana/Indianapolis');assert len(parsed)==2;assert parsed[0]['required_staff']=='4';assert parsed[1]['staff']=='';assert parsed[1]['required_staff']=='4'

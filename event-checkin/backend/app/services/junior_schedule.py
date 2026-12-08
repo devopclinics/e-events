@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from ..models import Event,EventUser,User
 from ..junior_models import JuniorVolunteerProfile as Profile,JuniorVolunteerShift as Shift,JuniorScheduleState
-HEADERS=['row_id','date','start','end','timezone','task','classroom','staff']
+HEADERS=['row_id','date','start','end','timezone','task','classroom','staff','required_staff']
 LIMIT=1500
 
 async def load_state(event,db):
@@ -27,7 +27,7 @@ def parse_grid(grid,tz):
     first=next((i for i,r in enumerate(grid) if r and str(r[0]).strip().lower()=='row_id'),None)
     if first is not None:
         headers=[str(x or '').strip().lower() for x in grid[first]]
-        if not set(HEADERS).issubset(headers):raise HTTPException(400,'Use the downloadable schedule template columns')
+        if not set(HEADERS[:-1]).issubset(headers):raise HTTPException(400,'Use the downloadable schedule template columns')
         def cell(header,value):
             if header=='date' and hasattr(value,'isoformat'):return value.strftime('%Y-%m-%d')
             if header in ('start','end') and hasattr(value,'strftime'):return value.strftime('%H:%M')
@@ -47,14 +47,16 @@ def parse_grid(grid,tz):
         for col,room in rooms.items():
             value=str(line[col] or '') if col<len(line) else ''
             for slot,entry in enumerate(value.splitlines()):
-                person=re.match(r'\s*-?\s*(Teacher\s*\d*|Volunteer\s*\d*|Special Needs Teacher\s*\d*)\s*:\s*(.+?)\s*$',entry,re.I)
+                person=re.match(r'\s*-?\s*(Teacher\s*\d*|Volunteer\s*\d*|Special Needs Teacher\s*\d*)\s*:\s*(.*?)\s*$',entry,re.I)
                 if not person:continue
-                rows.append({'row_id':f'master-{day}-{index+1}-{col}-{slot}','date':day,'start':times[1],'end':times[2],'timezone':tz,'task':'Gala childcare' if gala else 'Additional support' if 'special' in person[1].lower() else 'Classroom coverage','classroom':'' if gala else room,'staff':person[2]})
+                rows.append({'row_id':f'master-{day}-{index+1}-{col}-{slot}','date':day,'start':times[1],'end':times[2],'timezone':tz,'task':'Gala childcare' if gala else 'Additional support' if 'special' in person[1].lower() else 'Classroom coverage','classroom':'' if gala else room,'staff':person[2],'required_staff':'1'})
     if not rows:raise HTTPException(400,'No schedule rows found. Use the template or the Master Copy timetable layout.')
     grouped={}
     for row in rows:
         key=(row['date'],row['start'],row['end'],row['task'],row['classroom'])
-        if key in grouped:grouped[key]['staff']+=';'+row['staff']
+        if key in grouped:
+            grouped[key]['staff']=';'.join(v for v in [grouped[key]['staff'],row['staff']] if v)
+            grouped[key]['required_staff']=str(int(grouped[key]['required_staff'])+1)
         else:
             row['row_id']='master-'+digest((row['row_id'].rsplit('-',1)[0],row['task']))[:24];grouped[key]=row
     return list(grouped.values())
@@ -70,7 +72,7 @@ def local_time(day,value,tz):
         except ValueError:continue
     raise ValueError('Use a valid date and time, such as 2026-12-25 and 08:00')
 
-async def preview(event,cfg,db,rows):
+async def preview(event,cfg,db,rows,*,cancel_removed=False):
     if not rows or len(rows)>LIMIT:raise HTTPException(400,f'Use 1–{LIMIT} schedule rows')
     staff=(await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event.id))).all()
     profiles={p.event_user_id:p for p in (await db.scalars(select(Profile).where(Profile.event_id==event.id))).all()}
@@ -82,13 +84,35 @@ async def preview(event,cfg,db,rows):
     for p in options:
         for key in (p['id'],normal(p['name']),p['email'].lower()):lookup.setdefault(key,[]).append(p)
     existing=list((await db.scalars(select(Shift).where(Shift.event_id==event.id))).all());linked=state(event).get('applied',{})
-    result=[];errors=[];seen=set();assignments=[]
+    # Determine removals before overlap checks, so explicitly reviewed moves are atomic.
+    desired_keys=set()
+    for source in rows:
+        for token in re.split(r'[;\n]',str(source.get('staff') or '')):
+            matches=lookup.get(token.strip()) or lookup.get(token.strip().lower()) or lookup.get(normal(token)) or []
+            matches=list({p['id']:p for p in matches}.values())
+            if len(matches)==1:desired_keys.add(str(source.get('row_id') or '')+':'+matches[0]['id'])
+    removed=[{'key':key,**value} for key,value in linked.items() if key not in desired_keys]
+    removable_ids={x['id'] for x in removed} if cancel_removed else set()
+    removal_issues=[]
+    if cancel_removed:
+        for entry in removed:
+            old=next((s for s in existing if s.id==entry['id']),None)
+            if old and old.enabled and (old.checked_in_at or old.version!=entry.get('version')):removal_issues.append('A removed assignment has attendance or was edited in Festio. Restore it to this draft before applying removals.')
+    result=[];errors=[];seen=set();assignments=[];vacancies=0
     for index,source in enumerate(rows):
         row={key:str(source.get(key) or '').strip() for key in HEADERS};rid=row['row_id'];issues=[]
         if not rid or len(rid)>120:issues.append('A stable row_id of 1–120 characters is required')
         if rid in seen:issues.append('Duplicate row_id')
         seen.add(rid)
         if not row['task'] or len(row['task'])>120:issues.append('Task must contain 1–120 characters')
+        required=None
+        if row['required_staff']:
+            try:
+                required=int(row['required_staff'])
+                if required<1 or required>100:raise ValueError()
+            except ValueError:issues.append('People needed must be a whole number from 1 to 100')
+        planned=[t.strip() for t in re.split(r'[;\n]',row['staff']) if t.strip()]
+        if required:vacancies+=max(0,required-len(planned))
         room=row['classroom']
         if room and room not in (cfg.classrooms or []):issues.append('Classroom is not configured: '+room)
         try:
@@ -107,7 +131,7 @@ async def preview(event,cfg,db,rows):
             if person['id'] in members:continue
             members.append(person['id'])
             if room and room not in person['rooms']:issues.append(person['name']+' is not assigned to '+room)
-        if not members:issues.append('Select at least one active team member')
+        if not members and (planned or not required):issues.append('Select at least one active team member')
         changes=[]
         for person in members:
             key=rid+':'+person;old=next((s for s in existing if s.id==linked.get(key,{}).get('id')),None)
@@ -117,9 +141,9 @@ async def preview(event,cfg,db,rows):
             if old and changed and old.version!=linked[key].get('version'):issues.append('Shift was edited in Festio; review the conflict before replacing it')
             if start:
                 for s in existing:
-                    if s.event_user_id==person and s.enabled and s.id!=(old.id if old else None) and s.starts_at.replace(tzinfo=timezone.utc)<end and s.ends_at.replace(tzinfo=timezone.utc)>start:issues.append('Overlaps an existing shift for '+next(p['name'] for p in options if p['id']==person));break
+                    if s.event_user_id==person and s.enabled and s.id not in removable_ids and s.id!=(old.id if old else None) and s.starts_at.replace(tzinfo=timezone.utc)<end and s.ends_at.replace(tzinfo=timezone.utc)>start:issues.append('Overlaps an existing shift for '+next(p['name'] for p in options if p['id']==person));break
                 assignments.append((index,person,start,end))
-            changes.append({'key':key,'shift_id':old.id if old else None,'version':old.version if old else None,'action':'update' if old and changed else 'unchanged' if old else 'create','desired':desired})
+            changes.append({'key':key,'shift_id':old.id if old else None,'version':old.version if old else None,'action':'update' if old and changed else 'unchanged' if old else 'create','desired':desired,'locked':bool(old and old.checked_in_at)})
         result.append({'row':row,'issues':issues,'assignments':changes})
     for n,(i,person,start,end) in enumerate(assignments):
         for j,other,s,e in assignments[n+1:]:
@@ -129,20 +153,35 @@ async def preview(event,cfg,db,rows):
     # Source omissions are visible and never interpreted as deletions.
     keys={a['key'] for r in result for a in r['assignments']}
     omitted=sum(key not in keys for key in linked)
-    return {'rows':result,'issues':sum(bool(r['issues']) for r in result),'omitted_assignments':omitted,'staff':options,'fingerprint':digest(rows)}
+    if removal_issues and result:result[0]['issues'].extend(removal_issues)
+    return {'rows':result,'issues':sum(bool(r['issues']) for r in result),'omitted_assignments':omitted,'removed':removed,'vacancies':vacancies,'staff':options,'fingerprint':digest(rows)}
 
-async def apply(event,cfg,db,actor,rows,expected):
+async def apply(event,cfg,db,actor,rows,expected,*,cancel_removed=False,update_draft=True):
     from ..routers.junior_volunteers import ShiftIn,save_shift
     from .junior_team import operation_id
-    report=await preview(event,cfg,db,rows)
+    report=await preview(event,cfg,db,rows,cancel_removed=cancel_removed)
     if expected!=report['fingerprint']:raise HTTPException(409,'Schedule changed. Preview it again.')
     if report['issues']:raise HTTPException(409,'Resolve every flagged schedule row before applying')
-    current=state(event);applied=dict(current.get('applied',{}));count=0
+    current=state(event);applied=dict(current.get('applied',{}));count=0;cancelled=0
+    if cancel_removed:
+        from ..junior_models import JuniorVolunteerNotice,JuniorAudit
+        for entry in report['removed']:
+            old=await db.get(Shift,entry['id'])
+            if old and old.enabled:
+                if old.checked_in_at or old.version!=entry.get('version'):raise HTTPException(409,'A removed shift changed. Review it again.')
+                notices=list((await db.scalars(select(JuniorVolunteerNotice).where(JuniorVolunteerNotice.shift_id==old.id))).all())
+                if any(n.status=='sending' for n in notices):raise HTTPException(409,'A reminder is being sent. Wait for its outcome before removing this assignment.')
+                for notice in notices:
+                    if notice.status in ('scheduled','paused','setup_required'):notice.status='cancelled';notice.error='Assignment removed in reviewed schedule'
+                old.enabled=False;old.version+=1;old.updated_by=actor.id;cancelled+=1
+                db.add(JuniorAudit(event_id=event.id,actor_id=actor.id,action='schedule_assignment_cancelled',detail={'shift_id':old.id,'version':old.version}))
+            applied.pop(entry['key'],None)
     for row in report['rows']:
         for item in row['assignments']:
             if item['action']=='unchanged':continue
-            body=ShiftIn(request_id=operation_id(event.id,'schedule',item['key']+':'+digest(item['desired'])),**item['desired'],version=item['version'],channels=['email'],minutes_before=[],reminders_enabled=False,enabled=True)
+            body=ShiftIn(request_id=operation_id(event.id,'schedule',item['key']+':'+digest(item['desired'])+':'+str(current.get('generation',0)+1)),**item['desired'],version=item['version'],channels=['email'],minutes_before=[],reminders_enabled=False,enabled=True)
             saved=await save_shift(event.id,body,db,actor,item['shift_id'],commit=False)
             applied[item['key']]={'id':saved['id'],'version':saved['version']};count+=1
-    current.update(applied=applied,rows=rows,last_applied_at=datetime.now(timezone.utc).isoformat(),last_applied_fingerprint=digest(rows));store(event,current)
-    return {'saved':count,'unchanged':sum(a['action']=='unchanged' for r in report['rows'] for a in r['assignments']),'omitted_assignments':report['omitted_assignments']}
+    if update_draft:current.update(draft_rows=rows,draft_revision=current.get('draft_revision',0)+1,draft_updated_at=datetime.now(timezone.utc).isoformat())
+    current.update(generation=current.get('generation',0)+1,applied=applied,rows=rows,last_applied_at=datetime.now(timezone.utc).isoformat(),last_applied_fingerprint=digest(rows));store(event,current)
+    return {'saved':count,'unchanged':sum(a['action']=='unchanged' for r in report['rows'] for a in r['assignments']),'omitted_assignments':report['omitted_assignments'],'cancelled':cancelled,'draft_revision':current.get('draft_revision',0)}

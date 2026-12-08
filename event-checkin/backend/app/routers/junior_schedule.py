@@ -18,6 +18,7 @@ async def context(event_id,actor,db,**kwargs):
     return result
 router=APIRouter(prefix='/schedule')
 class Rows(BaseModel):
+    cancel_removed:bool=False
     rows:list[dict[str,str]]=Field(min_length=1,max_length=1500)
 class ImportIn(BaseModel):
     content:str=Field(max_length=2000000)
@@ -62,12 +63,12 @@ async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=De
 @router.post('/preview')
 async def preview(event_id:str,body:Rows,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
-    return await service.preview(event,cfg,db,body.rows)
+    return await service.preview(event,cfg,db,body.rows,cancel_removed=body.cancel_removed)
 
 @router.post('/apply')
 async def apply(event_id:str,body:ApplyIn,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
-    result=await service.apply(event,cfg,db,actor,body.rows,body.fingerprint)
+    result=await service.apply(event,cfg,db,actor,body.rows,body.fingerprint,cancel_removed=body.cancel_removed)
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_schedule_applied',detail=result));await db.commit();return result
 
 @router.post('/template')
@@ -106,7 +107,7 @@ function syncFestioSchedule() {
   const sheet = book.getSheetByName(FESTIO.sheetName);
   if (!sheet) throw new Error('Configured schedule tab was not found');
   const first = FESTIO.layout === 'master' ? 4 : 1;
-  const columns = FESTIO.layout === 'master' ? 7 : 8;
+  const columns = FESTIO.layout === 'master' ? 7 : 9;
   const count = sheet.getLastRow() - first + 1;
   if (count < 1 || count > 2000) throw new Error('Schedule must contain 1 to 2000 rows');
   const grid = sheet.getRange(first, 1, count, columns).getDisplayValues();
@@ -144,7 +145,7 @@ async def source(event_id:str,body:Push,authorization:str=Header(default=''),db=
         rows=service.parse_grid(body.grid,event.timezone or 'UTC');report=await service.preview(event,cfg,db,rows)
         state.update(last_received_at=datetime.now(timezone.utc).isoformat(),status='needs_review' if report['issues'] else 'ready',source_rows=rows,source_fingerprint=service.digest(rows),source_issues=report['issues']);service.store(event,state)
         if connection['authority']=='sheet' and not report['issues']:
-            await service.apply(event,cfg,db,actor,rows,report['fingerprint']);state=service.state(event);state['status']='synced';service.store(event,state)
+            await service.apply(event,cfg,db,actor,rows,report['fingerprint'],update_draft=False);state=service.state(event);state['status']='synced';service.store(event,state)
         elif connection['authority']=='festio':state['status']='festio_controls';service.store(event,state)
         await db.commit();return {'status':state['status'],'issues':report['issues']}
     except HTTPException as exc:
@@ -173,3 +174,19 @@ async def prepare_classrooms(event_id:str,body:Rows,db=Depends(get_db),actor=Dep
     result={'classrooms_added':len(cfg.classrooms)-len(before),'staff_assignments_added':count}
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='schedule_classrooms_prepared',detail=result))
     await db.commit();return result
+
+
+class DraftIn(BaseModel):
+    rows:list[dict[str,str]]=Field(default_factory=list,max_length=1500)
+    expected_revision:int=Field(ge=0)
+
+@router.put('/draft')
+async def save_draft(event_id:str,body:DraftIn,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    current=service.state(event)
+    if current.get('draft_revision',0)!=body.expected_revision:raise HTTPException(409,'Another editor saved this draft. Reload it before replacing their changes.')
+    if any(set(row)-set(service.HEADERS) for row in body.rows):raise HTTPException(400,'Use schedule template fields only')
+    current.update(draft_rows=body.rows,draft_revision=body.expected_revision+1,draft_updated_at=datetime.now(timezone.utc).isoformat())
+    service.store(event,current)
+    db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_schedule_draft_saved',detail={'rows':len(body.rows),'revision':body.expected_revision+1}))
+    await db.commit();return {'revision':body.expected_revision+1,'saved':len(body.rows)}

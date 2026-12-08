@@ -107,6 +107,13 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
         p=profiles.get(eu.id)
         people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'staff_type':p.staff_type if p else 'volunteer','classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'read_only':eu.access_level=='view','invitation':invitations.get(eu.id)})
     from ..services.junior_pending_staff import people as pending_people
+    from ..services.junior_pods import team_key
+    import re
+    duties=(await db.scalars(select(Shift).where(Shift.event_id==event_id,Shift.enabled.is_(True)))).all()
+    for p in people:
+        keys={team_key(room) for room in p['classrooms']};keys.discard(None)
+        if any(s.event_user_id==p['event_user_id'] and not s.plan.get('classroom') and (s.plan.get('duty_role')=='floater' or re.search(r'floater|childcare|gala',s.station,re.I)) for s in duties):keys.add('floaters')
+        p['team_keys']=sorted(keys) or ['unassigned']
     return {'people':people,'pending_people':pending_people(event),'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG}
 
 class ProfileEditIn(BaseModel):
@@ -275,7 +282,20 @@ async def mine(event_id:str,db=Depends(get_db),actor=Depends(require_event_membe
     shifts=(await db.scalars(select(Shift).join(EventUser,EventUser.id==Shift.event_user_id).where(Shift.event_id==event_id,EventUser.user_id==actor.id).order_by(Shift.starts_at))).all()
     handovers=(await db.scalars(select(Handover).where(Handover.event_id==event_id,(Handover.from_user_id==actor.id)|(Handover.to_user_id==actor.id)).order_by(Handover.created_at.desc()).limit(100))).all()
     candidates=(await db.execute(select(Shift,User).join(EventUser,EventUser.id==Shift.event_user_id).join(User,User.id==EventUser.user_id).where(Shift.event_id==event_id,Shift.enabled.is_(True),((Shift.ends_at>datetime.utcnow())|((Shift.checked_in_at.is_not(None))&(Shift.checked_out_at.is_(None)))),User.id!=actor.id))).all()
-    own_shifts=[await shift_data(db,event,s) for s in shifts];own_hands=[await handover_data(db,event,h,role=role) for h in handovers]
+    from ..services import junior_pods
+    own_shifts=[];published_people=await junior_pods.published(event,db)
+    for s in shifts:
+        row=await shift_data(db,event,s);row['squad']=await junior_pods.project(event,cfg,db,own=s,published_people=published_people)
+        profile=await db.get(Profile,s.event_user_id)
+        if can(role,'support') and s.enabled and s.checked_in_at and not s.checked_out_at and profile and s.plan.get('classroom') in (profile.classrooms or []):
+            from ..junior_models import JuniorChild
+            children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.classroom==s.plan['classroom']))).all()
+            row['squad']['support_notes']=[{'name':c.name,'allergy_notes':c.allergy_notes,'accommodation_notes':c.accommodation_notes} for c in children if service.view(c,event)['location'] in ('classroom','clinic','other','outing','support_desk') and (c.allergy_notes or c.accommodation_notes)]
+        for relief in row['squad']['reliefs']:
+            relief['current_snapshot']=await service.snapshot(db,event,relief['classroom'])
+            if not can(role,'view_children'):relief['current_snapshot']={**relief['current_snapshot'],'away':[]}
+        own_shifts.append(row)
+    own_hands=[await handover_data(db,event,h,role=role) for h in handovers]
     if not can(role,'view_children'):
         for row in own_shifts:row['snapshot']={**row['snapshot'],'away':[]}
         for row in own_hands:
@@ -308,6 +328,9 @@ async def checkout(event_id:str,shift_id:str,body:CheckIn,db=Depends(get_db),act
     if not body.physically_present or body.version!=s.version:raise HTTPException(409,'Confirm the current shift and physical handoff')
     if not s.checked_in_at:raise HTTPException(409,'Record shift check-in first')
     if not s.checked_out_at:
+        from ..services import junior_schedule as schedule,junior_pods
+        await schedule.load_state(event,db)
+        if any(r['outgoing_shift_id']==s.id or r.get('incoming_shift_id')==s.id for r in junior_pods.active_reliefs(schedule.state(event))):raise HTTPException(409,'Finish or cancel the active relief request before leaving your shift')
         snap=await service.snapshot(db,event,s.plan.get('classroom'))
         accepted=False
         for hand in (await db.scalars(select(Handover).where(Handover.event_id==event_id,Handover.from_shift_id==s.id,Handover.status=='accepted'))).all():
@@ -416,7 +439,9 @@ async def dashboard(event_id:str,db=Depends(get_db),actor=Depends(require_event_
         for row in hand_rows:
             row['notes']=None
             for key in ('snapshot','current_snapshot'):row[key]={**row[key],'away':[]}
-    return {'shifts':rows,'classes':classes,'handovers':hand_rows,
+    from ..services import junior_pods
+    coverage=await junior_pods.project(event,cfg,db)
+    return {**coverage,'shifts':rows,'classes':classes,'handovers':hand_rows,
         'summary':{'on_duty':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and s['enabled']) for s in rows),'upcoming':sum(s['enabled'] and datetime.fromisoformat(s['starts_at'])>now.replace(tzinfo=timezone.utc) for s in rows),'pending_handovers':sum(h.status=='pending' for h in hands),'attention_handovers':sum(h.status=='attention' or (h.status in ('pending','attention') and (not h.from_shift_id or not h.to_shift_id)) for h in hands),'overdue_shifts':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and datetime.fromisoformat(s['ends_at'])<now.replace(tzinfo=timezone.utc)) for s in rows),'coverage_gaps':sum(c['needs_cover'] for c in classes),'email_and_reminder_status':counts},
         'messages':[{'id':m.id,'kind':m.kind,'recipient':m.recipient,'subject':m.subject,'body':m.body,'status':m.status,'error':m.error,'created_at':instant(m.created_at)} for m in messages]}
 
@@ -486,3 +511,8 @@ async def delete_pending(event_id:str,pending_id:str,body:PendingDeleteIn,db=Dep
 # Imported here after context is defined to share event and administrator checks.
 from .junior_schedule import router as schedule_router
 router.include_router(schedule_router, prefix='')
+
+from .junior_relief import router as relief_router
+router.include_router(relief_router)
+from .junior_duplicates import router as duplicates_router
+router.include_router(duplicates_router)

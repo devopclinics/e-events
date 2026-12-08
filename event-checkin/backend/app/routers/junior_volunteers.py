@@ -20,6 +20,7 @@ class ShiftIn(BaseModel):
     event_user_id:str
     station:str=Field(min_length=1,max_length=120)
     classroom:str|None=Field(default=None,max_length=100)
+    duty_role:Literal['lead','support','task','floater']|None=None
     starts_at:datetime
     ends_at:datetime
     minutes_before:list[int]=Field(default_factory=lambda:[30,15],max_length=20)

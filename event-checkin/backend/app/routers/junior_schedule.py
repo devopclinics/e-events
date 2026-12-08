@@ -107,7 +107,7 @@ function syncFestioSchedule() {
   const sheet = book.getSheetByName(FESTIO.sheetName);
   if (!sheet) throw new Error('Configured schedule tab was not found');
   const first = FESTIO.layout === 'master' ? 4 : 1;
-  const columns = FESTIO.layout === 'master' ? 7 : 9;
+  const columns = FESTIO.layout === 'master' ? 7 : 11;
   const count = sheet.getLastRow() - first + 1;
   if (count < 1 || count > 2000) throw new Error('Schedule must contain 1 to 2000 rows');
   const grid = sheet.getRange(first, 1, count, columns).getDisplayValues();

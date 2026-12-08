@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from ..models import Event,EventUser,User
 from ..junior_models import JuniorVolunteerProfile as Profile,JuniorVolunteerShift as Shift,JuniorScheduleState
-HEADERS=['row_id','date','start','end','timezone','task','classroom','staff','required_staff']
+HEADERS=['row_id','date','start','end','timezone','task','classroom','staff','required_staff','required_leads','required_support']
 LIMIT=1500
 
 async def load_state(event,db):
@@ -27,11 +27,11 @@ def parse_grid(grid,tz):
     first=next((i for i,r in enumerate(grid) if r and str(r[0]).strip().lower()=='row_id'),None)
     if first is not None:
         headers=[str(x or '').strip().lower() for x in grid[first]]
-        if not set(HEADERS[:-1]).issubset(headers):raise HTTPException(400,'Use the downloadable schedule template columns')
+        if not set(HEADERS[:8]).issubset(headers):raise HTTPException(400,'Use the downloadable schedule template columns')
         def cell(header,value):
             if header=='date' and hasattr(value,'isoformat'):return value.strftime('%Y-%m-%d')
             if header in ('start','end') and hasattr(value,'strftime'):return value.strftime('%H:%M')
-            return str(value or '').strip()
+            return str('' if value is None else value).strip()
         return [{h:cell(h,r[i]) if i<len(r) else '' for i,h in enumerate(headers) if h in HEADERS} for r in grid[first+1:] if any(str(x or '').strip() for x in r)]
     # The Master Copy layout: day heading, classroom header, hourly staff cells.
     day=None;rooms={};rows=[];gala=False
@@ -49,7 +49,7 @@ def parse_grid(grid,tz):
             for slot,entry in enumerate(value.splitlines()):
                 person=re.match(r'\s*-?\s*(Teacher\s*\d*|Volunteer\s*\d*|Special Needs Teacher\s*\d*)\s*:\s*(.*?)\s*$',entry,re.I)
                 if not person:continue
-                rows.append({'row_id':f'master-{day}-{index+1}-{col}-{slot}','date':day,'start':times[1],'end':times[2],'timezone':tz,'task':'Gala childcare' if gala else 'Additional support' if 'special' in person[1].lower() else 'Classroom coverage','classroom':'' if gala else room,'staff':person[2],'required_staff':'1'})
+                rows.append({'row_id':f'master-{day}-{index+1}-{col}-{slot}','date':day,'start':times[1],'end':times[2],'timezone':tz,'task':'Gala childcare' if gala else 'Additional support' if 'special' in person[1].lower() else 'Classroom coverage','classroom':'' if gala else room,'staff':person[2],'required_staff':'1','required_leads':'1' if not gala and person[1].lower().startswith('teacher') else '0','required_support':'1' if not gala and not person[1].lower().startswith('teacher') else '0'})
     if not rows:raise HTTPException(400,'No schedule rows found. Use the template or the Master Copy timetable layout.')
     grouped={}
     for row in rows:
@@ -57,6 +57,7 @@ def parse_grid(grid,tz):
         if key in grouped:
             grouped[key]['staff']=';'.join(v for v in [grouped[key]['staff'],row['staff']] if v)
             grouped[key]['required_staff']=str(int(grouped[key]['required_staff'])+1)
+            for target in ('required_leads','required_support'):grouped[key][target]=str(int(grouped[key][target])+int(row[target]))
         else:
             row['row_id']='master-'+digest((row['row_id'].rsplit('-',1)[0],row['task']))[:24];grouped[key]=row
     return list(grouped.values())
@@ -79,7 +80,7 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
     options=[]
     for eu,user in staff:
         if user.is_active and (user.id in (cfg.staff or {}) or eu.event_role=='manager' and not eu.guest_service_scoped):
-            p=profiles.get(eu.id);options.append({'id':eu.id,'name':p.name if p else user.name,'email':user.email,'rooms':p.classrooms if p else []})
+            p=profiles.get(eu.id);options.append({'id':eu.id,'name':p.name if p else user.name,'email':user.email,'rooms':p.classrooms if p else [],'staff_type':p.staff_type if p else 'volunteer'})
     lookup={}
     for p in options:
         for key in (p['id'],normal(p['name']),p['email'].lower()):lookup.setdefault(key,[]).append(p)
@@ -111,6 +112,11 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
                 required=int(row['required_staff'])
                 if required<1 or required>100:raise ValueError()
             except ValueError:issues.append('People needed must be a whole number from 1 to 100')
+        if row['required_leads'] or row['required_support']:
+            try:
+                targets=[int(row[k]) for k in ('required_leads','required_support')]
+                if any(v<0 or v>100 for v in targets) or (required and sum(targets)!=required):raise ValueError()
+            except ValueError:issues.append('Set whole-number Lead and Support targets that add up to People needed')
         planned=[t.strip() for t in re.split(r'[;\n]',row['staff']) if t.strip()]
         if required:vacancies+=max(0,required-len(planned))
         room=row['classroom']
@@ -135,7 +141,8 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
         changes=[]
         for person in members:
             key=rid+':'+person;old=next((s for s in existing if s.id==linked.get(key,{}).get('id')),None)
-            desired={'event_user_id':person,'station':row['task'],'classroom':room or None,'starts_at':start.isoformat() if start else '', 'ends_at':end.isoformat() if end else ''}
+            duty='support' if re.search(r'additional support|special needs',row['task'],re.I) else 'lead' if room and next(p['staff_type'] for p in options if p['id']==person)=='teacher' else 'support' if room else 'floater' if re.search(r'floater|relief',row['task'],re.I) else 'task'
+            desired={'duty_role':duty,'event_user_id':person,'station':row['task'],'classroom':room or None,'starts_at':start.isoformat() if start else '', 'ends_at':end.isoformat() if end else ''}
             changed=not old or old.station!=row['task'] or old.starts_at.replace(tzinfo=timezone.utc)!=start or old.ends_at.replace(tzinfo=timezone.utc)!=end or old.plan.get('classroom')!=(room or None)
             if old and changed and old.checked_in_at:issues.append('An attended shift cannot be changed')
             if old and changed and old.version!=linked[key].get('version'):issues.append('Shift was edited in Festio; review the conflict before replacing it')

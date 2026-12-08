@@ -126,3 +126,12 @@ async def test_xlsx_native_date_and_time_cells_import(ctx):
  book=openpyxl.Workbook();sheet=book.active;sheet.append(list(value));sheet.append(list(value.values()));out=io.BytesIO();book.save(out)
  response=await ctx.client.post(root+'/team/schedule/import',json={'filename':'schedule.xlsx','content':base64.b64encode(out.getvalue()).decode()});assert response.status_code==200,response.text
  assert response.json()['rows'][0]['date']=='2026-12-25';assert response.json()['preview']['issues']==0
+
+
+def test_schedule_router_can_import_independently_for_background_tools():
+ import subprocess,sys,os,tempfile
+ from pathlib import Path
+ env={**os.environ,'PYTHONPATH':str(Path(__file__).resolve().parents[1])}
+ with tempfile.TemporaryDirectory() as cwd:
+  result=subprocess.run([sys.executable,'-c','import app.routers.junior_schedule'],env=env,cwd=cwd,capture_output=True,text=True)
+ assert result.returncode==0,result.stderr

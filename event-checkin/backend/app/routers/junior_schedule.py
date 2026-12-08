@@ -10,9 +10,9 @@ from ..database import get_db
 from ..models import Event,User
 from ..junior_models import JuniorAudit
 from ..services import junior_schedule as service
-from .junior_team import context as team_context
 
 async def context(event_id,actor,db,**kwargs):
+    from .junior_team import context as team_context
     result=await team_context(event_id,actor,db,**kwargs)
     await service.load_state(result[0],db)
     return result

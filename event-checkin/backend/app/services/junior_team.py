@@ -195,18 +195,57 @@ async def reconcile(db):
 
 
 def email_html(row,event):
+    """Render the durable message with an email-safe layout and escaped content."""
+    import re
     invitation=row.kind in ('invite','first_signin')
-    heading='Welcome to the Junior Platform team' if invitation else 'Your Junior Platform update'
-    paragraphs=''.join('<p style="margin:0 0 16px;line-height:1.7">'+'<br>'.join(escape(part).splitlines())+'</p>' for part in row.body.split('\n\n'))
-    return ('<div style="background:#edf5f3;padding:24px;font-family:Arial,sans-serif;color:#18343d">'
-            '<div style="max-width:640px;margin:auto;background:#fff;border-radius:16px;overflow:hidden">'
-            '<div style="background:#086c63;color:#fff;padding:28px"><p style="font-size:12px;letter-spacing:2px">FESTIO JUNIORS</p>'
-            '<h1 style="font-size:27px;line-height:1.2;margin:12px 0">'+heading+'</h1>'
-            '<p style="margin:0;color:#daf6ed">'+escape(event.name)+'</p></div>'
-            '<div style="padding:28px">'+paragraphs+
-            '<p><a style="display:inline-block;background:#086c63;color:#fff;padding:14px 18px;border-radius:8px;text-decoration:none;font-weight:bold" href="'+escape(welcome_url(event),quote=True)+'">Open your step-by-step welcome guide</a></p>'
-            '<p><a style="color:#086c63" href="'+escape(app_url(event),quote=True)+'">Already set up? Open your event workspace</a></p>'
-            '<p style="font-size:12px;color:#5c747b;margin-top:24px">Every child. Every safe handoff. Contact your Junior Platform lead if you need help with your assignment.</p></div></div></div>')
+    first=row.kind=='first_signin'
+    title=('You’re ready to make a difference.' if first else 'Your team is waiting for you.') if invitation else 'Your Junior Platform update'
+    lines=row.body.splitlines()
+    greeting=next((line for line in lines if line.startswith('Asalamu alaykum ')),'Asalamu alaykum,')
+    details=[]
+    for line in lines:
+        if line.startswith('Team position:'):
+            details=[part.strip() for part in re.split(r'\. (?=Access:|Classrooms?:)',line)]
+        if line.startswith(('Your assigned sign-in email:','Your permitted tasks:')):
+            details.append(line)
+    steps=[]
+    for line in lines:
+        match=re.match(r'^\d+\.\s+(.*)',line)
+        if match:
+            text=match.group(1)
+            if text.startswith('Open your step-by-step welcome guide:') or text.startswith('Open your event workspace:'):
+                continue
+            steps.append(text)
+    def esc(value):return escape(value,quote=True)
+    guide=esc(welcome_url(event));workspace=esc(app_url(event)+'&tab=welcome')
+    if invitation:
+        intro='Your sign-in is complete. Here is everything you need for a calm, confident first shift.' if first else 'You have a place on the Junior Platform team. Get connected, find your assignment and prepare for your first shift.'
+        metadata=''.join('<tr><td style="padding:8px 16px;border-bottom:1px solid #e0ebe5;font-size:14px;line-height:1.6;word-break:break-word">'+esc(item.rstrip('.'))+'</td></tr>' for item in details)
+        content='<p style="font-size:17px;margin:0 0 12px">'+esc(greeting)+'</p><p style="line-height:1.7;color:#536a61;margin:0 0 24px">'+intro+'</p>'
+        if metadata:content+='<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f0f6f1;border:1px solid #dce9df;border-radius:12px;margin-bottom:28px">'+metadata+'</table>'
+        content+='<p style="font-size:11px;letter-spacing:2px;font-weight:bold;color:#42765d;margin:0 0 16px">'+('YOUR NEXT STEPS' if first else 'GET STARTED')+'</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0">'
+        for index,text in enumerate(steps,1):
+            content+='<tr><td width="38" valign="top" style="padding:0 10px 18px 0"><div style="background:#e3f1df;color:#175440;border-radius:50%;width:28px;line-height:28px;text-align:center;font-weight:bold">'+str(index)+'</div></td><td valign="top" style="padding:2px 0 18px;font-size:14px;line-height:1.7;color:#344e42">'+esc(text)+'</td></tr>'
+        content+='</table>'
+    else:
+        content=''.join('<p style="margin:0 0 16px;line-height:1.7">'+'<br>'.join(escape(part).splitlines())+'</p>' for part in row.body.split('\n\n'))
+    return ('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"></head>'
+        '<body style="margin:0;background:#f2f3ec;font-family:Arial,Helvetica,sans-serif;color:#183e2e">'
+        '<div style="display:none;max-height:0;overflow:hidden">Your assignment, welcome guide and next steps with Festio Juniors.</div>'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f2f3ec"><tr><td align="center" style="padding:28px 12px">'
+        '<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #dce6dc;border-radius:20px;overflow:hidden">'
+        '<tr><td style="background:#123f2d;padding:34px 28px;color:#fff;border-bottom:5px solid #cbe99d">'
+        '<p style="font-size:12px;letter-spacing:2px;font-weight:bold;color:#cbe99d;margin:0 0 28px">FESTIO / JUNIORS</p>'
+        '<p style="font-size:11px;letter-spacing:1px;color:#d2e4d9;margin:0 0 10px">'+('WELCOME TO THE TEAM' if invitation else 'TEAM UPDATE')+'</p>'
+        '<h1 style="font-size:32px;line-height:1.15;letter-spacing:-1px;margin:0 0 16px;max-width:400px">'+title+'</h1>'
+        '<p style="font-size:14px;line-height:1.6;margin:0;color:#d2e4d9">'+esc(event.name)+'</p></td></tr>'
+        '<tr><td style="padding:28px">'+content+
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:10px 0 24px"><tr><td align="center" bgcolor="#174f38" style="border-radius:10px">'
+        '<a href="'+guide+'" style="display:block;padding:16px 18px;color:#fff;text-decoration:none;font-size:15px;font-weight:bold">Open your step-by-step welcome guide</a></td></tr></table>'
+        '<p style="text-align:center;margin:0 0 28px"><a href="'+workspace+'" style="color:#174f38;font-size:14px;font-weight:bold">Open your event workspace →</a></p>'
+        '<div style="padding:18px;background:#fff7e6;border-left:3px solid #d4a43b;font-size:13px;line-height:1.7;color:#6d5428"><strong>Your lead is here to help.</strong><br>Missing an assignment, waiting for relief or unsure about a headcount? Contact your Junior Platform lead. Keep children supervised while resolving any issue.</div></td></tr>'
+        '<tr><td style="padding:22px 28px;border-top:1px solid #e3ebe3;font-size:12px;color:#60776a;line-height:1.7">'
+        '<strong style="color:#214f38">Every child. Every safe handoff.</strong><br>Festio Juniors · Tools for the people who care.</td></tr></table></td></tr></table></body></html>')
 
 async def transport(row,event):
     return bool(await send_simple_email(row.recipient,row.subject,email_html(row,event),event_id=event.id,message_kind='jp-team:'+row.id))

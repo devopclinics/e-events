@@ -68,3 +68,17 @@ async def test_disabled_or_revoked_juniors_access_does_not_queue_a_welcome(ctx,m
   event=await db.get(Event,eid);event.junior_program_enabled=True;cfg=await db.get(JuniorConfig,eid);cfg.staff={};await db.commit()
  assert (await login(ctx,eid)).status_code==200
  async with _Session() as db:assert not await db.scalar(select(Message.id).where(Message.kind=='first_signin'))
+
+
+def test_staff_email_escapes_content_and_uses_single_guide_and_workspace_links():
+ from types import SimpleNamespace
+ event=SimpleNamespace(id='event-id',name='<script>event</script>')
+ message=SimpleNamespace(kind='first_signin',body='Asalamu alaykum <img src=x>,\n\nTeam position: Volunteer. Classroom: Congress II.\nYour assigned sign-in email: staff@example.com\n\nYOUR NEXT STEPS\n1. Count <children> before handover.\n2. Verify the authorized adult.')
+ html=service.email_html(message,event)
+ assert html.startswith('<!doctype html>')
+ assert '<script>event</script>' not in html and '&lt;script&gt;event&lt;/script&gt;' in html
+ assert '<img src=x>' not in html and '&lt;img src=x&gt;' in html
+ assert 'Count &lt;children&gt; before handover.' in html
+ assert html.count('href="'+service.welcome_url(event)+'"')==1
+ assert html.count('Open your event workspace')==1
+ assert 'staff@example.com' in html and 'Congress II' in html

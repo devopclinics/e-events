@@ -76,6 +76,8 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
     visible=service.can_preview(event,workflow,admin)
     groups=service.classroom_groups(event,cfg.classrooms if cfg else []);rooms=await service.assigned_classrooms(event,actor,db)
     mine=[g['key'] for g in groups if set(g.get('classrooms',[]))&set(rooms)]
+    room_names=list(cfg.classrooms or []) if supervisor else [room for room in (cfg.classrooms or []) if room in rooms]
+    room_counts={room:{} for room in room_names};room_away={room:[] for room in room_names}
     selected=on.isoformat() if on else days.day(event)
     items=[service.step_out(s,event) for s in steps] if visible else []
     sessions=[x for x in items if x['kind']=='custody_session' and x['date']==selected]
@@ -89,6 +91,9 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
     totals={};group_counts={g['key']:{} for g in groups};unmapped=0;away=[];session_counts={s['id']:{} for s in sessions}
     for c in children:
         state=days.view(c,event);key=service.group_for(c,groups);location=state['location']
+        if c.classroom in room_counts:
+            values=room_counts[c.classroom];values[location]=values.get(location,0)+1
+            if location in ('clinic','other','outing'):room_away[c.classroom].append({'id':c.id,'name':c.name,'location':location,'group':key,'classroom':c.classroom,'session_id':c.session_id,'prior_day_unresolved':state['prior_day_unresolved']})
         if not key:unmapped+=1
         # Custody sessions use the same event-wide child access as reception/Gala.
         if c.session_id in session_counts and c.programme_date==selected:session_counts[c.session_id][location]=session_counts[c.session_id].get(location,0)+1
@@ -117,24 +122,28 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
     profiles=(await db.scalars(select(JuniorVolunteerProfile).where(JuniorVolunteerProfile.event_id==event_id))).all()
     profile_map={p.event_user_id:p for p in profiles}
     shifts=(await db.scalars(select(JuniorVolunteerShift).where(JuniorVolunteerShift.event_id==event_id,JuniorVolunteerShift.enabled.is_(True)))).all()
+    staff_records=[]
+    for s in shifts:
+        profile=profile_map.get(s.event_user_id);classroom=(s.plan or {}).get('classroom')
+        if not classroom or classroom not in (cfg.classrooms or []):continue
+        if not profile or classroom not in (profile.classrooms or []):continue
+        u=users.get(s.event_user_id)
+        if not u or not u.is_active:continue
+        from ..services.junior_permissions import principal
+        eu=event_users[s.event_user_id]
+        if not principal((cfg.staff or {}).get(u.id) if cfg else None,u.is_platform_superadmin or u.id in org_admins or (eu.event_role=='manager' and not eu.guest_service_scoped)):continue
+        record={'id':s.id,'name':profile.name,'classroom':classroom,'station':s.station,'starts_at':s.starts_at,'ends_at':s.ends_at,'checked_in':bool(s.checked_in_at),'finished':bool(s.checked_out_at)}
+        if s.checked_in_at and not s.checked_out_at and days.day(event,s.starts_at)==selected:staff_records.append(('on_duty',record))
+        elif not s.checked_out_at and s.starts_at.replace(tzinfo=timezone.utc)>now and days.day(event,s.starts_at)==selected:staff_records.append(('upcoming',record))
+    def room_staff(allowed):
+        return {'on_duty':[record for state,record in staff_records if state=='on_duty' and record['classroom'] in allowed],
+                'upcoming':sorted([record for state,record in staff_records if state=='upcoming' and record['classroom'] in allowed],key=lambda x:x['starts_at'])}
     coverage=[]
     for g in groups:
         if not supervisor and g['key'] not in mine:continue
-        on_duty=[];upcoming=[]
-        for s in shifts:
-            profile=profile_map.get(s.event_user_id);classroom=(s.plan or {}).get('classroom')
-            if not classroom or classroom not in g.get('classrooms',[]):continue
-            if not profile or classroom not in (profile.classrooms or []):continue
-            u=users.get(s.event_user_id)
-            if not u or not u.is_active:continue
-            from ..services.junior_permissions import principal
-            eu=event_users[s.event_user_id]
-            if not principal((cfg.staff or {}).get(u.id) if cfg else None,u.is_platform_superadmin or u.id in org_admins or (eu.event_role=='manager' and not eu.guest_service_scoped)):continue
-            record={'id':s.id,'name':profile.name,'station':s.station,'starts_at':s.starts_at,'ends_at':s.ends_at,'checked_in':bool(s.checked_in_at),'finished':bool(s.checked_out_at)}
-            if s.checked_in_at and not s.checked_out_at and days.day(event,s.starts_at)==selected:on_duty.append(record)
-            elif not s.checked_out_at and s.starts_at.replace(tzinfo=timezone.utc)>now and days.day(event,s.starts_at)==selected:upcoming.append(record)
-        target=g.get('required_staff')
-        coverage.append({'group':g['key'],'on_duty':on_duty,'upcoming':sorted(upcoming,key=lambda x:x['starts_at']),'required_staff':target,'gap':max(0,target-len(on_duty)) if target else None})
+        staff=room_staff(g.get('classrooms',[]));target=g.get('required_staff')
+        coverage.append({'group':g['key'],**staff,'required_staff':target,'gap':max(0,target-len(staff['on_duty'])) if target else None})
+    classroom_coverage=[{'classroom':room,**room_staff([room])} for room in room_names]
     issues=[]
     for s in steps:
         for issue in service.metadata(s).get('review_notes',[]):
@@ -149,7 +158,7 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
         'items':timeline,'sessions':[{**s,'counts':session_counts[s['id']]} for s in sessions],
         'session_recording_available':service.session_available(event,workflow),'sessions_required':bool(prefs.get('sessions_required')),
         'totals':totals if can(role,'view_children') else None,'group_counts':group_counts if supervisor else {k:v for k,v in group_counts.items() if k in mine},'unmapped_children':unmapped if supervisor else None,
-        'away':away,'coverage':coverage,'can_configure':admin,'can_supervise':supervisor,'issues':issues if visible else [],
+        'classroom_counts':room_counts if can(role,'view_children') else {},'classroom_away':room_away,'classroom_coverage':classroom_coverage,'away':away,'coverage':coverage,'can_configure':admin,'can_supervise':supervisor,'issues':issues if visible else [],
         'settings':{**prefs,'groups':groups} if admin else None,'workflows':workflows,'classrooms':cfg.classrooms if cfg else []}
 
 class ReviewIn(BaseModel):

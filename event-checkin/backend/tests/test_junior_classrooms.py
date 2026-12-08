@@ -86,3 +86,32 @@ async def test_legacy_stale_rooms_filtered_without_rewriting_staff_history(ctx):
         assert (await db.get(JuniorVolunteerProfile,team['event_user_ids'][0])).classrooms==['Group A','Group B']
     data=(await ctx.client.get(root+'/programme')).json();assert data['groups'][0]['classrooms']==[] and data['groups'][1]['classrooms']==['Group B']
     r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':['Group B'],'classrooms':['Group B','Library']});assert r.status_code==200,r.text
+
+@pytest.mark.asyncio
+async def test_same_age_group_keeps_physical_room_counts_departures_and_staff_separate(ctx):
+    from datetime import datetime
+    from app.junior_models import JuniorChild
+    from app.services import junior_days as days
+    from test_junior_team import shifts
+    root=await setup(ctx);chamber='Group D - Class 1, Ages 7-8 (Chamber)';caucus='Group D - Class 2, Ages 7-8 (Caucus)'
+    async with _Session() as db:
+        e=await db.get(Event,ctx.ids['event_a']);e.setup_preferences={**(e.setup_preferences or {}),'junior_programme':{'revision':1,'groups':[{'key':'D','label':'Group D','age_groups':['7-8'],'classrooms':[]}]}};await db.commit()
+    r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':['Group A','Group B'],'classrooms':[chamber,caucus]});assert r.status_code==200,r.text
+    async with _Session() as db:
+        e=await db.get(Event,ctx.ids['event_a'])
+        for index,(room,location) in enumerate([(chamber,'classroom'),(chamber,'classroom'),(caucus,'classroom'),(caucus,'clinic')]):db.add(JuniorChild(event_id=e.id,name='Test child '+str(index),age_group='7-8',classroom=room,location=location,programme_date=days.day(e)))
+        await db.commit()
+    team,_=await add(ctx,root,[person('chamber@example.com',name='Chamber teacher',classrooms=[chamber]),person('caucus@example.com',name='Caucus teacher',classrooms=[caucus])],notify_email=False)
+    accounts=await users(team['event_user_ids'])
+    for eid,room in zip(team['event_user_ids'],[chamber,caucus]):
+        saved,_=await shifts(ctx,root,[eid],classroom=room,reminders_enabled=False)
+        assert (await ctx.client.post(root+f"/team/shifts/{saved[0]['id']}/checkin",json={'version':1,'physically_present':True})).status_code==200
+    data=(await ctx.client.get(root+'/programme')).json()
+    assert data['classrooms']==[chamber,caucus] and data['group_counts']['D']['classroom']==3
+    assert data['classroom_counts'][chamber]['classroom']==2 and data['classroom_counts'][caucus]['classroom']==1
+    assert data['classroom_counts'][caucus]['clinic']==1 and data['classroom_away'][chamber]==[] and len(data['classroom_away'][caucus])==1
+    coverage={p['classroom']:p for p in data['classroom_coverage']}
+    assert [p['name'] for p in coverage[chamber]['on_duty']]==['Chamber teacher']
+    assert [p['name'] for p in coverage[caucus]['on_duty']]==['Caucus teacher']
+    ctx.login(accounts[1]);mine=(await ctx.client.get(root+'/programme')).json()
+    assert set(mine['classroom_counts'])=={caucus} and [p['classroom'] for p in mine['classroom_coverage']]==[caucus]

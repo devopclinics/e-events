@@ -32,7 +32,7 @@ async def test_squad_coverage_and_relief_require_real_arrival_count_ownership(ct
     ctx.login(accounts[1]);mine=(await ctx.client.get(root+'/team/mine')).json();rel=mine['shifts'][0]['squad']['reliefs'][0];body['snapshot_token']=rel['current_snapshot']['token']
     assert (await ctx.client.post(root+f"/team/relief/{relief['id']}/arrive",json={**body,'headcount':99})).status_code==409
     r=await ctx.client.post(root+f"/team/relief/{relief['id']}/arrive",json=body);assert r.status_code==200,r.text
-    ctx.login(ctx.ids['user_a']);view=(await ctx.client.get(root+'/team/dashboard')).json();room=view['pods'][0];assert next(p for p in room['members'] if p['id']==lead['id'])['status']=='On break';assert room['on_duty']=={'lead':1,'support':1};assert not view['available_floaters']
+    ctx.login(ctx.ids['user_a']);view=(await ctx.client.get(root+'/team/dashboard')).json();room=view['pods'][0];assert next(p for p in room['members'] if p['id']==lead['id'])['status']=='On break';assert room['on_duty']=={'lead':1,'support':1};assert view['summary']['on_duty']==2;assert not view['available_floaters']
     ctx.login(accounts[0]);r=await ctx.client.post(root+f"/team/relief/{relief['id']}/return",json={'version':3,'physically_present':True});assert r.status_code==200,r.text
     ctx.login(ctx.ids['user_a']);assert len((await ctx.client.get(root+'/team/dashboard')).json()['available_floaters'])==1
 
@@ -104,6 +104,7 @@ async def test_reviewed_pod_schedule_projects_consistently_to_mine_and_live_cove
         ctx.login(account);mine=(await ctx.client.get(root+'/team/mine')).json();shift=mine['shifts'][0];assert {p['role'] for p in shift['squad']['members']}=={'lead','support'}
         assert (await ctx.client.post(root+f"/team/shifts/{shift['id']}/checkin",json={'version':1,'physically_present':True})).status_code==200
     ctx.login(ctx.ids['user_a']);room=(await ctx.client.get(root+'/team/dashboard')).json()['pods'][0]
+    assert (await ctx.client.get(root+'/team/dashboard')).json()['summary']['coverage_gaps']==1
     assert room['required']=={'lead':1,'support':2} and room['on_duty']=={'lead':1,'support':1} and room['gaps']=={'lead':0,'support':1}
     async with _Session() as db:
         assert await db.scalar(select(func.count(JuniorVolunteerMessage.id)))==0

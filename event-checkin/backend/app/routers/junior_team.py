@@ -441,8 +441,11 @@ async def dashboard(event_id:str,db=Depends(get_db),actor=Depends(require_event_
             for key in ('snapshot','current_snapshot'):row[key]={**row[key],'away':[]}
     from ..services import junior_pods
     coverage=await junior_pods.project(event,cfg,db)
+    breaks={r['outgoing_shift_id'] for r in coverage['reliefs'] if r['status']=='on_break'}
+    for row in rows:row['duty_status']='Finished' if row['checked_out_at'] else 'On break' if row['id'] in breaks else 'On duty' if row['checked_in_at'] else 'Scheduled' if row['enabled'] else 'Paused'
+    classes=[{'classroom':p['classroom'],'children_present':p['children_present'],'volunteers_on_duty':sum(p['on_duty'].values()),'needs_cover':p['needs_cover']} for p in coverage['pods']]
     return {**coverage,'shifts':rows,'classes':classes,'handovers':hand_rows,
-        'summary':{'on_duty':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and s['enabled']) for s in rows),'upcoming':sum(s['enabled'] and datetime.fromisoformat(s['starts_at'])>now.replace(tzinfo=timezone.utc) for s in rows),'pending_handovers':sum(h.status=='pending' for h in hands),'attention_handovers':sum(h.status=='attention' or (h.status in ('pending','attention') and (not h.from_shift_id or not h.to_shift_id)) for h in hands),'overdue_shifts':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and datetime.fromisoformat(s['ends_at'])<now.replace(tzinfo=timezone.utc)) for s in rows),'coverage_gaps':sum(c['needs_cover'] for c in classes),'email_and_reminder_status':counts},
+        'summary':{'on_duty':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and s['enabled'] and s['id'] not in breaks) for s in rows),'upcoming':sum(s['enabled'] and datetime.fromisoformat(s['starts_at'])>now.replace(tzinfo=timezone.utc) for s in rows),'pending_handovers':sum(h.status=='pending' for h in hands),'attention_handovers':sum(h.status=='attention' or (h.status in ('pending','attention') and (not h.from_shift_id or not h.to_shift_id)) for h in hands),'overdue_shifts':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and datetime.fromisoformat(s['ends_at'])<now.replace(tzinfo=timezone.utc)) for s in rows),'coverage_gaps':sum(c['needs_cover'] for c in classes),'email_and_reminder_status':counts},
         'messages':[{'id':m.id,'kind':m.kind,'recipient':m.recipient,'subject':m.subject,'body':m.body,'status':m.status,'error':m.error,'created_at':instant(m.created_at)} for m in messages]}
 
 # Name-only team records remain separate from sign-in identities until an email is added.

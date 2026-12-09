@@ -190,3 +190,8 @@
 .jp-workspace.jp-compact-workspace:not([data-jp-tab="volunteers"]) .jp-main-content :is(input:not([type="checkbox"]):not([type="radio"]),select) { min-height:44px!important; }
 .jp-workspace.jp-compact-workspace:not([data-jp-tab="volunteers"]) .jp-main-content :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { font-size:16px!important; }
 }
+@media screen {
+.jp-workspace.jp-compact-workspace .jp-home-welcome .jp-eyebrow { color:var(--muted); }
+.jp-workspace.jp-compact-workspace .jp-welcome-actions .jp-welcome-scan { background:var(--surface); border:1px solid var(--line); color:var(--ink); }
+.jp-workspace.jp-compact-workspace .jp-workspace-nav>button[aria-current="page"] { background:#164c37; border-color:#164c37; color:#fff; }
+}

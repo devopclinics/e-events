@@ -23,7 +23,9 @@ class Rows(BaseModel):
 class ImportIn(BaseModel):
     content:str=Field(max_length=2000000)
     filename:str=Field(max_length=200)
-class ApplyIn(Rows):fingerprint:str
+class ReviewRows(Rows):
+    rows:list[dict[str,str]]=Field(max_length=1500)
+class ApplyIn(ReviewRows):fingerprint:str
 class Connection(BaseModel):
     spreadsheet_url:str=Field(max_length=1000)
     sheet_name:str=Field(min_length=1,max_length=100)
@@ -61,14 +63,14 @@ async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=De
     return {'rows':rows,'preview':await service.preview(event,cfg,db,rows)}
 
 @router.post('/preview')
-async def preview(event_id:str,body:Rows,db=Depends(get_db),actor=Depends(require_event_member)):
+async def preview(event_id:str,body:ReviewRows,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
-    return await service.preview(event,cfg,db,body.rows,cancel_removed=body.cancel_removed)
+    return await service.preview(event,cfg,db,body.rows,cancel_removed=body.cancel_removed,allow_empty=True)
 
 @router.post('/apply')
 async def apply(event_id:str,body:ApplyIn,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
-    result=await service.apply(event,cfg,db,actor,body.rows,body.fingerprint,cancel_removed=body.cancel_removed)
+    result=await service.apply(event,cfg,db,actor,body.rows,body.fingerprint,cancel_removed=body.cancel_removed,allow_empty=True)
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_schedule_applied',detail=result));await db.commit();return result
 
 @router.post('/template')

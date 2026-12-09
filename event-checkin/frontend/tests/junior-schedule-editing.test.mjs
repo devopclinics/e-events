@@ -40,3 +40,15 @@ test('resizing one person separates their duration without changing their teamma
  assert.equal(result.rows.length,2);assert.equal(result.rows[0].end,'10:00');assert.equal(result.rows[0].staff,people[0].email);assert.equal(result.rows[0].required_staff,'1');assert.equal(result.rows[0].required_support,'0')
  assert.equal(result.rows[1].end,'10:30');assert.equal(result.rows[1].staff,people[1].email);assert.equal(result.rows[1].duty_role,'support')
 })
+
+test('deleting a combined classroom card removes every source row but keeps other tasks',async()=>{
+ const {deleteScheduleCard}=await import('../src/utils/juniorScheduleEditing.js')
+ const rows=[row({row_id:'a',end:'09:00',staff:people[0].email}),row({row_id:'b',start:'09:00',staff:people[0].email}),row({row_id:'other',classroom:'',task:'Reception',staff:people[1].email})],before=JSON.stringify(rows)
+ const pod=classroomPods(rows,people).find(r=>r._pod);assert.deepEqual(deleteScheduleCard(rows,pod,people).map(r=>r.row_id),['other']);assert.equal(JSON.stringify(rows),before)
+})
+test('deleting a person card preserves teammates and unfilled positions',async()=>{
+ const {deleteScheduleCard}=await import('../src/utils/juniorScheduleEditing.js')
+ const source=row({staff:'t@example.com;v@example.com',required_staff:'3',required_leads:'1',required_support:'2'}),personal={...source,_person:people[1]}
+ const remaining=deleteScheduleCard([source],personal,people);assert.equal(remaining.length,1);assert.equal(remaining[0].staff,'t@example.com');assert.equal(remaining[0].required_staff,'2');assert.equal(remaining[0].required_support,'1')
+ assert.deepEqual(deleteScheduleCard([row({required_staff:'1',staff:'v@example.com'})],{...row(),_person:people[1]},people),[])
+})

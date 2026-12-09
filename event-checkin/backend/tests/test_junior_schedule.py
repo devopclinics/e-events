@@ -217,3 +217,30 @@ async def test_schedule_role_validation_does_not_allow_classroom_lead_for_non_te
   p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows});assert p.status_code==200,p.text;assert p.json()['issues']>0,p.text
   r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p.json()['fingerprint']});assert r.status_code==409,r.text
  async with _Session() as db:assert await db.scalar(select(func.count()).select_from(Shift))==0
+
+@pytest.mark.asyncio
+async def test_deleting_last_card_requires_explicit_cancellation_and_preserves_history(ctx):
+ root=await setup(ctx);await add(ctx,root,notify_email=False)
+ rows=[row('one@example.com',required_staff='1')]
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows})).json()
+ assert (await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p['fingerprint']})).status_code==200
+ draft=await ctx.client.put(root+'/team/schedule/draft',json={'rows':[],'expected_revision':1});assert draft.status_code==200,draft.text
+ assert (await ctx.client.get(root+'/team/schedule')).json()['draft_rows']==[]
+ p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':[]});assert p.status_code==200,p.text;assert p.json()['omitted_assignments']==1
+ r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':[],'fingerprint':p.json()['fingerprint']});assert r.status_code==200,r.text
+ async with _Session() as db:assert (await db.scalar(select(Shift))).enabled
+ p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':[],'cancel_removed':True});assert p.status_code==200,p.text
+ r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':[],'cancel_removed':True,'fingerprint':p.json()['fingerprint']});assert r.status_code==200,r.text;assert r.json()['cancelled']==1
+ async with _Session() as db:
+  saved=(await db.scalars(select(Shift))).all();assert len(saved)==1 and not saved[0].enabled
+  assert await db.scalar(select(func.count()).select_from(Message))==0
+
+@pytest.mark.asyncio
+async def test_deleting_last_attended_card_is_blocked(ctx):
+ root=await setup(ctx);await add(ctx,root,notify_email=False);rows=[row('one@example.com',required_staff='1')]
+ p=(await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows})).json();await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p['fingerprint']})
+ async with _Session() as db:
+  shift=await db.scalar(select(Shift));shift.checked_in_at=datetime.utcnow();await db.commit()
+ p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':[],'cancel_removed':True});assert p.status_code==200,p.text;assert p.json()['issues']>0
+ r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':[],'cancel_removed':True,'fingerprint':p.json()['fingerprint']});assert r.status_code==409,r.text
+ async with _Session() as db:assert (await db.scalar(select(Shift))).enabled

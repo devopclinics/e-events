@@ -34,3 +34,14 @@ export function resizeScheduleRow(rows,row,edge,delta,people,newId=()=>crypto.ra
  for(const candidate of changed)for(const token of splitStaff(candidate.staff)){const p=resolveStaff(token,people);if(p&&staffConflicts(p,candidate,next,people).length)return {error:`${p.name} has an overlapping assignment. Choose another time.`}}
  return {rows:next,changed}
 }
+
+export function deleteScheduleCard(rows,row,people){
+ const ids=new Set((row._sourceRows||[row]).map(r=>r.row_id))
+ if(!row._person)return rows.filter(r=>!ids.has(r.row_id))
+ return rows.flatMap(r=>{if(!ids.has(r.row_id))return [r];const tokens=splitStaff(r.staff),removed=tokens.filter(t=>resolveStaff(t,people)?.event_user_id===row._person.event_user_id);if(!removed.length)return [r];const others=tokens.filter(t=>!removed.includes(t)),needed=Number(r.required_staff)||tokens.length;if(!others.length&&needed<=1)return []
+  const role=dutyRole(r,row._person),remaining={...r,staff:others.join(';'),required_staff:String(Math.max(others.length,needed-1))}
+  if(r.required_leads!==''&&r.required_leads!==undefined)remaining.required_leads=String(Math.max(0,Number(r.required_leads)-(role==='lead'?1:0)))
+  if(r.required_support!==''&&r.required_support!==undefined)remaining.required_support=String(Math.max(0,Number(r.required_support)-(role==='support'?1:0)))
+  return [remaining]
+ })
+}

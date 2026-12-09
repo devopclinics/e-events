@@ -2,7 +2,7 @@ import {DuplicateReview} from './JuniorClassroomPods'
 import {useEffect,useState,useRef} from 'react'
 import './JuniorScheduleWorkspace.css'
 import JuniorScheduleCalendar from './JuniorScheduleCalendar'
-const headers=['row_id','date','start','end','timezone','task','classroom','staff','required_staff','required_leads','required_support']
+const headers=['row_id','date','start','end','timezone','task','classroom','staff','required_staff','required_leads','required_support','duty_role']
 const blank=timezone=>({row_id:crypto.randomUUID(),date:'',start:'08:00',end:'10:00',timezone:timezone||'America/Chicago',task:'Classroom coverage',classroom:'',staff:''})
 const csvCell=value=>'"'+String(value||'').replaceAll('"','""')+'"'
 function download(name,text,type='text/plain'){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}

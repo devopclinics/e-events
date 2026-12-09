@@ -191,3 +191,29 @@ async def test_live_schedule_changes_invalidate_an_earlier_calendar_preview(ctx)
  assert (await ctx.client.post(root+'/team/schedule/apply',json={'rows':changed,'fingerprint':second['fingerprint']})).status_code==200
  response=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':first['fingerprint']});assert response.status_code==409,response.text
  async with _Session() as db:assert (await db.scalar(select(Shift))).station=='Changed by another editor'
+
+@pytest.mark.asyncio
+async def test_explicit_duty_roles_survive_apply_and_role_only_edits(ctx):
+ root=await setup(ctx)
+ await add(ctx,root,[person('teacher-role@example.com',name='Role Teacher',staff_type='teacher',classrooms=['Group A'])],notify_email=False)
+ rows=[row('teacher-role@example.com',classroom='Group A',task='Reading',duty_role='support',required_staff='1',required_leads='0',required_support='1')]
+ p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows});assert p.status_code==200,p.text;assert p.json()['issues']==0,p.text
+ r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p.json()['fingerprint']});assert r.status_code==200,r.text
+ async with _Session() as db:
+  shift=await db.scalar(select(Shift).where(Shift.event_id==ctx.ids['event_a']));assert shift.plan['duty_role']=='support'
+ rows[0].update(duty_role='lead',required_leads='1',required_support='0')
+ p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows});assert p.json()['rows'][0]['assignments'][0]['action']=='update',p.text
+ r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p.json()['fingerprint']});assert r.status_code==200,r.text
+ async with _Session() as db:
+  shift=await db.scalar(select(Shift).where(Shift.event_id==ctx.ids['event_a']));assert shift.plan['duty_role']=='lead'
+ async with _Session() as db:
+  assert await db.scalar(select(func.count()).select_from(Message))==0
+
+@pytest.mark.asyncio
+async def test_schedule_role_validation_does_not_allow_classroom_lead_for_non_teacher(ctx):
+ root=await setup(ctx);await add(ctx,root,[person('role-volunteer@example.com',classrooms=['Group A'])],notify_email=False)
+ for role in ['lead','administrator','task']:
+  rows=[row('role-volunteer@example.com',classroom='Group A',duty_role=role)]
+  p=await ctx.client.post(root+'/team/schedule/preview',json={'rows':rows});assert p.status_code==200,p.text;assert p.json()['issues']>0,p.text
+  r=await ctx.client.post(root+'/team/schedule/apply',json={'rows':rows,'fingerprint':p.json()['fingerprint']});assert r.status_code==409,r.text
+ async with _Session() as db:assert await db.scalar(select(func.count()).select_from(Shift))==0

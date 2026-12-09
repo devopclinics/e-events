@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from ..models import Event,EventUser,User
 from ..junior_models import JuniorVolunteerProfile as Profile,JuniorVolunteerShift as Shift,JuniorScheduleState
-HEADERS=['row_id','date','start','end','timezone','task','classroom','staff','required_staff','required_leads','required_support']
+HEADERS=['row_id','date','start','end','timezone','task','classroom','staff','required_staff','required_leads','required_support','duty_role']
 LIMIT=1500
 
 async def load_state(event,db):
@@ -102,9 +102,11 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
     result=[];errors=[];seen=set();assignments=[];vacancies=0
     for index,source in enumerate(rows):
         row={key:str(source.get(key) or '').strip() for key in HEADERS};rid=row['row_id'];issues=[]
+        if row['duty_role'] not in ('','lead','support','task','floater'):issues.append('Choose Lead, Support, Task or Floater as the duty role')
         if not rid or len(rid)>120:issues.append('A stable row_id of 1–120 characters is required')
         if rid in seen:issues.append('Duplicate row_id')
         seen.add(rid)
+        if row['classroom'] and row['duty_role'] in ('task','floater'):issues.append('Choose Lead or Support for a classroom assignment')
         if not row['task'] or len(row['task'])>120:issues.append('Task must contain 1–120 characters')
         required=None
         if row['required_staff']:
@@ -141,9 +143,10 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False):
         changes=[]
         for person in members:
             key=rid+':'+person;old=next((s for s in existing if s.id==linked.get(key,{}).get('id')),None)
-            duty='support' if re.search(r'additional support|special needs',row['task'],re.I) else 'lead' if room and next(p['staff_type'] for p in options if p['id']==person)=='teacher' else 'support' if room else 'floater' if re.search(r'floater|relief',row['task'],re.I) else 'task'
+            duty=row['duty_role'] or ('support' if re.search(r'additional support|special needs',row['task'],re.I) else 'lead' if room and next(p['staff_type'] for p in options if p['id']==person)=='teacher' else 'support' if room else 'floater' if re.search(r'floater|relief',row['task'],re.I) else 'task')
+            if duty=='lead' and room and next(p['staff_type'] for p in options if p['id']==person)!='teacher':issues.append('Classroom Lead must be a teacher; choose Support or update the staff profile')
             desired={'duty_role':duty,'event_user_id':person,'station':row['task'],'classroom':room or None,'starts_at':start.isoformat() if start else '', 'ends_at':end.isoformat() if end else ''}
-            changed=not old or old.station!=row['task'] or old.starts_at.replace(tzinfo=timezone.utc)!=start or old.ends_at.replace(tzinfo=timezone.utc)!=end or old.plan.get('classroom')!=(room or None)
+            changed=not old or bool(row['duty_role'] and old.plan.get('duty_role')!=duty) or old.station!=row['task'] or old.starts_at.replace(tzinfo=timezone.utc)!=start or old.ends_at.replace(tzinfo=timezone.utc)!=end or old.plan.get('classroom')!=(room or None)
             if old and changed and old.checked_in_at:issues.append('An attended shift cannot be changed')
             if old and changed and old.version!=linked[key].get('version'):issues.append('Shift was edited in Festio; review the conflict before replacing it')
             if start:

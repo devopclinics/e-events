@@ -34,6 +34,7 @@ import {juniorCan,juniorViewChildren} from '../utils/juniorPermissions'
 import './JuniorPlatformPage.css'
 import './JuniorsExperience.css'
 import './JuniorWorkspaceDesign.css'
+import './JuniorWorkspaceCompact.css'
 
 const label = value => (value || '').replaceAll('_', ' ')
 const stamp = (value, tz) => value ? new Date(value.endsWith('Z') ? value : `${value}Z`).toLocaleString([], { timeZone: tz || 'UTC' }) : '—'
@@ -371,7 +372,7 @@ function Workspace({ eventId }) {
         {title:'Temporarily away',value:away,note:'Clinic, outing & other departures',icon:'external',tone:'amber',target:'away'},
         {title:'Released',value:counts.released||0,note:'Collected by a verified adult',icon:'shield',tone:'neutral',target:'released'}
       ].map(k=><button className={'jp-overview-card jp-tone-'+k.tone} key={k.target} aria-pressed={location===k.target} onClick={()=>{chooseTab('children');setLocation(k.target);searchRef.current?.focus()}}><div className="jp-overview-top"><span>{k.title}</span><span className="jp-metric-icon"><Icon name={k.icon} size={18}/></span></div><strong>{k.value}<span>children</span></strong><small>{k.note}</small></button>)}</div>
-  return <main className="jp-workspace jp-phone-experience">
+  return <main className="jp-workspace jp-phone-experience jp-compact-workspace" data-jp-tab={activeTab}>
     <header className="jp-heading"><div><span className="jp-eyebrow"><span className="jp-live-dot"/>Your Junior Platform workspace</span><h1>{isNCNMO(eventId)?'JP 2026':'Festio Juniors'} <span className="jp-role-pill">{label(config.simple_role||'volunteer')}</span></h1><p>{juniorEventName(event)}</p></div><div className="jp-header-actions">{!window.location.pathname.startsWith('/juniors')&&<a className="jp-link-button" href={'/juniors/?event='+encodeURIComponent(eventId)}><Icon name="external" size={16}/>Open simple app</a>}{config.can_open_guest_list&&<Link className="jp-link-button" to="/guests-redesign"><Icon name="users" size={16}/>Guest List<Icon name="external" size={14}/></Link>}<Button busy={busy} onClick={load} aria-label="Refresh Festio Juniors"><Icon name="clock" size={16}/>Refresh</Button></div></header>
     <div className="jp-environment"><div className="jp-context-bar"><span><Icon name="calendar" size={15}/>{config.today?new Date(config.today+'T12:00:00Z').toLocaleDateString([],{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}):'Today'} <span className="jp-context-separator">·</span> Every safe handoff</span><button className="jp-sending-state" onClick={()=>{if(juniorCan(config,'messages'))chooseTab('notifications')}} disabled={!juniorCan(config,'messages')}><span className={config.notifications_enabled?'jp-live-dot':'jp-paused-dot'}/>{config.notifications_enabled?'Guardian updates enabled':'Guardian updates paused'}<Icon name="arrow" size={13}/></button></div>
     {config.practice_mode&&<details className="jp-practice-banner"><summary>Practice event · test records only</summary><p>You can practise convention check-in, then daily drop-off, screening, movements and verified pickup today. Guardian messages and volunteer reminders cannot be sent from this event.</p>{config.practice_source_event_id&&<a href={'/juniors/?event='+encodeURIComponent(config.practice_source_event_id)}>Return to scheduled event →</a>}</details>}

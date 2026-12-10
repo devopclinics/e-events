@@ -1,3 +1,5 @@
+import { readRegistrationDraft, saveRegistrationDraft, removeRegistrationDraft, restoreDraftAnswers, registrationBlocker } from '../lib/registrationDraft.mjs'
+import GuestSelfCheckinLink from '../components/checkin/GuestSelfCheckinLink'
 import ConventionGuestHub, { ConventionRegistration } from '../components/convention/ConventionReview'
 import { ConventionCreative } from '../components/convention/ConventionCreative'
 import PassLabels from '../components/PassLabels'
@@ -6,7 +8,7 @@ import OrganizerContacts from '../components/invite/OrganizerContacts';
 import { personalEnvelopeScope } from '../components/invitations/envelopePersonalization.mjs'
 import EventWebsiteLink from '../components/guesthub/EventWebsiteLink'
 import GuestSpeakers from '../components/guesthub/GuestSpeakers'
-import { readDraftPreview } from '../components/design-studio/model.mjs'
+import { readDraftPreview, readDraftPreviewEvent } from '../components/design-studio/model.mjs'
 import ProgrammeAudience from '../components/guesthub/ProgrammeAudience.jsx';
 import { filterProgramme } from '../components/guesthub/programmeAudience.mjs';
 import InvitationOpening, { shouldShowEnvelope, rememberEnvelope, envelopeVisitKey } from '../components/invitations/InvitationOpening'
@@ -23,6 +25,7 @@ import './GuestHubThemes.css'
 import PublicTicketCheckout from '../components/PublicTicketCheckout'
 import EventApp from '../components/guesthub/EventApp'
 import WelcomeLanding from '../components/invite/WelcomeLanding'
+import FoundingEditionLanding from '../components/invite/FoundingEditionLanding'
 import GuestHubRecovery from '../components/invite/GuestHubRecovery'
 import PublicProgrammeEntry from '../components/invite/PublicProgrammeEntry'
 
@@ -445,7 +448,9 @@ function DetailRow({ icon, label, value, tone, href }) {
 
 // ── Question input components ──────────────────────────────────────────────────
 
-function QuestionField({ question, value, onChange }) {
+function QuestionField({ question, value, onChange, feedback = '', multiline = false }) {
+  const fieldId = `rsvp-question-${question.id}`
+  const Field = multiline ? 'textarea' : 'input'
   const baseInput = 'w-full min-h-12 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-950 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-teal-300/20'
 
   if (question.question_type === 'boolean') {
@@ -468,11 +473,12 @@ function QuestionField({ question, value, onChange }) {
     try { options = JSON.parse(question.options || '[]') } catch { /* noop */ }
     return (
       <div>
-        <label className="mb-2 block text-sm font-bold text-slate-700">
+        <label htmlFor={fieldId} className="rsvp-question-label mb-2 block text-sm font-bold text-slate-700">
           {question.question}
           {question.is_required && <span className="ml-1 text-red-500" aria-label="required">*</span>}
         </label>
         <select
+          id={fieldId} aria-invalid={!!feedback} aria-describedby={feedback ? `${fieldId}-feedback` : undefined} ref={el => el?.setCustomValidity(feedback)}
           value={value || ''}
           onChange={(e) => onChange(e.target.value)}
           className={baseInput}
@@ -481,6 +487,7 @@ function QuestionField({ question, value, onChange }) {
           <option value="">Select an option</option>
           {options.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
+        {feedback && <p id={`${fieldId}-feedback`} role="alert" className="rsvp-eligibility-error">{feedback}</p>}
       </div>
     )
   }
@@ -488,12 +495,14 @@ function QuestionField({ question, value, onChange }) {
   // default: text
   return (
     <div>
-      <label className="mb-2 block text-sm font-bold text-slate-700">
+      <label htmlFor={fieldId} className="rsvp-question-label mb-2 block text-sm font-bold text-slate-700">
         {question.question}
         {question.is_required && <span className="ml-1 text-red-500" aria-label="required">*</span>}
       </label>
-      <input
-        type="text"
+      <Field
+        id={fieldId}
+        type={multiline ? undefined : "text"}
+        rows={multiline ? 3 : undefined}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
         className={baseInput}
@@ -590,6 +599,31 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
   const [error, setError] = useState('')
   const [registrationStep, setRegistrationStep] = useState('details')
   const formRef = useRef(null)
+  const learning = event.registration_profile === 'adult_learning'
+  const [savedDraft, setSavedDraft] = useState(() => {
+    if (!learning) return null
+    try { return readRegistrationDraft(window.localStorage,event.id) } catch { return null }
+  })
+  const [draftStatus,setDraftStatus] = useState('')
+  function saveDraft() {
+    try {
+      setSavedDraft(saveRegistrationDraft(window.localStorage,event.id,{form,answers,smsConsent}))
+      setDraftStatus('Draft saved on this device for 7 days. You have not registered yet.')
+    } catch { setDraftStatus('This browser could not save your draft. Keep this page open or copy your answers before leaving.') }
+  }
+  function resumeDraft() {
+    let draft
+    try { draft = readRegistrationDraft(window.localStorage,event.id) } catch { /* unavailable storage */ }
+    if (!draft) { setSavedDraft(null);setDraftStatus('This draft has expired or is no longer available.');return }
+    setForm(draft.form);setAnswers(restoreDraftAnswers(draft,event.questions));setSmsConsent(draft.smsConsent===true);setRegistrationStep('details');setError('')
+    setDraftStatus('Draft restored. Review your details and permissions before confirming registration.')
+  }
+  function deleteDraft() {
+    let removed = false
+    try { removed = removeRegistrationDraft(window.localStorage,event.id) } catch { /* unavailable storage */ }
+    if (removed) { setSavedDraft(null);setDraftStatus('Saved draft deleted from this device.') }
+    else setDraftStatus('This browser could not delete the saved draft. Clear this site’s storage in your browser settings.')
+  }
 
   const set = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }))
   const multiInvitee = !!event.rsvp_multi_invitee_enabled
@@ -623,6 +657,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
     : DEFAULT_INVITEE_TYPES
 
   function advanceRegistration(nextStep) {
+    if (nextStep === 'review' && registrationBlocker(event,answers)) return
     const activeSection = formRef.current?.querySelector(`[data-registration-step="${registrationStep}"]`)
     const invalid = activeSection?.querySelector(':invalid')
     if (invalid) {
@@ -663,7 +698,10 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (learning && guidedFlow && registrationStep !== 'review') { advanceRegistration(registrationStep === 'details' ? 'guests' : 'review');return }
     setError('')
+    const blocked = registrationBlocker(event,answers)
+    if (blocked) { setError(blocked.message);setRegistrationStep('guests');return }
     setLoading(true)
     try {
       const path = event.rsvp_token
@@ -715,6 +753,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.detail || 'Something went wrong — please try again.')
+      if (learning) { try { removeRegistrationDraft(window.localStorage,event.id) } catch { /* optional browser storage */ } }
       onConfirmed(data)
     } catch (err) {
       setError(err.message)
@@ -763,12 +802,13 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
       )}
 
       {choice === 'yes' && (
-        <form ref={formRef} onSubmit={handleSubmit} className={`space-y-5 ${guidedFlow ? 'guided-rsvp-form' : ''}`}>
+        <form ref={formRef} onSubmit={handleSubmit} className={`space-y-5 ${guidedFlow ? 'guided-rsvp-form' : ''} ${learning ? 'adult-learning-form' : ''}`}>
+          {learning && <section className="rsvp-draft-tools" aria-label="Registration draft"><div><button type="button" onClick={saveDraft}>Save draft</button>{savedDraft && <><button type="button" onClick={resumeDraft}>Resume saved draft</button><button type="button" onClick={deleteDraft}>Delete saved draft</button></>}</div><p>Optional. Save your details and answers only on this device for 7 days. Avoid saving on a shared device. No registration or email is sent. Use Save draft again after making changes.</p>{draftStatus && <p role="status">{draftStatus}</p>}</section>}
           {guidedFlow && (
             <nav className="guided-registration-steps" aria-label="Registration progress">
               {['details', 'guests', 'review'].map((step, index) => (
                 <button key={step} type="button" className={registrationStep === step ? 'current' : ['details', 'guests', 'review'].indexOf(registrationStep) > index ? 'done' : ''} onClick={() => index < ['details', 'guests', 'review'].indexOf(registrationStep) && setRegistrationStep(step)}>
-                  <i>{['details', 'guests', 'review'].indexOf(registrationStep) > index ? '✓' : index + 1}</i>{step === 'details' ? 'Your details' : step === 'guests' ? 'Family / Guests' : 'Review'}
+                  <i>{['details', 'guests', 'review'].indexOf(registrationStep) > index ? '✓' : index + 1}</i>{step === 'details' ? 'Your details' : step === 'guests' ? (event.registration_profile === 'adult_learning' ? 'Your curiosity' : 'Family / Guests') : 'Review'}
                 </button>
               ))}
             </nav>
@@ -804,11 +844,11 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
           {event.rsvp_collect_phone && form.phone.trim() && (
             <SmsConsentCheckbox checked={smsConsent} onChange={setSmsConsent} disabled={loading} />
           )}
-          {guidedFlow && <button type="button" className="guided-next" onClick={() => advanceRegistration('guests')}>Continue to Family / Guests →</button>}
+          {guidedFlow && <button type="button" className="guided-next" onClick={() => advanceRegistration('guests')}>{event.registration_profile === 'adult_learning' ? 'Continue to your curiosity' : 'Continue to Family / Guests →'}</button>}
           </fieldset>
 
           <fieldset data-registration-step="guests" disabled={guidedFlow && registrationStep !== 'guests'} hidden={guidedFlow && registrationStep !== 'guests'} className="space-y-5">
-          {guidedFlow && <div className="guided-step-heading"><span>Step 2</span><h3>Family / Guests</h3><p>Add anyone attending with you, then answer the event questions.</p></div>}
+          {guidedFlow && <div className="guided-step-heading"><span>Step 2</span><h3>{event.registration_profile === 'adult_learning' ? 'Your curiosity' : 'Family / Guests'}</h3><p>{event.registration_profile === 'adult_learning' ? 'Confirm eligibility, share what interests you and choose your optional permissions.' : 'Add anyone attending with you, then answer the event questions.'}</p></div>}
           {multiInvitee && (
             <div className="space-y-4 rounded-3xl border border-slate-200 bg-slate-50 p-4">
               <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
@@ -974,6 +1014,8 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
                 <QuestionField
                   key={q.id}
                   question={q}
+                  multiline={learning && q.question_type === 'text'}
+                  feedback={(event.registration_requirements || []).find(rule => rule.question_id === q.id && answers[q.id] && answers[q.id] !== rule.accepted_answer)?.message || ''}
                   value={answers[q.id] || ''}
                   onChange={(v) => setAnswers((p) => ({ ...p, [q.id]: v }))}
                   theme={theme}
@@ -984,7 +1026,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
 
           <ShippingSection shipping={event.shipping} addr={shipAddr} setAddr={setShipAddr}
             sizes={sizes} setSizes={setSizes} inputCls={inputCls} accent={t.accent} />
-          {guidedFlow && <div className="guided-step-actions"><button type="button" onClick={() => setRegistrationStep('details')}>← Back</button><button type="button" className="guided-next" onClick={() => advanceRegistration('review')}>Review registration →</button></div>}
+          {guidedFlow && <div className="guided-step-actions"><button type="button" onClick={() => setRegistrationStep('details')}>← Back</button><button type="button" className="guided-next" onClick={() => advanceRegistration('review')} disabled={!!registrationBlocker(event,answers)}>Review registration →</button></div>}
           </fieldset>
 
           {guidedFlow && (
@@ -992,12 +1034,12 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
               <div className="guided-step-heading"><span>Step 3</span><h3>Review Registration</h3><p>Check these details before confirming your place.</p></div>
               <div className="guided-review-card">
                 <div><small>Primary guest</small><b>{[form.first_name, form.last_name].filter(Boolean).join(' ') || 'Name not entered'}</b><span>{[form.email, form.phone].filter(Boolean).join(' · ') || 'Contact not entered'}</span></div>
-                <div><small>Family / guests</small><b>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).length} additional</b><span>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).map((row) => `${[row.first_name, row.last_name].filter(Boolean).join(' ')} — ${row.guest_type}${row.age_group ? ' · ' + row.age_group : ''}${row.email ? ' · ' + row.email : ''}${row.phone ? ' · ' + row.phone : ''}`).join('; ') || 'No additional guests'}</span></div>
-                <div><small>Event</small><b>{eventTitle(event)}</b><span>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Venue to be announced'}</span></div>
+                {event.registration_profile !== 'adult_learning' && <div><small>Family / guests</small><b>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).length} additional</b><span>{invitees.filter((row) => row.first_name.trim() || row.last_name.trim()).map((row) => `${[row.first_name, row.last_name].filter(Boolean).join(' ')} — ${row.guest_type}${row.age_group ? ' · ' + row.age_group : ''}${row.email ? ' · ' + row.email : ''}${row.phone ? ' · ' + row.phone : ''}`).join('; ') || 'No additional guests'}</span></div>}
+                <div><small>Event</small><b>{eventTitle(event)}</b><span>{fmtDate(event.event_date, event.timezone)} · {learning ? `${fmtTime(event.event_date,event.timezone)}${event.event_end_date ? ` to ${fmtTime(event.event_end_date,event.timezone)}` : ''} · ` : ''}{event.venue_name || 'Venue to be announced'}</span></div>
                 {(event.questions || []).filter(q => questionConditionMet(q, answers)).map(q => <div key={q.id}><small>{q.label || q.question || q.prompt}</small><b>{String(answers[q.id] ?? 'Not answered')}</b></div>)}
               </div>
               <button type="button" className="guided-back" onClick={() => setRegistrationStep('details')}>Edit your details</button>
-              <button type="button" className="guided-back" onClick={() => setRegistrationStep('guests')}>← Edit family / guests</button>
+              <button type="button" className="guided-back" onClick={() => setRegistrationStep('guests')}>{event.registration_profile === 'adult_learning' ? 'Edit your curiosity and permissions' : '← Edit family / guests'}</button>
             </fieldset>
           )}
 
@@ -1008,7 +1050,7 @@ function RSVPForm({ event, theme, onConfirmed, tone, dWording = {}, guidedFlow =
           )}
 
           {(!guidedFlow || registrationStep === 'review') && (
-            <PrimaryButton type="submit" disabled={loading} className="gh-cta w-full" style={tone?.accent ? { background: tone.accent } : undefined}>
+            <PrimaryButton type="submit" disabled={loading || !!registrationBlocker(event,answers)} className="gh-cta w-full" style={tone?.accent ? { background: tone.accent } : undefined}>
               {loading ? 'Submitting...' : guidedFlow ? 'Confirm Registration →' : multiInvitee ? (dWording.submitButtonLabel || 'Complete Registration') : 'Confirm My RSVP'}
             </PrimaryButton>
           )}
@@ -1442,7 +1484,7 @@ function GuestHubAccessState({ event, failure, onRetry, onViewEvent }) {
 
 function FlowPass({ event, hub, previewMock, onHome }) {
   const guest = hub?.guest || {}
-  return <div className="flow-pass-screen"><FlowTopBar event={event} onHome={onHome} /><div className="flow-pass-hero">{event?.logo_url && <img src={event.logo_url} alt="" />}<div><span>{event?.organization_name || 'FESTIO EVENT'}</span><h1>{event?.name}</h1><p>Your event. Your community.</p></div></div><section className="flow-pass-card"><h2>{guest.name || 'Guest'}</h2><p>Guest · {event?.organization_name || 'Registered attendee'}</p>{guest.qr_token && <img className="flow-qr" src={previewMock ? PREVIEW_QR_DATA_URI : `/api/scan/${guest.qr_token}/qr.png`} alt="Your QR pass code" />}<div className="flow-ready">✓ <b>{guest.admitted ? 'CHECKED IN' : 'READY FOR ENTRY'}</b><small>Present this QR at check-in</small></div><div className="flow-pass-facts"><span><b>▣</b>{fmtDate(event.event_date, event.timezone)}</span><span><b>●</b>{event.venue_name || 'Venue details'}</span><span><b>♟</b>Guests included</span></div><button type="button" className="flow-primary" onClick={onHome}>Open GuestHub →</button></section></div>
+  return <div className="flow-pass-screen"><FlowTopBar event={event} onHome={onHome} /><div className="flow-pass-hero">{event?.logo_url && <img src={event.logo_url} alt="" />}<div><span>{event?.organization_name || 'FESTIO EVENT'}</span><h1>{event?.name}</h1><p>Your event. Your community.</p></div></div><section className="flow-pass-card"><GuestSelfCheckinLink event={event} token={guest.qr_token} preview={previewMock}/><h2>{guest.name || 'Guest'}</h2><p>Guest · {event?.organization_name || 'Registered attendee'}</p>{guest.qr_token && <img className="flow-qr" src={previewMock ? PREVIEW_QR_DATA_URI : `/api/scan/${guest.qr_token}/qr.png`} alt="Your QR pass code" />}<div className="flow-ready">✓ <b>{guest.admitted ? 'CHECKED IN' : 'READY FOR ENTRY'}</b><small>Present this QR at check-in</small></div><div className="flow-pass-facts"><span><b>▣</b>{fmtDate(event.event_date, event.timezone)}</span><span><b>●</b>{event.venue_name || 'Venue details'}</span><span><b>♟</b>Guests included</span></div><button type="button" className="flow-primary" onClick={onHome}>Open GuestHub →</button></section></div>
 }
 
 function FlowBottom({ screen, go }) { return <nav className="flow-bottom"><button className={screen === 'home' ? 'active' : ''} onClick={() => go('home')}>⌂<span>Home</span></button><button className={screen === 'program' ? 'active' : ''} onClick={() => go('program')}>▦<span>Programme</span></button><button onClick={() => go('day')}>▶<span>Live</span></button><button onClick={() => go('pass')}>♙<span>Me</span></button></nav> }
@@ -1521,7 +1563,7 @@ function JourneyGuestHubView({ event, hub, journey, previewMock, designTheme, gu
   if (screen === 'day') return <EventDayView event={event} hub={hub} journey={journey} previewMock={previewMock} onHome={() => go('home')} />
   if (screen === 'program') return <FlowProgramView event={event} journey={journey} go={go} programmeControl={programmeControl} className="flow-option-three" />
   if (screen === 'speakers') return <div className="flow-phone flow-option-three"><FlowTopBar event={event} onHome={() => go('home')} /><section className="flow-section"><button type="button" onClick={() => go('home')}>← Back to GuestHub</button><h1>Speakers</h1><GuestSpeakers token={event.speaker_token} enabled={event.speaker_enabled} previewMock={previewMock} /></section><FlowBottom screen="speakers" go={go} /></div>
-  return <div className="flow-phone flow-option-three"><FlowTopBar event={event} onHome={() => go('home')} /><div className="flow-home-banner"><span>{event?.organization_name || 'WELCOME'}</span><h1>{event?.name}</h1><p>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Event venue'}</p></div><section className="flow-welcome"><div className="flow-name-row"><span>{(guest.name || 'G').split(/\s+/).map(x => x[0]).slice(0, 2).join('')}</span><div><small>Welcome</small><h2>{guest.name || 'Guest'}</h2><em>Registered guest</em></div></div><h3>Your Convention Progress</h3><ul className="flow-progress-list"><li className="done">✓ Registration Confirmed</li><li>○ Ready for Check-in</li><li>○ Consent Form</li><li>○ Event Activities</li></ul></section><FlowTools event={event} hub={hub} journey={journey} go={go} designTheme={designTheme} guestContent={guestContent} onOpenServices={onOpenServices} previewMock={previewMock} moduleVisible={moduleVisible} /><FlowNext event={event} segments={segments} onProgramme={() => go('program')} /><FlowBottom screen="home" go={go} /></div>
+  return <div className="flow-phone flow-option-three"><FlowTopBar event={event} onHome={() => go('home')} /><div className="flow-home-banner"><span>{event?.organization_name || 'WELCOME'}</span><h1>{event?.name}</h1><p>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Event venue'}</p></div><section className="flow-welcome"><GuestSelfCheckinLink event={event} token={guest.qr_token} preview={previewMock}/><div className="flow-name-row"><span>{(guest.name || 'G').split(/\s+/).map(x => x[0]).slice(0, 2).join('')}</span><div><small>Welcome</small><h2>{guest.name || 'Guest'}</h2><em>Registered guest</em></div></div><h3>Your Convention Progress</h3><ul className="flow-progress-list"><li className="done">✓ Registration Confirmed</li><li>○ Ready for Check-in</li><li>○ Consent Form</li><li>○ Event Activities</li></ul></section><FlowTools event={event} hub={hub} journey={journey} go={go} designTheme={designTheme} guestContent={guestContent} onOpenServices={onOpenServices} previewMock={previewMock} moduleVisible={moduleVisible} /><FlowNext event={event} segments={segments} onProgramme={() => go('program')} /><FlowBottom screen="home" go={go} /></div>
 }
 
 function CompleteGuestHubView({ event, hub, journey, previewMock, designTheme, guestContent, onOpenServices, moduleVisible, programmeControl }) {
@@ -1534,7 +1576,7 @@ function CompleteGuestHubView({ event, hub, journey, previewMock, designTheme, g
   if (screen === 'program') return <FlowProgramView event={event} journey={journey} go={go} programmeControl={programmeControl} className="flow-option-four" />
   if (screen === 'speakers') return <div className="flow-phone flow-option-four"><FlowTopBar event={event} onHome={() => go('home')} /><section className="flow-section"><button type="button" onClick={() => go('home')}>← Back to GuestHub</button><h1>Speakers</h1><GuestSpeakers token={event.speaker_token} enabled={event.speaker_enabled} previewMock={previewMock} /></section><FlowBottom screen="speakers" go={go} /></div>
   const consentDone = !journey?.consent?.required || journey?.consent?.signed
-  return <div className="flow-phone flow-option-four"><FlowTopBar event={event} /><div className="flow-home-banner"><span>{event?.organization_name || 'FESTIO EVENT'}</span><h1>{event.name}</h1><p>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Event venue'}</p></div><section className="flow-welcome"><h2>Welcome, {guest.name?.split(' ')[0] || 'Guest'}! 👋</h2><p>You're registered for the event.</p><div className="flow-two-actions"><button className="flow-primary" onClick={() => go('pass')}>▦ View My Pass</button><button className="flow-secondary" onClick={() => document.getElementById('flow-party')?.scrollIntoView({ behavior: 'smooth' })}>♟ View My Party</button></div></section><section className="flow-section"><div className="flow-section-heading"><h3>Your Event Journey</h3><button onClick={() => go(guest.admitted ? 'day' : 'pass')}>View Details →</button></div><div className="flow-journey-grid"><button className="done" onClick={() => go('pass')}>✓<b>Registration</b><small>Complete</small></button>{journey?.consent?.required && <button className={consentDone ? 'done' : ''} onClick={() => document.getElementById('flow-help')?.scrollIntoView({ behavior: 'smooth' })}>◉<b>Consent Form</b><small>{consentDone ? 'Complete' : 'Action required'}</small></button>}<button className={guest.admitted ? 'done' : 'pending'} onClick={() => go(guest.admitted ? 'day' : 'pass')}>○<b>Check-in</b><small>{guest.admitted ? 'Checked in' : 'Event day'}</small></button>{journey?.menu_enabled && <button className="pending" onClick={() => guest.qr_token && window.location.assign(`/scan/${guest.qr_token}#orders`)}>♨<b>Meals</b><small>{journey?.menu_has_choices ? 'Selected' : 'Choose meal'}</small></button>}</div></section><FlowTools event={event} hub={hub} journey={journey} go={go} designTheme={designTheme} guestContent={guestContent} onOpenServices={onOpenServices} previewMock={previewMock} moduleVisible={moduleVisible} /><FlowNext event={event} segments={segments} onProgramme={() => go('program')} /><section id="flow-party" className="flow-section flow-party"><div className="flow-section-heading"><h3>My Party ({hub?.party?.length || 1})</h3></div>{(hub?.party?.length ? hub.party : [{ name: guest.name || 'Guest', relationship: 'You' }]).map((p, i) => <div className="flow-person" key={p.id || i}><i>{(p.name || 'G').slice(0, 1)}</i><b>{p.name || 'Guest'}</b><small>{p.relationship || (i ? 'Guest' : 'You')}</small><span>✓ Registered</span></div>)}</section><section id="flow-help" className="flow-section flow-help"><button type="button" className="flow-help-link" onClick={() => onOpenServices?.('communications')}><strong>Need help? →</strong><span>Open Communications to contact the event organizer.</span></button></section></div>
+  return <div className="flow-phone flow-option-four"><FlowTopBar event={event} /><div className="flow-home-banner"><span>{event?.organization_name || 'FESTIO EVENT'}</span><h1>{event.name}</h1><p>{fmtDate(event.event_date, event.timezone)} · {event.venue_name || 'Event venue'}</p></div><section className="flow-welcome"><GuestSelfCheckinLink event={event} token={guest.qr_token} preview={previewMock}/><h2>Welcome, {guest.name?.split(' ')[0] || 'Guest'}! 👋</h2><p>You're registered for the event.</p><div className="flow-two-actions"><button className="flow-primary" onClick={() => go('pass')}>▦ View My Pass</button><button className="flow-secondary" onClick={() => document.getElementById('flow-party')?.scrollIntoView({ behavior: 'smooth' })}>♟ View My Party</button></div></section><section className="flow-section"><div className="flow-section-heading"><h3>Your Event Journey</h3><button onClick={() => go(guest.admitted ? 'day' : 'pass')}>View Details →</button></div><div className="flow-journey-grid"><button className="done" onClick={() => go('pass')}>✓<b>Registration</b><small>Complete</small></button>{journey?.consent?.required && <button className={consentDone ? 'done' : ''} onClick={() => document.getElementById('flow-help')?.scrollIntoView({ behavior: 'smooth' })}>◉<b>Consent Form</b><small>{consentDone ? 'Complete' : 'Action required'}</small></button>}<button className={guest.admitted ? 'done' : 'pending'} onClick={() => go(guest.admitted ? 'day' : 'pass')}>○<b>Check-in</b><small>{guest.admitted ? 'Checked in' : 'Event day'}</small></button>{journey?.menu_enabled && <button className="pending" onClick={() => guest.qr_token && window.location.assign(`/scan/${guest.qr_token}#orders`)}>♨<b>Meals</b><small>{journey?.menu_has_choices ? 'Selected' : 'Choose meal'}</small></button>}</div></section><FlowTools event={event} hub={hub} journey={journey} go={go} designTheme={designTheme} guestContent={guestContent} onOpenServices={onOpenServices} previewMock={previewMock} moduleVisible={moduleVisible} /><FlowNext event={event} segments={segments} onProgramme={() => go('program')} /><section id="flow-party" className="flow-section flow-party"><div className="flow-section-heading"><h3>My Party ({hub?.party?.length || 1})</h3></div>{(hub?.party?.length ? hub.party : [{ name: guest.name || 'Guest', relationship: 'You' }]).map((p, i) => <div className="flow-person" key={p.id || i}><i>{(p.name || 'G').slice(0, 1)}</i><b>{p.name || 'Guest'}</b><small>{p.relationship || (i ? 'Guest' : 'You')}</small><span>✓ Registered</span></div>)}</section><section id="flow-help" className="flow-section flow-help"><button type="button" className="flow-help-link" onClick={() => onOpenServices?.('communications')}><strong>Need help? →</strong><span>Open Communications to contact the event organizer.</span></button></section></div>
 }
 
 function GuardianConfirmPanel({ pending, onConfirm }) {
@@ -2058,7 +2100,7 @@ function GuestHub({ event, accessToken, designTheme, previewMock = false, confir
 
   // Explicit event configuration opts in; unrelated journey feature flags stay off.
   if (designTheme?.page_config?.communityReview?.enabled && hub && !event?.junior_guardian_handoff_enabled) {
-    return <ConventionGuestHub event={event} hub={hub} journey={journey} config={{...designTheme.page_config.communityReview, sendMessage: text => api.sendGuestDirectMessage(event.id, accessToken, text)}} error={error} onRetry={() => setHubRetry(n => n + 1)} />
+    return <ConventionGuestHub previewMock={previewMock} event={event} hub={hub} journey={journey} config={{...designTheme.page_config.communityReview, sendMessage: text => api.sendGuestDirectMessage(event.id, accessToken, text)}} error={error} onRetry={() => setHubRetry(n => n + 1)} />
   }
   const showGuardianPanels = !previewMock && event?.junior_guardian_handoff_enabled && accessToken
   if (journeyLayout && hub && !flowServicesOpen) return <><GuardianConfirmPanel pending={pendingGuardianConfirmations} onConfirm={confirmGuardianPickup} />{showGuardianPanels && <ManageGuardiansPanel token={accessToken} />}<JourneyGuestHubView programmeControl={programmeControl} event={event} hub={hub} journey={journey} previewMock={previewMock} designTheme={designTheme} guestContent={guestContent} onOpenServices={setFlowServicesOpen} moduleVisible={hubModuleVisible} /></>
@@ -2278,6 +2320,7 @@ function GuestHub({ event, accessToken, designTheme, previewMock = false, confir
             </div>
           )}
 
+          <GuestSelfCheckinLink event={event} token={accessToken} preview={previewMock}/>
           {/* Next step — primary tier */}
           <div className="mt-3 flex items-start gap-3 rounded-2xl border p-4" style={{ background: nextStep.urgent ? `${tone.accent}18` : tone.panel, borderColor: nextStep.urgent ? tone.accent : tone.border }}>
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-base" style={{ background: tone.accent, color: tone.background }} aria-hidden="true">{nextStep.icon}</span>
@@ -2640,6 +2683,8 @@ function GuestHub({ event, accessToken, designTheme, previewMock = false, confir
               ))}
           </div>
         )}
+
+        <GuestSelfCheckinLink event={event} token={accessToken} preview={previewMock}/>
 
         {tabActive('resources') && !!(guestContent.materials?.length || guestContent.certificates?.length) && (
           <div className="mt-6 grid gap-4">
@@ -3399,6 +3444,15 @@ export default function InvitePage() {
     setCompletedEnvelope(null)
     setTokenMeta({ deadline_passed: false, already_responded: false })
     try { const raw = storageKey ? localStorage.getItem(storageKey) : null; setPrior(raw ? JSON.parse(raw) : null) } catch { setPrior(null) }
+    if (isStudioPreview && eventId && !tokenMode) {
+      const snapshot = readDraftPreviewEvent(new URLSearchParams(window.location.search).get('studio-key'), eventId)
+      if (snapshot) {
+        setEvent(snapshot)
+        setLoadedInviteKey(inviteRequestKey)
+        setLoading(false)
+        return () => { cancelled = true; controller.abort() }
+      }
+    }
     const url = tokenMode
       ? `/api/invite/token/${token}`
       : rsvpLinkMode
@@ -3542,7 +3596,7 @@ export default function InvitePage() {
   const dateLabel = dWording.date || (event.event_end_date
     ? fmtEventDateRange(event.event_date, event.event_end_date, event.timezone)
     : fmtDate(event.event_date, event.timezone))
-  const timeLabel = event.event_time_tbd ? 'Time to be announced' : (dWording.time || fmtTime(event.event_date, event.timezone))
+  const timeLabel = event.event_time_tbd ? 'Time to be announced' : (dWording.time || `${fmtTime(event.event_date, event.timezone)}${event.registration_profile === 'adult_learning' && event.event_end_date ? ` to ${fmtTime(event.event_end_date,event.timezone)}` : ''}`)
   const heroVenue = dWording.venue || event.venue_name || ''
   const heroAddress = dWording.address || event.venue_address || ''
   const venue = [heroVenue, heroAddress].filter(Boolean).join(' · ') || venueText(event)
@@ -3675,7 +3729,7 @@ export default function InvitePage() {
             This event is at capacity — RSVPs below join the waitlist and we'll notify you if a spot opens up.
           </div>
         )}
-        <RSVPForm event={event} theme={theme} onConfirmed={handleConfirmed} tone={tone} dWording={dWording} guidedFlow={event.rsvp_landing_layout === 'welcome' || ['complete', 'app'].includes(event.guest_hub_layout)} />
+        <RSVPForm event={event} theme={theme} onConfirmed={handleConfirmed} tone={tone} dWording={dWording} guidedFlow={(event.rsvp_landing_layout === 'welcome' && !designTheme?.page_config?.foundingEdition?.enabled) || ['complete', 'app'].includes(event.guest_hub_layout)} />
       </div>
     )
   }
@@ -3684,6 +3738,16 @@ export default function InvitePage() {
   if (!isStudioPreview && new URLSearchParams(location.search).get('recover') === '1' && !hasGuestHub) return <GuestHubRecovery event={event}/>
   if (designTheme?.page_config?.communityReview?.enabled && ['designs','flyer','email','donate'].includes(new URLSearchParams(location.search).get('view'))) return <ConventionCreative event={event} config={designTheme.page_config.communityReview} view={new URLSearchParams(location.search).get('view')}/>
   if (designTheme?.page_config?.communityReview?.enabled && !hasGuestHub) return <ConventionRegistration event={event} config={designTheme.page_config.communityReview} registration={isStudioPreview ? rsvpPanel : <><PublicTicketCheckout eventId={event.id} tone={tone} onAvailabilityChange={setPaidTicketsAvailable}/>{paidTicketsAvailable === false && rsvpPanel}</>}/>
+  if (designTheme?.page_config?.foundingEdition?.enabled) {
+    return <FoundingEditionLanding event={event} config={designTheme.page_config.foundingEdition}
+      preview={isStudioPreview} ticketing={paidTicketsAvailable === true}
+      registration={isStudioPreview ? rsvpPanel : <>
+        <PublicTicketCheckout eventId={event.id} tone={{text:'#142032',muted:'#536172',border:'#d9d0be',accent:'#edcb92',card:'#fffdf6',background:'#fffdf6'}} onAvailabilityChange={setPaidTicketsAvailable} />
+        {paidTicketsAvailable === null && <p role="status">Loading registration options…</p>}
+        {paidTicketsAvailable === false && rsvpPanel}
+      </>}
+      response={confirmed || (tokenMeta.already_responded ? guest : prior)} />
+  }
   if (event.rsvp_landing_layout === 'welcome' && !hasGuestHub) {
     return <WelcomeLanding event={event} title={title} dateLabel={dateLabel} timeLabel={timeLabel}
       venue={venue} host={host} hostWebsite={hostWebsite} about={about} designTheme={designTheme}

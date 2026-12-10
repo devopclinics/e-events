@@ -1,3 +1,4 @@
+import SelfCheckinSettings from '../components/checkin/SelfCheckinSettings'
 import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import RedesignShell, { Icon, Modal, ConfirmDialog } from './redesign/RedesignShell'
@@ -371,6 +372,7 @@ export default function AdminRedesignPage() {
           <div className="rr-meta"><Icon name="calendar" size={13}/> {event?.event_date ? new Date(event.event_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'} {event?.venue_name && <><span className="rr-dot">·</span> <Icon name="grid" size={13}/> {event.venue_name}</>}</div>
         </div>
         <div className="rr-head-actions">
+          {event?.id && (user?.is_platform_superadmin || ['admin','event_manager'].includes(user?.role)) && <button className="rr-btn secondary" onClick={() => navigate('/junior-platform')}><Icon name="shield" size={14}/> Festio Juniors</button>}
           <button className="rr-btn secondary" onClick={() => navigate('/setup-redesign')}><Icon name="plus" size={14}/> New event</button>
           <button className="rr-btn secondary" disabled={!event?.id}
             onClick={() => navigate(`/invite/${event.id}`)}><Icon name="eye" size={15}/> Preview event</button>
@@ -670,6 +672,7 @@ export default function AdminRedesignPage() {
               <span className="track"/><span className="knob"/>
             </label>
           </div>
+          <SelfCheckinSettings event={event} onSaved={setEvent}/>
           {event?.self_checkin_enabled && event?.event_code && (
             <div className="rd-path-body-inner" style={{ marginTop: 12, display: 'grid', gap: 12, gridTemplateColumns: '1fr auto' }}>
               <div style={{ minWidth: 0 }}>

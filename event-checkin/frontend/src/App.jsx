@@ -14,6 +14,8 @@ import RedesignGate from './pages/redesign/RedesignGate'
 import { setUiPreference } from './pages/redesign/uiPreference'
 
 const SharedGuestSheet = lazy(() => import('./pages/SharedGuestSheet'))
+const JuniorPlatformPage = lazy(() => import('./pages/JuniorPlatformPage'))
+const JuniorStaffWelcomePage = lazy(() => import('./pages/JuniorStaffWelcomePage'))
 const QuickInvite = lazy(() => import('./pages/QuickInvite'))
 const QuickInvitePublic = lazy(() => import('./pages/QuickInvite').then(m => ({ default: m.QuickInvitePublic })))
 
@@ -33,6 +35,7 @@ const PricingRedesignPage = lazy(() => import('./pages/PricingRedesignPage'))
 const InvitePage = lazy(() => import('./pages/InvitePage'))
 const VendorPage = lazy(() => import('./pages/VendorPage'))
 const RegistryPage = lazy(() => import('./pages/RegistryPage'))
+const AcademyExperiencePage = lazy(() => import('./pages/AcademyExperiencePage'))
 const DonationGivingPage = lazy(() => import('./pages/DonationGivingPage'))
 const SpeakersPublicPage = lazy(() => import('./pages/SpeakersPublicPage'))
 const PartnersPublicPage = lazy(() => import('./pages/PartnersPublicPage'))
@@ -64,6 +67,7 @@ const ApiExplorerPage = lazy(() => import('./pages/ApiExplorerPage'))
 
 const AdminRedesignPage = lazy(() => import('./pages/AdminRedesignPage'))
 const EventsListRedesignPage = lazy(() => import('./pages/EventsListRedesignPage'))
+const EventRsvpPreviewPage = lazy(() => import('./pages/EventRsvpPreviewPage'))
 const GuestExportPage = lazy(() => import('./pages/GuestExportPage'))
 const GuestsRedesignPage = lazy(() => import('./pages/GuestsRedesignPage'))
 const CommunicationsRedesignPage = lazy(() => import('./pages/CommunicationsRedesignPage'))
@@ -73,6 +77,7 @@ const TeamRedesignPage = lazy(() => import('./pages/TeamRedesignPage'))
 const ExperienceRedesignPage = lazy(() => import('./pages/ExperienceRedesignPage'))
 const CheckinRedesignPage = lazy(() => import('./pages/CheckinRedesignPage'))
 const SuperadminRedesignPage = lazy(() => import('./pages/SuperadminRedesignPage'))
+const InvoicesPage = lazy(() => import('./pages/InvoicesPage'))
 const MediaRedesignPage = lazy(() => import('./pages/MediaRedesignPage'))
 const DesignStudioRedesignPage = lazy(() => import('./pages/DesignStudioWorkspace'))
 const EventResultsRedesignPage = lazy(() => import('./pages/EventResultsRedesignPage'))
@@ -446,7 +451,7 @@ class RouteChunkBoundary extends Component {
       <div role="alert" className="min-h-[45vh] grid place-items-center px-4">
         <div className="max-w-md rounded-xl border border-amber-200 bg-white p-5 text-center shadow-sm dark:border-amber-900 dark:bg-slate-800">
           <h1 className="font-bold text-slate-900 dark:text-white">This page could not be loaded</h1>
-          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">The application may have been updated while this tab was open.</p>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{isChunkLoadError(this.state.error)?'The application may have been updated while this tab was open.':'Something went wrong while displaying this page. Reload to try again.'}</p>
           <button className="mt-4 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white" onClick={() => window.location.reload()}>
             Reload page
           </button>
@@ -500,6 +505,7 @@ function AppRoutes() {
       <Route path="/vendor/:token" element={<VendorPage />} />
       {/* Public gift registry — no auth required (unguessable token) */}
       <Route path="/registry/:token" element={<RegistryPage />} />
+      <Route path="/give/:token/experience" element={<AcademyExperiencePage />} />
       <Route path="/give/:token" element={<DonationGivingPage />} />
       {/* Public speaker/partner showcases — no auth required (unguessable token) */}
       <Route path="/speakers/:token" element={<SpeakersPublicPage />} />
@@ -544,7 +550,11 @@ function AppRoutes() {
           session; otherwise their initial API reads receive 401 and bounce a
           valid user back through /login to the legacy admin. */}
       <Route path="/admin-redesign" element={<ProtectedRoute><AdminRedesignPage /></ProtectedRoute>} />
+      <Route path="/juniors/welcome" element={<JuniorStaffWelcomePage />} />
+      <Route path="/juniors" element={<ProtectedRoute><JuniorPlatformPage standalone /></ProtectedRoute>} />
+      <Route path="/junior-platform" element={<ProtectedRoute><JuniorPlatformPage /></ProtectedRoute>} />
       <Route path="/events-redesign" element={<ProtectedRoute><EventsListRedesignPage /></ProtectedRoute>} />
+      <Route path="/events-redesign/:eventId/rsvp-preview" element={<EventRsvpPreviewPage />} />
       <Route path="/guest-export" element={<ProtectedRoute><GuestExportPage /></ProtectedRoute>} />
       <Route path="/guests-redesign" element={<ProtectedRoute><GuestsRedesignPage /></ProtectedRoute>} />
       <Route path="/communications-redesign" element={<ProtectedRoute><CommunicationsRedesignPage /></ProtectedRoute>} />
@@ -555,6 +565,7 @@ function AppRoutes() {
       <Route path="/guest-services" element={<ProtectedRoute><GuestServicesPage /></ProtectedRoute>} />
       <Route path="/checkin-redesign" element={<ProtectedRoute><CheckinRedesignPage /></ProtectedRoute>} />
       <Route path="/superadmin-redesign" element={<ProtectedRoute platformSuperadminOnly><SuperadminRedesignPage /></ProtectedRoute>} />
+      <Route path="/invoices" element={<ProtectedRoute><InvoicesPage /></ProtectedRoute>} />
       <Route path="/media-redesign" element={<ProtectedRoute platformSuperadminOnly><MediaRedesignPage /></ProtectedRoute>} />
       <Route path="/marketing" element={<ProtectedRoute><MarketingPage /></ProtectedRoute>} />
       <Route path="/lead-form/:token" element={<MarketingLeadFormPage />} />

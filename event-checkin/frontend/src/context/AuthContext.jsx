@@ -1,3 +1,4 @@
+import { juniorSigninMeUrl } from '../utils/juniorSigninMeUrl.mjs'
 import { clearGuestServiceCaches } from '../lib/guestServiceOffline.mjs'
 import { createContext, useContext, useState, useEffect } from 'react'
 import { onAuthStateChanged, signOut as fbSignOut } from 'firebase/auth'
@@ -39,7 +40,7 @@ export function AuthProvider({ children }) {
       }
       try {
         const token = await firebaseUser.getIdToken()
-        const res = await fetch('/api/auth/me', {
+        const res = await fetch(juniorSigninMeUrl('',window.location), {
           headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders(), ...verifiedSignupConsent(firebaseUser) },
         })
         if (res.ok) {

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, BigInteger, Boolean, DateTime, ForeignKey, Integer, Float, Text, UniqueConstraint, CheckConstraint, Index, text, JSON
+from sqlalchemy import String, LargeBinary, BigInteger, Boolean, DateTime, ForeignKey, Integer, Float, Text, UniqueConstraint, CheckConstraint, Index, text, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -484,6 +484,7 @@ class EventUserSection(Base):
 
 
 class Event(Base):
+    junior_program_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     cancelled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # NULL on pre-upgrade rows: unknown provenance is never a real outcome.
     is_test: Mapped[bool | None] = mapped_column(Boolean().evaluates_none(), nullable=True, default=False)
@@ -712,6 +713,8 @@ class Event(Base):
     # Self check-in: guests admit themselves via a public page found by a short
     # event_code (no login). Off by default; code generated on enable/create.
     self_checkin_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Optional event-specific venue boundary and RSVP-party self-service policy.
+    self_checkin_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Check-out: when on, staff can scan a guest's ticket/checkout QR to record
     # their exit (a ScanEvent with direction="out"), and the scanner shows the
     # Check-out mode. Off by default.
@@ -2463,6 +2466,7 @@ class AttendanceRecord(Base):
     It deliberately does not change ``Guest.admitted``.  Existing check-in and
     checkout keep their established behaviour; an organizer can later enable
     daily attendance and receive one idempotent record per guest per event day.
+    A verified JP drop-off also opts that junior into this shared daily ledger.
     """
     __tablename__ = "attendance_records"
     __table_args__ = (
@@ -3280,6 +3284,21 @@ class SupportMessage(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     received_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
     error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    attachments: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
+
+class SupportAttachment(Base):
+    __tablename__ = 'support_attachments'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    conversation_id: Mapped[str] = mapped_column(ForeignKey('support_conversations.id', ondelete='CASCADE'), index=True)
+    uploaded_by: Mapped[str] = mapped_column(String(36))
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(100))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    storage_path: Mapped[str] = mapped_column(String(500))
+    fetch_token: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
 
 
 class SupportRead(Base):
@@ -3406,3 +3425,21 @@ class CertificateWorkflowLink(Base):
     created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class OrganizationInvoice(Base):
+    """Tenant-owned drafts and immutable issued PDF snapshots."""
+    __tablename__ = "organization_invoices"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
+    org_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    reference: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    has_pdf: Mapped[bool] = mapped_column(Boolean, default=False)
+    pdf_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(36))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

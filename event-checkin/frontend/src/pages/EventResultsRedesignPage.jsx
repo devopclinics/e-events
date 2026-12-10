@@ -9,6 +9,8 @@ import { LoadingSkeleton } from './redesign/RedesignPrimitives'
 import { useCurrentEvent } from '../hooks/useCurrentEvent'
 import { api } from '../api'
 import { auth } from '../firebase'
+import GenerateEventReport from './redesign/results/GenerateEventReport'
+import CertificatesTab from './redesign/results/CertificatesTab'
 import AttendanceTab from './redesign/results/AttendanceTab'
 import InvitationsTab from './redesign/results/InvitationsTab'
 import ProgramTab from './redesign/results/ProgramTab'
@@ -33,6 +35,7 @@ const RESULTS_NAV = [
     { id: 'attendance', label: 'Attendance & access', icon: 'check' },
     { id: 'programme', label: 'Programme', icon: 'calendar' },
     { id: 'experience', label: 'Experience', icon: 'layers' },
+    { id: 'certificates', label: 'Certificates', icon: 'file' },
     { id: 'engagement', label: 'Festio Live', icon: 'trend' },
     { id: 'team', label: 'Team Management', icon: 'users' },
     { id: 'operations', label: 'Operations', icon: 'settings' },
@@ -56,6 +59,7 @@ const VIEW_META = {
   communications: ['Communications', 'Channel delivery, broadcasts, failures, and guest reach.'],
   attendance: ['Attendance & access', 'Arrivals, zones, credentials, capacity, and attendance gaps.'],
   programme: ['Programme', 'Session status, attendance, rooms, speakers, and schedule delivery.'],
+  certificates: ['Certificate issuance', 'Issued credentials, participant coverage, email requests, views, and revocations.'],
   experience: ['Experience', 'Guest journeys, programme workflows, consent, feedback, and completion.'],
   engagement: ['Festio Live', 'Participation, activities, responses, moderation, displays, and insights.'],
   team: ['Team Management', 'Event access, roles, permissions, ownership, tasks, and handoff.'],
@@ -836,8 +840,9 @@ export default function EventResultsRedesignPage() {
           <ResultsSidebar event={event} activeView={activeView} onChange={setActiveView} exceptionCount={(data.alerts || []).length} />
           <main className="er-results-content">
             <ResultsPageHeader activeView={activeView} />
+            <GenerateEventReport key={eventId} eventId={eventId} event={event} />
             {['executive','command'].includes(activeView) && <WholeEventTotals event={event} data={data}/> }
-            {(days.length > 1 || zones.length > 0) && (
+            {activeView !== 'certificates' && (days.length > 1 || zones.length > 0) && (
               <div className="er-scope-bar" aria-label="Operational scope">
                 <span className="er-whole-scope-label">Operational filter · event totals above stay unchanged</span>
                 {days.length > 1 && <div className="er-scope-days"><button className={!day ? 'active' : ''} onClick={() => setDay('')}>Event dates</button>{days.map((d, i) => <button key={d.day} className={day === d.day ? 'active' : ''} onClick={() => setDay(d.day)}>Day {i + 1} · {fmtDay(d.day)}</button>)}</div>}
@@ -847,6 +852,7 @@ export default function EventResultsRedesignPage() {
             {activeView === 'executive' && a && <ExecutiveResultsOverview event={event} data={data} attendance={a} setActiveTab={setActiveTab} setOverviewLayout={setOverviewLayout} venueId={venueId} />}
             {activeView === 'command' && a && <><ResultsHero event={event} events={events} eventId={eventId} connected={connected} now={now} updatedAt={updatedAt} onEventChange={changeEvent}/><OverviewDashboard event={event} eventId={eventId} data={data} attendance={a} zones={zones} venueId={venueId} hasScopeFilter={hasScopeFilter} arrivalGapLabel={arrivalGapLabel} autoRefresh={autoRefresh} setAutoRefresh={setAutoRefresh} setActiveTab={setActiveTab}/></>}
             {activeView === 'services' && a && <AllServicesResultsSnapshot event={event} data={data} attendance={a} setActiveTab={setActiveTab} />}
+            {['executive','services','certificates'].includes(activeView) && <CertificatesTab eventId={eventId} registered={data.event_summary?.rsvp?.guests} timezone={event?.timezone || 'UTC'} compact={activeView!=='certificates'} onOpen={()=>setActiveView('certificates')}/> }
             {activeView === 'exceptions' && <ExceptionsResultsView data={data} />}
             {activeView === 'registration' && <InvitationsTab eventId={eventId} />}
             {activeView === 'communications' && <InvitationsTab eventId={eventId} />}

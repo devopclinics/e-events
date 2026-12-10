@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -290,7 +290,11 @@ async def ticketing_token(
 
 
 @router.get("/me", response_model=UserOut)
-async def me(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+async def me(request: Request, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db), junior_event_id: str | None = None):
+    # Explicit JP workspace context only; ordinary profile reads never queue mail.
+    if junior_event_id and getattr(request.state,'verified_email_identity',None)==(user.id,user.email.lower()):
+        from ..services.junior_team import queue_first_signin_welcome
+        await queue_first_signin_welcome(junior_event_id,user,db)
     # Effective role reflects org membership: a user is an org admin whenever
     # they are owner/admin of ANY org, regardless of whether that org has an
     # event yet. This used to also require the org to already have an event,

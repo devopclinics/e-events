@@ -24,6 +24,7 @@ from sqlalchemy.schema import CreateColumn
 from .config import settings
 from .database import engine, Base
 from . import models  # noqa: F401 — ensure all models register on Base.metadata
+from . import junior_models  # noqa: F401 — isolated Junior Programme tables
 
 logger = logging.getLogger("db_migrate")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -62,6 +63,17 @@ def _guarded_drop_column(table: str, column: str) -> str:
 
 
 SCHEMA_PATCHES: list[str] = [
+    _guarded_drop_not_null("junior_notifications", "movement_id"),
+    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_junior_notice_source') THEN ALTER TABLE junior_notifications ADD CONSTRAINT ck_junior_notice_source CHECK ((movement_id IS NULL) <> (attention_request_id IS NULL)); END IF; END $$",
+    "CREATE INDEX IF NOT EXISTS ix_junior_notifications_attention_request_id ON junior_notifications (attention_request_id)",
+    "DO $$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE contype='f' AND conrelid='junior_notifications'::regclass AND confrelid='junior_attention_requests'::regclass AND conname<>'fk_junior_notice_attention' LOOP EXECUTE format('ALTER TABLE junior_notifications DROP CONSTRAINT %I',r.conname); END LOOP; END $$",
+    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_junior_notice_attention') THEN ALTER TABLE junior_notifications ADD CONSTRAINT fk_junior_notice_attention FOREIGN KEY (attention_request_id) REFERENCES junior_attention_requests(id) ON DELETE CASCADE; END IF; END $$",
+    "DO $$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE contype='f' AND conrelid='junior_children'::regclass AND confrelid='guests'::regclass AND conname<>'fk_junior_child_guest' LOOP EXECUTE format('ALTER TABLE junior_children DROP CONSTRAINT %I',r.conname); END LOOP; END $$",
+    "DO $$ DECLARE r record; BEGIN FOR r IN SELECT conname FROM pg_constraint WHERE contype='f' AND conrelid='junior_contacts'::regclass AND confrelid='guests'::regclass AND conname<>'fk_junior_contact_guest' LOOP EXECUTE format('ALTER TABLE junior_contacts DROP CONSTRAINT %I',r.conname); END LOOP; END $$",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_junior_guest_link ON junior_children (guest_id) WHERE guest_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS ix_junior_contacts_guardian_guest_id ON junior_contacts (guardian_guest_id)",
+    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_junior_child_guest') THEN ALTER TABLE junior_children ADD CONSTRAINT fk_junior_child_guest FOREIGN KEY (guest_id) REFERENCES guests(id) ON DELETE SET NULL; END IF; END $$",
+    "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_junior_contact_guest') THEN ALTER TABLE junior_contacts ADD CONSTRAINT fk_junior_contact_guest FOREIGN KEY (guardian_guest_id) REFERENCES guests(id) ON DELETE SET NULL; END IF; END $$",
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_support_agent BOOLEAN NOT NULL DEFAULT false",
     "ALTER TABLE event_users ADD COLUMN IF NOT EXISTS feature_permissions JSON NULL",
     "ALTER TABLE quick_invite_recipients ADD COLUMN IF NOT EXISTS party_size INTEGER NOT NULL DEFAULT 1",
@@ -338,6 +350,12 @@ SCHEMA_PATCHES: list[str] = [
     "UPDATE organizations SET redesign_cohort = 'redesign_default' WHERE redesign_cohort = 'legacy_only'",
 ]
 
+
+# Inventory receipt keys are optional for historical rows; never invent receipt actors or recipients.
+SCHEMA_PATCHES += [
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_junior_inventory_create ON junior_inventory (event_id, request_key)",
+    "CREATE INDEX IF NOT EXISTS ix_junior_inventory_entries_source_entry_id ON junior_inventory_entries (source_entry_id)",
+]
 
 def _render_python_default(default_arg) -> str | None:
     """Translate a Python literal default to a SQL DEFAULT value.

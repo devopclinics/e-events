@@ -25,3 +25,11 @@
 @media(max-width:760px){.rw-register-page[data-registration-kind=rsvp] .rw-registration-welcome{display:none}.rw-register-page[data-registration-kind=rsvp] .rw-registration-content{margin-top:0}}
 @media(max-width:760px){.rw-register-page[data-registration-kind=rsvp] .rw-registration-workspace{padding-top:14px}}
 .rw-register-page #checkout-error{color:#9b352a;background:#faeee9;border:1px solid #efc9bd;border-radius:10px;font-size:13px}
+
+/* Full labels and multiline answers for the opted-in adult learning flow. */
+.adult-learning-form .rsvp-question-label{display:block!important;white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere;max-height:none!important;height:auto!important;text-overflow:clip!important;font-size:14px!important;line-height:1.6!important}
+.adult-learning-form textarea{width:100%;min-height:110px;resize:vertical;line-height:1.6}
+.rsvp-eligibility-error{padding:12px 14px;margin-top:9px;border:1px solid #f0b3aa;border-radius:8px;color:#8a241b;background:#fff1ee;font-size:14px;line-height:1.6}
+.rsvp-draft-tools{border:1px solid #c8dbd4;border-radius:10px;padding:14px;background:#f0f7f3}
+.rsvp-draft-tools>div{display:flex;gap:10px;flex-wrap:wrap}.rsvp-draft-tools button{border:1px solid #b8d0c5;background:white;border-radius:6px;padding:8px 12px;font-size:13px;font-weight:700;color:#153e34;min-height:40px}.rsvp-draft-tools p{font-size:12px;line-height:1.6;margin:9px 0 0;color:#40594d}.rsvp-draft-tools p[role=status]{font-weight:700}
+.rsvp-welcome .rw-footer a{display:inline-block;margin-left:15px;text-decoration:underline;text-underline-offset:3px}

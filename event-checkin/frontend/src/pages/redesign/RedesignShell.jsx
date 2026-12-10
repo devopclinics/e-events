@@ -10,6 +10,8 @@ import { api } from '../../api'
 import { RedesignShellBoundary, RedesignRouteBoundary } from './RedesignErrorBoundaries'
 import { logFallbackToLegacy, logRenderError } from './redesignTelemetry'
 import './RedesignShell.css'
+import FeatureSearch from './FeatureSearch'
+import { featureCatalog } from './featureSearch.mjs'
 import { workspaceNavigation } from './workspaceNavigation.mjs'
 
 // ── shared dialog primitives, used across every redesign page ──────────
@@ -266,6 +268,7 @@ export function WhatsAppTemplatePicker({ approvedTemplates, mergeFieldOptions, e
 
 export function Icon({ name, size = 18, className }) {
   const paths = {
+    scan: <><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/><rect x="7" y="7" width="3" height="3" rx=".5"/><rect x="14" y="7" width="3" height="3" rx=".5"/><rect x="7" y="14" width="3" height="3" rx=".5"/><path d="M14 14h3v3h-3Z"/></>,
     grid: <><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
     users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></>,
     mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></>,
@@ -338,6 +341,7 @@ const TOP_LINKS = [
       ['festio.events', 'staging.festio.events', 'localhost'].includes(window.location.hostname),
   },
   { id: 'guestservices', label: 'Guest Services', to: '/guest-services', icon: 'users' },
+  { id: 'junior', label: 'Festio Juniors', to: '/junior-platform', icon: 'shield', gate: ({ event }) => !!event?.junior_program_enabled },
   { id: 'mytasks', label: 'My Tasks', to: '/team-redesign?tab=mytasks', icon: 'file' },
   {
     id: 'org', label: 'Org Settings', to: '/billing-redesign?tab=org', icon: 'settings',
@@ -554,6 +558,17 @@ export default function RedesignShell({ topActive, withEventSidebar = false, eve
   const setupHref=guideHref(currentEventId,user?.id)
   const visibleTopLinks = TOP_LINKS.filter((l) => canSeeStaffFeature(event, staffRouteFeature(l.to?.split('?')[0] || '', l.to?.split('?')[1] || '')) && (!l.gate || l.gate({ user: event?.my_feature_permissions != null ? {...user,role:'event_manager'} : user, event, ticketingMaster })))
 
+  const searchableSidebar = SIDEBAR_NAV.flatMap(([icon, label, to, id, count, gate, discoverable]) => {
+    if (!to || !canSeeStaffFeature(event, staffRouteFeature(to.split('?')[0], to.split('?')[1] || ''))) return []
+    const accessMissing = gate && !flags[gate]
+    if (accessMissing && !discoverable && !['admin', 'event_manager'].includes(user?.role)) return []
+    return [{ id, label, icon, to: accessMissing ? '/communications-redesign?tab=settings' : to,
+      description: accessMissing ? `Enable ${label} in Features & messaging` : `Open ${label}` }]
+  })
+  const searchableFeatures = featureCatalog(visibleTopLinks, searchableSidebar, {
+    hasEvent: !!event, setupHref,
+    canAccess: to => canSeeStaffFeature(event, staffRouteFeature(to.split('?')[0], to.split('?')[1] || '')),
+  })
   const navigation = workspaceNavigation(visibleTopLinks, location, topActive)
   const destination = (link) => link.id === 'guide' ? setupHref : link.to
   useEffect(() => {
@@ -614,6 +629,7 @@ export default function RedesignShell({ topActive, withEventSidebar = false, eve
           )}
 
           <div className="rr-topbar-right">
+            <FeatureSearch entries={searchableFeatures} eventName={event?.name} />
             {canSeeStaffFeature(event, 'scanner') && <Link className="rr-scanner-shortcut" to="/scanner-redesign"><Icon name="ticket" size={14} /><span>Open scanner</span></Link>}
             {user && (
               <details className="rr-account" ref={accountRef}>

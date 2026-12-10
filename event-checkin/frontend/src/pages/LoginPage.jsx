@@ -1,7 +1,8 @@
+import { juniorSigninMeUrl } from '../utils/juniorSigninMeUrl.mjs'
 import FestioLogo from '../components/branding/FestioLogo'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { signInWithEmailAndPassword } from 'firebase/auth'
+import { signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth'
 import { auth } from '../firebase'
 import { googleSignIn } from '../auth/googleSignIn'
 import { oidcSignIn } from '../auth/oidcSignIn'
@@ -56,6 +57,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [pickerRole, setPickerRole] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [needsVerification, setNeedsVerification] = useState(false)
 
   useEffect(() => {
     let cancelled=false
@@ -102,8 +105,12 @@ export default function LoginPage() {
     try {
       const cred = await signInWithEmailAndPassword(auth, form.email, form.password)
       const token = await cred.user.getIdToken()
-      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
-      if (!res.ok) throw new Error(`Profile sync failed (${res.status})`)
+      const res = await fetch(juniorSigninMeUrl(requestedReturn), { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
+      if (!res.ok) {
+        const detail=await res.json().catch(()=>({}));
+        if(res.status===403 && /verify your email/i.test(detail.detail||''))setNeedsVerification(true)
+        throw new Error(detail.detail||`Profile sync failed (${res.status})`)
+      }
       const dbUser = await res.json()
       afterSignIn(dbUser.role)
     } catch (err) {
@@ -118,8 +125,12 @@ export default function LoginPage() {
     try {
       const cred = await googleSignIn()
       const token = await cred.user.getIdToken()
-      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
-      if (!res.ok) throw new Error(`Profile sync failed (${res.status})`)
+      const res = await fetch(juniorSigninMeUrl(requestedReturn), { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
+      if (!res.ok) {
+        const detail=await res.json().catch(()=>({}));
+        if(res.status===403 && /verify your email/i.test(detail.detail||''))setNeedsVerification(true)
+        throw new Error(detail.detail||`Profile sync failed (${res.status})`)
+      }
       const dbUser = await res.json()
       afterSignIn(dbUser.role)
     } catch (err) {
@@ -134,8 +145,12 @@ export default function LoginPage() {
     try {
       const cred = await oidcSignIn()
       const token = await cred.user.getIdToken()
-      const res = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
-      if (!res.ok) throw new Error(`Profile sync failed (${res.status})`)
+      const res = await fetch(juniorSigninMeUrl(requestedReturn), { headers: { Authorization: `Bearer ${token}`, ...acquisitionAttributionHeaders() } })
+      if (!res.ok) {
+        const detail=await res.json().catch(()=>({}));
+        if(res.status===403 && /verify your email/i.test(detail.detail||''))setNeedsVerification(true)
+        throw new Error(detail.detail||`Profile sync failed (${res.status})`)
+      }
       const dbUser = await res.json()
       afterSignIn(dbUser.role)
     } catch (err) {
@@ -143,6 +158,19 @@ export default function LoginPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  async function recover(kind) {
+    setLoading(true);setError('');setNotice('')
+    try {
+      if(kind==='verify') {
+        if(!auth.currentUser)throw new Error('Sign in with your assigned email and password first.')
+        await sendEmailVerification(auth.currentUser);setNotice('Verification email sent. Open it, then sign in again using the same email to open your assigned event.')
+      } else {
+        if(!form.email.trim())throw new Error('Enter your email above first.')
+        await sendPasswordResetEmail(auth,form.email.trim());setNotice('If this email has an account, password reset instructions have been requested. Check your inbox.')
+      }
+    } catch(err) {setError(friendlyError(err))} finally {setLoading(false)}
   }
 
   function handlePick(view) {
@@ -197,7 +225,10 @@ export default function LoginPage() {
             <label htmlFor="login-password" className="block text-xs font-semibold text-gray-600 dark:text-slate-300 mb-1">Password</label>
             <input id="login-password" className={field} type="password" value={form.password} onChange={set('password')} required autoComplete="current-password" />
           </div>
-          {error && <p className="text-red-600 text-sm">{error}</p>}
+          {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
+          {notice && <p role="status" className="text-sm text-teal-700">{notice}</p>}
+          {needsVerification&&<button type="button" disabled={loading} onClick={()=>recover('verify')}>Resend verification email</button>}
+          <button type="button" disabled={loading} onClick={()=>recover('password')}>Forgot password?</button>
           <button type="submit" disabled={loading}
             className="w-full bg-indigo-600 text-white py-2.5 rounded-lg font-semibold text-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors">
             {loading ? 'Signing in…' : 'Sign In'}
@@ -206,7 +237,7 @@ export default function LoginPage() {
 
         <p className="text-center text-sm text-gray-500 dark:text-slate-400 mt-6">
           Don't have an account?{' '}
-          <Link to={requestedReturn === "/create-invitation" ? "/register?redesign=1&next=/create-invitation" : "/register"} className="text-indigo-600 font-medium hover:underline">Create one</Link>
+          <Link to={requestedReturn ? '/register?next='+encodeURIComponent(requestedReturn)+(requestedReturn==='/create-invitation'?'&redesign=1':'') : '/register'} className="text-indigo-600 font-medium hover:underline">Create one</Link>
         </p>
       </div>
     </div>

@@ -10,9 +10,26 @@
 //   /** @type {import('../types/api').GuestOut[]} */
 //   const guests = await api.listGuests(eventId)
 
+export interface AcceptIn {
+  counts_confirmed: boolean
+  headcount: number
+  open_movements_reviewed: boolean
+  snapshot_token: string
+  version: number
+}
+
 export interface AccessGrantRequest {
   email: string
   reason?: (string) | null
+}
+
+export interface AccessIn {
+  event_user_ids: (string)[]
+  expected_versions: Record<string, number>
+  notify_email?: boolean
+  permissions?: ('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile' | 'attention')[]
+  request_id: string
+  role: 'admin' | 'volunteer'
 }
 
 export interface AccountMemberOut {
@@ -33,6 +50,26 @@ export interface AccountOrgOut {
   name: string
   redesign_cohort?: string
   slug: string
+}
+
+export interface ActionIn {
+  accommodation?: (boolean) | null
+  action: 'convention_checkin' | 'dropoff' | 'screening' | 'assign_wristband' | 'clear_allergy' | 'clear_accommodation' | 'classroom' | 'clinic' | 'other' | 'return' | 'outing_depart' | 'outing_return' | 'release'
+  adult_name?: (string) | null
+  adult_verified?: boolean
+  allergy?: (boolean) | null
+  contact_id?: (string) | null
+  identity_checked?: boolean
+  notes?: (string) | null
+  outing_id?: (string) | null
+  phone?: (string) | null
+  programme_date?: (string) | null
+  relationship?: ('parent' | 'chaperone' | 'adult_sibling') | null
+  request_id: string
+  screening_wristband_assigned?: boolean
+  session_id?: (string) | null
+  version: number
+  wristband_assigned?: boolean
 }
 
 export interface ActiveToggle {
@@ -71,6 +108,14 @@ export interface AnnouncementRequest {
   urgent?: boolean
 }
 
+export interface Answers {
+  dress?: string
+  programme?: string
+  registration?: string
+  time?: string
+  venue?: string
+}
+
 export interface ApiKeyCreate {
   name: string
   scope?: 'read_only' | 'read_write'
@@ -97,6 +142,21 @@ export interface ApiKeyOut {
   scope: string
 }
 
+export interface app__routers__junior_broadcasts__Send {
+  acknowledge_skips?: boolean
+  audience: 'parent' | 'volunteer'
+  body: string
+  channels: ('email' | 'sms' | 'whatsapp')[]
+  confirmed?: boolean
+  preview_token: string
+  recipient_ids?: (string)[]
+  request_id: string
+  scope?: 'selected' | 'all'
+  subject: string
+  whatsapp_template_ref?: (string) | null
+  whatsapp_values?: Record<string, string>
+}
+
 export interface app__routers__meetings__Reply {
   response: 'accepted' | 'maybe' | 'declined'
 }
@@ -111,6 +171,11 @@ export interface app__routers__quick_invites__Reply {
   response: 'going' | 'maybe' | 'declined'
 }
 
+export interface app__routers__support_web_chat__Send {
+  body: string
+  request_id: string
+}
+
 export interface ApprovedWhatsAppTemplateOut {
   body: string
   category: string
@@ -122,6 +187,15 @@ export interface ApprovedWhatsAppTemplateOut {
 export interface ArchiveRequest {
   archived: boolean
   revision: number
+}
+
+export interface AssignIn {
+  classrooms?: (string)[]
+  event_user_ids: (string)[]
+  expected_versions?: Record<string, number>
+  notify_email?: boolean
+  request_id: string
+  role?: ('admin' | 'volunteer' | 'scanner' | 'intake' | 'support' | 'inventory' | 'supervisor') | null
 }
 
 export interface AssignmentIn {
@@ -169,6 +243,19 @@ export interface AttendeeInput {
   whatsapp_consent?: boolean
 }
 
+export interface AttentionIn {
+  channels?: ('email' | 'sms' | 'whatsapp')[]
+  confirmed?: boolean
+  contact_ids: (string)[]
+  custom_message?: (string) | null
+  include_reason?: boolean
+  message_subject?: (string) | null
+  note?: (string) | null
+  reason_key?: 'general' | 'diaper' | 'comfort' | 'clothing' | 'other'
+  request_id: string
+  whatsapp_template_ref?: (string) | null
+}
+
 export interface Authority {
   active?: boolean
   guest_id: string
@@ -182,11 +269,36 @@ export interface Batch {
   rows: (Row)[]
 }
 
+export interface BatchIn {
+  notify_email?: boolean
+  request_id: string
+  rows: (PersonIn)[]
+}
+
+export interface Body_email_proposal_api_events_proposals_email_post {
+  confirmed?: boolean
+  event_id?: (string) | null
+  file: string
+  message?: string
+  recipient: string
+  request_id: string
+  subject: string
+}
+
 export interface Body_import_contacts_csv_api_organizations_me_contact_lists__list_id__contacts_csv_post {
   file: string
 }
 
+export interface Body_issue_api_organization_invoices__invoice_id__issue_post {
+  file: string
+  version: number
+}
+
 export interface Body_upload_asset_api_events__event_id__design_assets_post {
+  file: string
+}
+
+export interface Body_upload_attachment_api_platform_support_whatsapp_conversations__ident__attachments_post {
   file: string
 }
 
@@ -286,6 +398,29 @@ export interface BulkAssignHouseholdRequest {
   household_id?: (string) | null
 }
 
+export interface BulkShiftIn {
+  channels: ('email' | 'sms' | 'whatsapp' | 'mms')[]
+  classroom?: (string) | null
+  consents?: ('email' | 'sms' | 'whatsapp' | 'mms')[]
+  enabled?: boolean
+  ends_at: string
+  event_user_id?: string
+  event_user_ids: (string)[]
+  exact_times?: (string)[]
+  media_url?: (string) | null
+  minutes_before?: (number)[]
+  notify_email?: boolean
+  phone?: (string) | null
+  repeat_every_minutes?: (number) | null
+  repeat_from_minutes?: number
+  request_id: string
+  starts_at: string
+  station: string
+  version?: (number) | null
+  whatsapp_template_ref?: (string) | null
+  whatsapp_template_vars?: Record<string, string>
+}
+
 export interface CalendarContactListsUpdate {
   contact_list_ids?: (string)[]
 }
@@ -326,6 +461,16 @@ export interface CalendarUpdate {
   visibility?: ('public' | 'private') | null
 }
 
+export interface CancelIn {
+  reason: string
+  version: number
+}
+
+export interface CheckIn {
+  physically_present: boolean
+  version: number
+}
+
 export interface CheckoutOut {
   provider: string
   url: string
@@ -334,6 +479,22 @@ export interface CheckoutOut {
 export interface CheckoutRequest {
   event_id: string
   tier: string
+}
+
+export interface ChildIn {
+  age_group?: string
+  classroom?: string
+  confirm_junior?: boolean
+  confirm_same_name?: boolean
+  guardian?: (ContactIn) | null
+  guest_id?: (string) | null
+  name: string
+  reference?: (string) | null
+}
+
+export interface ClassroomIn {
+  classrooms: (string)[]
+  expected_classrooms: (string)[]
 }
 
 export interface ConferenceOperationIn {
@@ -392,6 +553,21 @@ export interface ConferenceTrackIn {
   is_active?: boolean
   name: string
   sort_order?: number
+}
+
+export interface ConfigIn {
+  classrooms?: (string)[]
+  dropoff_start_date?: (string) | null
+  enabled: boolean
+  notifications_enabled?: boolean
+  staff?: Record<string, 'admin' | 'volunteer' | 'scanner' | 'intake' | 'support' | 'inventory' | 'supervisor' | Grant>
+}
+
+export interface Consent {
+  channels: ('sms' | 'whatsapp')[]
+  confirmed_permission?: boolean
+  phones: Record<string, string>
+  request_id: string
 }
 
 export interface ConsentFormOut {
@@ -454,6 +630,19 @@ export interface ContactCreate {
   last_name?: (string) | null
 }
 
+export interface ContactIn {
+  adult_verified?: boolean
+  email?: (string) | null
+  guardian_guest_id?: (string) | null
+  guardian_updated_at?: (string) | null
+  name: string
+  notify?: boolean
+  phone?: (string) | null
+  pickup_authorized?: boolean
+  relationship: 'parent' | 'chaperone' | 'adult_sibling'
+  sms_consent?: boolean
+}
+
 export interface ContactListCreate {
   name: string
 }
@@ -475,6 +664,28 @@ export interface ContactOut {
 
 export interface ContactPaste {
   text: string
+}
+
+export interface ContactUpdateIn {
+  adult_verified?: boolean
+  email?: (string) | null
+  guardian_guest_id?: (string) | null
+  guardian_updated_at?: (string) | null
+  name: string
+  notify?: boolean
+  phone?: (string) | null
+  pickup_authorized?: boolean
+  relationship: 'parent' | 'chaperone' | 'adult_sibling'
+  sms_consent?: boolean
+  version: number
+}
+
+export interface CorrectionIn {
+  age_group?: (string) | null
+  classroom?: string
+  name: string
+  reason: string
+  version: number
 }
 
 export interface CreditRateUpsert {
@@ -822,6 +1033,17 @@ export interface DonationTransitionIn {
   reported_amount_minor?: (number) | null
 }
 
+export interface Draft {
+  audience: 'parent' | 'volunteer'
+  body: string
+  channels: ('email' | 'sms' | 'whatsapp')[]
+  recipient_ids?: (string)[]
+  scope?: 'selected' | 'all'
+  subject: string
+  whatsapp_template_ref?: (string) | null
+  whatsapp_values?: Record<string, string>
+}
+
 export interface DueDateRequest {
   due_at?: (string) | null
 }
@@ -937,6 +1159,7 @@ export interface EventMemberOut {
   can_view_guests?: boolean
   can_view_planner?: boolean
   event_role?: string
+  feature_permissions?: (Record<string, string>) | null
   id: string
   section_group_ids?: (string)[]
   updated_at?: (string) | null
@@ -991,6 +1214,7 @@ export interface EventOut {
   is_paid?: boolean
   is_test?: (boolean) | null
   junior_guardian_handoff_enabled?: boolean
+  junior_program_enabled?: boolean
   live_program_enabled?: boolean
   logistics_enabled?: boolean
   logo_url?: (string) | null
@@ -1003,6 +1227,7 @@ export interface EventOut {
   my_can_manage_event?: boolean
   my_can_manage_guests?: boolean
   my_can_view_guests?: boolean
+  my_feature_permissions?: (Record<string, string>) | null
   my_redesign_accessible?: boolean
   my_redesign_cohort?: string
   name: string
@@ -1050,6 +1275,7 @@ export interface EventOut {
   seating_enabled: boolean
   seating_term?: (string) | null
   section_mode_enabled?: boolean
+  self_checkin_config?: (SelfCheckinConfig) | null
   self_checkin_enabled?: boolean
   separate_admission_access_enabled?: boolean
   setup_preferences?: (Record<string, unknown>) | null
@@ -1428,14 +1654,42 @@ export interface GateScanResult {
   guest_name?: (string) | null
   matched_tags?: (string)[]
   message: string
+  notifications?: Record<string, string>
   occupancy?: (number) | null
+  seat_number?: (string) | null
   status: string
+  table_name?: (string) | null
   zone_name?: (string) | null
+}
+
+export interface Grant {
+  permissions?: ('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile' | 'attention')[]
+  role?: 'admin' | 'volunteer'
 }
 
 export interface GrantRequest {
   add_credits?: (number) | null
   tier?: (string) | null
+}
+
+export interface GroupConfig {
+  admission_limit?: (number) | null
+  enabled?: boolean
+}
+
+export interface GroupEntry {
+  gate_id?: (string) | null
+  quantity?: number
+  request_id: string
+  zone_id?: (string) | null
+}
+
+export interface GroupIn {
+  age_groups?: (string)[]
+  classrooms?: (string)[]
+  key: string
+  label: string
+  required_staff?: (number) | null
 }
 
 export interface GuardianAddRequest {
@@ -1619,6 +1873,8 @@ export interface GuestOut {
   is_test?: (boolean) | null
   is_vip?: boolean
   is_walk_in?: boolean
+  junior_guardian_for?: (string)[]
+  junior_platform_status?: (string) | null
   last_name: string
   meal_served?: boolean
   mms_delivery_at?: (string) | null
@@ -1638,6 +1894,8 @@ export interface GuestOut {
   rsvp_submitter_name?: (string) | null
   rsvp_submitter_phone?: (string) | null
   seat_number?: (string) | null
+  session_access?: (GuestSessionAccessOut)[]
+  shared_group_limit?: (number) | null
   sms_consent?: boolean
   sms_delivery_at?: (string) | null
   sms_delivery_status?: (string) | null
@@ -1688,11 +1946,19 @@ export interface GuestProgramSegmentOut {
   ends_at?: (string) | null
   key: string
   room?: (string) | null
+  show_end_time?: boolean
   speaker?: (string) | null
   starts_at: string
   state?: 'ended' | 'ongoing' | 'upcoming' | 'scheduled'
   step_id: string
   title: string
+}
+
+export interface GuestSessionAccessOut {
+  decision: string
+  name: string
+  restricted: boolean
+  zone_id: string
 }
 
 export interface GuestShipmentOut {
@@ -1815,6 +2081,10 @@ export interface HTTPValidationError {
   detail?: (ValidationError)[]
 }
 
+export interface ImportIn {
+  children: (ChildIn)[]
+}
+
 export interface InboundCompletionCondition {
   field: 'subject' | 'body'
   operator: 'contains' | 'equals' | 'starts_with'
@@ -1920,6 +2190,11 @@ export interface InboundSenderRule {
   value: string
 }
 
+export interface Input {
+  payload: Record<string, unknown>
+  version?: number
+}
+
 export interface InvitationLink {
   slug?: string
 }
@@ -1965,11 +2240,13 @@ export interface InvitePageOut {
   deadline_passed?: boolean
   description: (string) | null
   engagement_enabled?: boolean
+  event_code?: (string) | null
   event_date: string
   event_end_date?: (string) | null
   event_time_tbd?: boolean
   event_type?: (string) | null
   experience_enabled?: boolean
+  external_registration_url?: (string) | null
   external_website_url?: (string) | null
   festiome_addon_enabled?: boolean
   festiome_enabled?: boolean
@@ -2020,6 +2297,7 @@ export interface InvitePageOut {
   rsvp_token?: (string) | null
   seat_term?: (string) | null
   seating_term?: (string) | null
+  self_checkin_enabled?: boolean
   shipping?: (InviteShippingOut) | null
   speaker_enabled?: boolean
   speaker_show_before_rsvp?: boolean
@@ -2088,6 +2366,20 @@ export interface IssueRequest {
   guest_ids?: (string)[]
   send_email?: boolean
   template_id: string
+}
+
+export interface ItemActionIn {
+  action: 'issue' | 'return' | 'damaged' | 'lost'
+  notes?: (string) | null
+  quantity: number
+  request_id: string
+  responsible: string
+  version: number
+}
+
+export interface ItemIn {
+  name: string
+  total: number
 }
 
 export interface JoinRequestDecision {
@@ -2355,6 +2647,13 @@ export interface MergeDuplicatesRequest {
   duplicate_ids: (string)[]
 }
 
+export interface MessageIn {
+  body: string
+  event_user_ids: (string)[]
+  request_id: string
+  subject: string
+}
+
 export interface MessageTemplateSave {
   email_body?: (string) | null
   mms_body?: (string) | null
@@ -2363,6 +2662,10 @@ export interface MessageTemplateSave {
   whatsapp_body?: (string) | null
   whatsapp_template_ref?: (string) | null
   whatsapp_template_vars?: (Record<string, string>) | null
+}
+
+export interface Mode {
+  mode: string
 }
 
 export interface MyJunior {
@@ -2409,6 +2712,18 @@ export interface MyTaskOut {
   status?: string
   title: string
   updated_at: string
+}
+
+export interface OfferIn {
+  counts_confirmed: boolean
+  from_shift_id: string
+  from_version: number
+  headcount: number
+  notes?: (string) | null
+  open_movements_reviewed: boolean
+  request_id: string
+  to_shift_id: string
+  to_version: number
 }
 
 export interface OfflineActionIn {
@@ -2473,6 +2788,13 @@ export interface OutboxStatus {
   failed?: number
   pending?: number
   retry?: number
+}
+
+export interface OutingIn {
+  child_ids: (string)[]
+  name: string
+  outing_date: string
+  permission_verified: boolean
 }
 
 export interface PaidAttendee {
@@ -2597,6 +2919,15 @@ export interface PendingGuardianConfirmation {
   relationship: string
 }
 
+export interface PersonIn {
+  classrooms?: (string)[]
+  email: string
+  name: string
+  permissions?: (('checkin' | 'children' | 'support' | 'outings' | 'inventory' | 'messages' | 'volunteers' | 'reconcile' | 'attention')[]) | null
+  phone?: (string) | null
+  role?: 'admin' | 'volunteer' | 'scanner' | 'intake' | 'support' | 'inventory' | 'supervisor'
+}
+
 export interface PlaceholderNameIn {
   if_unmodified_since?: (string) | null
   name: string
@@ -2632,6 +2963,20 @@ export interface PracticalRequest {
 export interface PracticalReview {
   notes?: (string) | null
   status: 'approved' | 'rejected'
+}
+
+export interface Preview {
+  context?: Record<string, unknown>
+  settings: SettingsPayload
+  text: string
+}
+
+export interface Profile {
+  aliases?: (string)[]
+  answers?: Answers
+  approved?: boolean
+  id: string
+  name: string
 }
 
 export interface ProgramSegmentImport {
@@ -2885,6 +3230,11 @@ export interface PublicTableGroupUpdate {
   tag?: (string) | null
 }
 
+export interface PublishIn {
+  confirmed?: boolean
+  expected_revision: number
+}
+
 export interface QaChecklistResultItem {
   case_id: string
   case_title?: (string) | null
@@ -2940,6 +3290,11 @@ export interface Question {
 
 export interface QuizSubmission {
   answers: (number)[]
+}
+
+export interface ReadBody {
+  through?: (string) | null
+  unread?: boolean
 }
 
 export interface RedesignCohortUpdate {
@@ -3106,6 +3461,7 @@ export interface ReminderPreviewOut {
 export interface ReminderPreviewRequest {
   body?: string
   channel: 'email' | 'sms' | 'whatsapp'
+  sample_session_access?: 'conference_dinner' | 'conference_only'
   subject?: (string) | null
 }
 
@@ -3114,13 +3470,24 @@ export interface ReminderRequest {
   user_ids: (string)[]
 }
 
+export interface ReminderSendNowRequest {
+  confirmation_token: string
+}
+
 export interface ReminderTestSendRequest {
   body?: string
   channel: 'email' | 'sms' | 'whatsapp'
+  sample_session_access?: 'conference_dinner' | 'conference_only'
   subject?: (string) | null
   to: string
   whatsapp_template_ref?: (string) | null
   whatsapp_template_vars?: (Record<string, string>) | null
+}
+
+export interface ReplyBody {
+  attachment_id?: (string) | null
+  body?: string
+  request_id: string
 }
 
 export interface RequestIn {
@@ -3132,6 +3499,27 @@ export interface RequestIn {
   table_id?: (string) | null
   title: string
   zone_id?: (string) | null
+}
+
+export interface ResolveIn {
+  token: string
+}
+
+export interface ReviewChoice {
+  note?: string
+  reviewer_name: string
+  template_id: string
+}
+
+export interface ReviewCreate {
+  expires_days?: number
+  template_ids: (string)[]
+}
+
+export interface ReviewIn {
+  confirmed?: boolean
+  expected_revision: number
+  resolved_notes: (string)[]
 }
 
 export interface RevokeRequest {
@@ -3237,6 +3625,11 @@ export interface SaveForm {
   zone_id?: (string) | null
 }
 
+export interface SaveSettings {
+  settings: SettingsPayload
+  version: number
+}
+
 export interface ScanCheckoutRequest {
   guardian_guest_id?: (string) | null
   guardian_token?: (string) | null
@@ -3248,6 +3641,14 @@ export interface ScanIn {
   guardian_token?: (string) | null
   token: string
   zone_id?: (string) | null
+}
+
+export interface ScannerPresentation {
+  admission_step_ids?: (string)[]
+  attendance_step_ids?: Record<string, string>
+  focused?: boolean
+  revision: string
+  zone_step_ids?: Record<string, (string)[]>
 }
 
 export interface ScanResult {
@@ -3282,6 +3683,7 @@ export interface ScanZoneResult {
   guardian_verification_method?: (string) | null
   guest_name: string
   journey_count?: number
+  notifications?: Record<string, string>
   occupancy?: number
   seat_number?: (string) | null
   status: string
@@ -3402,25 +3804,79 @@ export interface SeatingTableOut {
   updated_at?: (string) | null
 }
 
+export interface SelfCheckinConfig {
+  geofence_enabled?: boolean
+  latitude?: (number) | null
+  longitude?: (number) | null
+  lookup_enabled?: boolean
+  party_enabled?: boolean
+  radius_m?: number
+}
+
 export interface SelfCheckinGuest {
   id: string
   name: string
+}
+
+export interface SelfCheckinLocation {
+  accuracy_m: number
+  captured_at: string
+  latitude: number
+  longitude: number
+}
+
+export interface SelfCheckinLookupMatch {
+  lookup_token: string
+  name: string
+}
+
+export interface SelfCheckinLookupOut {
+  matches?: (SelfCheckinLookupMatch)[]
+  message?: (string) | null
+}
+
+export interface SelfCheckinPartyMember {
+  admitted: boolean
+  id: string
+  name: string
+}
+
+export interface SelfCheckinPartyOut {
+  members: (SelfCheckinPartyMember)[]
+  viewer_id: string
+}
+
+export interface SelfCheckinPartyRequest {
+  confirm_arrived?: boolean
+  guest_ids?: (string)[]
+  location?: (SelfCheckinLocation) | null
+  token: string
+}
+
+export interface SelfCheckinRequest {
+  location?: (SelfCheckinLocation) | null
 }
 
 export interface SelfCheckinResult {
   admitted_at?: (string) | null
   admitted_guest?: (string) | null
   guests?: (SelfCheckinGuest)[]
+  location_required?: boolean
+  lookup_enabled?: boolean
   message?: (string) | null
   name?: (string) | null
+  party_enabled?: boolean
+  personal_link_required?: boolean
   seat_number?: (string) | null
   seat_term?: (string) | null
   seating_term?: (string) | null
   status: string
   table_name?: (string) | null
+  venue_name?: (string) | null
 }
 
 export interface SelfCheckinSearch {
+  location?: (SelfCheckinLocation) | null
   query: string
 }
 
@@ -3429,19 +3885,88 @@ export interface SendConsentCopyOut {
   sent_to: string
 }
 
+export interface SendingIn {
+  enabled: boolean
+}
+
 export interface SendInvites {
   confirm: boolean
   recipients: (EmailContact)[]
+}
+
+export interface SessionDecisionUpdate {
+  decision: 'allow' | 'block' | 'review'
+  guest_ids: (string)[]
 }
 
 export interface SessionEntryOverride {
   reason: string
 }
 
+export interface SessionIn {
+  date: string
+  end_time: string
+  expected_revision: number
+  group?: (string) | null
+  groups: (string)[]
+  room?: string
+  session_type?: string
+  start_time: string
+  title: string
+}
+
+export interface SessionRestrictionUpdate {
+  restricted: boolean
+}
+
+export interface SessionSeatingUpdate {
+  mode: 'default' | 'none' | 'event' | 'assigned'
+}
+
 export interface Settings {
   allow_edit?: boolean
+  default_zone_ids?: ((string)[]) | null
   enabled?: boolean
   reset_pin?: boolean
+}
+
+export interface SettingsIn {
+  expected_revision: number
+  groups?: (GroupIn)[]
+  practice_preview?: boolean
+  sessions_required?: boolean
+  workflow_id?: (string) | null
+}
+
+export interface SettingsPayload {
+  enabled?: boolean
+  handover?: string
+  heading?: string
+  intro?: string
+  message?: string
+  profiles?: (Profile)[]
+  welcome?: string
+}
+
+export interface ShiftIn {
+  channels: ('email' | 'sms' | 'whatsapp' | 'mms')[]
+  classroom?: (string) | null
+  consents?: ('email' | 'sms' | 'whatsapp' | 'mms')[]
+  enabled?: boolean
+  ends_at: string
+  event_user_id: string
+  exact_times?: (string)[]
+  media_url?: (string) | null
+  minutes_before?: (number)[]
+  phone?: (string) | null
+  repeat_every_minutes?: (number) | null
+  repeat_from_minutes?: number
+  request_id: string
+  starts_at: string
+  station: string
+  version?: (number) | null
+  whatsapp_template_ref?: (string) | null
+  whatsapp_template_vars?: Record<string, string>
 }
 
 export interface ShipmentCreate {
@@ -3496,6 +4021,21 @@ export interface ShippingAddressUpdate {
   ship_state?: (string) | null
 }
 
+export interface SignRequest {
+  expected_email?: string
+  expires_days?: number
+  label: string
+  slot: number
+}
+
+export interface SignSubmission {
+  consent: boolean
+  email?: string
+  name: string
+  strokes: (((unknown)[])[])[]
+  title: string
+}
+
 export interface SocialLink {
   platform: string
   url: string
@@ -3509,6 +4049,26 @@ export interface SpeakerPageOut {
 export interface SpeakerSettingsOut {
   speaker_show_before_rsvp?: boolean
   speaker_token?: (string) | null
+}
+
+export interface Start {
+  page?: string
+  site_slug?: (string) | null
+}
+
+export interface StateBody {
+  status: string
+}
+
+export interface StepIn {
+  date: string
+  end_time: string
+  expected_revision: number
+  group?: (string) | null
+  groups?: ((string)[]) | null
+  room?: string
+  start_time: string
+  title: string
 }
 
 export interface StopNotifications {
@@ -3558,6 +4118,14 @@ export interface SubtaskOut {
 export interface SubtaskUpdate {
   status?: (string) | null
   title?: (string) | null
+}
+
+export interface SupportStaffAccessBody {
+  enabled: boolean
+}
+
+export interface SyncBody {
+  page_token?: (string) | null
 }
 
 export interface TableGroupCreate {
@@ -3651,6 +4219,14 @@ export interface TaskOut {
   status?: string
   title: string
   updated_at: string
+}
+
+export interface TemplateIn {
+  audience: 'parent' | 'volunteer'
+  body: string
+  id: string
+  subject: string
+  title: string
 }
 
 export interface TemplatePreviewRequest {
@@ -3788,6 +4364,7 @@ export interface UserOut {
   id: string
   is_org_admin?: boolean
   is_platform_superadmin?: boolean
+  is_support_agent?: boolean
   name: string
   redesign_cohort?: string
   role: string

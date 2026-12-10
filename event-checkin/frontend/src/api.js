@@ -26,8 +26,8 @@ async function getToken() {
 
 // Public guest links use their own pass, not the organizer's Firebase session.
 // Preserve HTTP status for recovery and never redirect a guest to admin sign-in.
-async function guestRead(path, fallback) {
-  const response = await fetch(`${BASE}${path}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+async function guestRead(path, fallback, options = {}) {
+  const response = await fetch(`${BASE}${path}`, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...options })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
     const error = new Error(typeof data.detail === 'string' ? data.detail : fallback)
@@ -561,6 +561,8 @@ async function downloadFile(path, filename, { withAuth = true } = {}) {
 }
 
 export const api = {
+  phoneListMessaging: (eventId, path, method = "GET", body) => req(method, `/messaging/events/${encodeURIComponent(eventId)}/phone-lists${path}`, body, 20000),
+  junior: (eventId, path, method = 'GET', body) => req(method, `/events/${encodeURIComponent(eventId)}/junior${path}`, body, 20000),
   webSupportList: () => req('GET','/platform/support/chat/management'),
   webSupportThread: id => req('GET',`/platform/support/chat/management/${encodeURIComponent(id)}`),
   webSupportReply: (id,data) => req('POST',`/platform/support/chat/management/${encodeURIComponent(id)}/reply`,data),
@@ -575,6 +577,17 @@ export const api = {
   supportWhatsAppThread: (id,before) => req('GET', `/platform/support/whatsapp/conversations/${encodeURIComponent(id)}${before?'?before='+encodeURIComponent(before):''}`),
   supportWhatsAppRead: (id,data) => req('POST', `/platform/support/whatsapp/conversations/${encodeURIComponent(id)}/read`,data),
   supportWhatsAppState: (id,status) => req('PATCH', `/platform/support/whatsapp/conversations/${encodeURIComponent(id)}`,{status}),
+  supportWhatsAppUpload: async(id,file) => {
+    const token=await getToken(),form=new FormData();form.append('file',file)
+    const res=await fetch(`${BASE}/platform/support/whatsapp/conversations/${encodeURIComponent(id)}/attachments`,{method:'POST',headers:{Authorization:`Bearer ${token}`},body:form})
+    if(!res.ok){const error=await res.json().catch(()=>({}));throw new Error(error.detail||'Attachment upload failed')}
+    return res.json()
+  },
+  supportWhatsAppDownload: async(id,message,index) => {
+    const token=await getToken(),res=await fetch(`${BASE}/platform/support/whatsapp/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(message)}/attachments/${index}`,{headers:{Authorization:`Bearer ${token}`}})
+    if(!res.ok){const error=await res.json().catch(()=>({}));throw new Error(error.detail||'Attachment download failed')}
+    return res.blob()
+  },
   supportWhatsAppReply: (id,data) => req('POST', `/platform/support/whatsapp/conversations/${encodeURIComponent(id)}/reply`,data,25000),
   supportWhatsAppSync: page_token => req('POST','/platform/support/whatsapp/sync',{page_token},60000),
   customizeQuickInviteLink: (id, data) => req('POST', `/quick-invites/manage/${encodeURIComponent(id)}/link`, data),
@@ -1127,6 +1140,11 @@ export const api = {
   adminSetMms: (eventId, active) => req('PATCH', `/admin/events/${eventId}/mms`, { active }),
   setSelfCheckin: (eventId, active) => req('PATCH', `/events/${eventId}/self-checkin`, { active }),
   setEventCode: (eventId, eventCode) => req('PATCH', `/events/${eventId}/event-code`, { event_code: eventCode }),
+
+  setSelfCheckinConfig: (eventId, config) => req('PATCH', `/events/${eventId}/self-checkin-config`, config),
+  selfCheckinLookup: (code, body) => guestRead(`/e/${encodeURIComponent(code)}/lookup`, 'Registration search could not be completed.', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  selfCheckinParty: (code, body) => guestRead(`/e/${encodeURIComponent(code)}/party`, 'Registration could not be loaded.', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  selfCheckinPartyAdmit: (code, body) => guestRead(`/e/${encodeURIComponent(code)}/party/checkin`, 'Check-in could not be recorded.', { signal: AbortSignal.timeout(60000), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
 
   // Public self check-in
   selfCheckinInfo: (code) => fetch(`${BASE}/e/${encodeURIComponent(code)}`).then((r) => r.json()),
@@ -2135,6 +2153,22 @@ export const api = {
   website: (eventId) => req('GET', `/events/${eventId}/website`),
   websiteConnections: (eventId) => req('GET', `/events/${eventId}/website/connections`),
   websiteContentSources: (eventId) => req('GET', `/events/${eventId}/website/content-sources`),
+  invoiceOrganizations: () => req('GET', '/organization-invoices/organizations'),
+  listOrgInvoices: (org) => req('GET', `/organization-invoices?org_id=${encodeURIComponent(org)}&updated=${Date.now()}`),
+  getOrgInvoice: (org, id) => req('GET', `/organization-invoices/${encodeURIComponent(id)}?org_id=${encodeURIComponent(org)}`),
+  saveOrgInvoice: (org, id, payload, version=1) => req(id ? 'PUT' : 'POST', `/organization-invoices${id ? '/'+encodeURIComponent(id) : ''}?org_id=${encodeURIComponent(org)}`, {payload,version}),
+  deleteOrgInvoice: (org,id,version) => req('DELETE', `/organization-invoices/${encodeURIComponent(id)}?org_id=${encodeURIComponent(org)}&version=${version}`),
+  issueOrgInvoice: async (org,id,version,blob) => {
+    const token=await getToken(),form=new FormData();form.append('version',String(version));form.append('file',blob,'invoice.pdf')
+    const res=await fetch(`${BASE}/organization-invoices/${encodeURIComponent(id)}/issue?org_id=${encodeURIComponent(org)}`,{method:'POST',headers:token?{Authorization:`Bearer ${token}`}:{},body:form})
+    if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e.detail||'Could not issue invoice')}
+    return res.json()
+  },
+  downloadOrgInvoice: async (org,id) => {
+    const token=await getToken(),res=await fetch(`${BASE}/organization-invoices/${encodeURIComponent(id)}/download?org_id=${encodeURIComponent(org)}`,{headers:token?{Authorization:`Bearer ${token}`}:{},cache:'no-store'})
+    if(!res.ok){const e=await res.json().catch(()=>({}));throw new Error(e.detail||'Could not download invoice')}
+    return res.blob()
+  },
   listSharedMedia: (eventId) => req('GET', `/events/${encodeURIComponent(eventId)}/media-library`),
   renameSharedMedia: (eventId, assetId, title) => req('PATCH', `/events/${encodeURIComponent(eventId)}/media-library/${encodeURIComponent(assetId)}`, {title}),
   removeSharedMedia: (eventId, assetId) => req('DELETE', `/events/${encodeURIComponent(eventId)}/media-library/${encodeURIComponent(assetId)}`),

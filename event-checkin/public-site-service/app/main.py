@@ -22,6 +22,14 @@ app = FastAPI(title="Festio Public Sites", version="1.0.0")
 ALLOWED_IMAGES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 
 
+def site_policy(content, family):
+    from .templates import canonical_template
+    if content.get("readiness_compass") and canonical_template(family) == "modern-professional":
+        from .readiness import security_policy as compass_policy
+        return compass_policy()
+    return security_policy()
+
+
 def require_internal(x_internal_token: str | None = Header(default=None)):
     if not settings.internal_service_token or not secrets.compare_digest(x_internal_token or "", settings.internal_service_token):
         raise HTTPException(401, "Invalid internal service token")
@@ -232,7 +240,7 @@ async def restore_draft(event_id: str, release_id: str, body: RevisionRequest, d
 async def preview(token: str, db: AsyncSession = Depends(get_db)):
     row = await db.get(Preview, token)
     if not row or row.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc): raise HTTPException(404, "Preview expired")
-    return HTMLResponse(render_site(row.snapshot["content"], row.snapshot["family"], preview=True), headers={"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex", "Content-Security-Policy": security_policy()})
+    return HTMLResponse(render_site(row.snapshot["content"], row.snapshot["family"], preview=True), headers={"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex", "Content-Security-Policy": site_policy(row.snapshot["content"], row.snapshot["family"])})
 
 
 @app.get("/site/event/{event_id}")
@@ -265,7 +273,7 @@ async def public_site(slug: str, db: AsyncSession = Depends(get_db)):
     release = await db.get(Release, site.published_release_id)
     if not release: raise HTTPException(404, "Website release unavailable")
     from .support_chat import embed
-    return HTMLResponse(embed(render_site(release.snapshot["content"], release.snapshot["family"]),site.slug), headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=300", "Content-Security-Policy": security_policy(), "X-Content-Type-Options": "nosniff"})
+    return HTMLResponse(embed(render_site(release.snapshot["content"], release.snapshot["family"]),site.slug), headers={"Cache-Control": "public, max-age=60, stale-while-revalidate=300", "Content-Security-Policy": site_policy(release.snapshot["content"], release.snapshot["family"]), "X-Content-Type-Options": "nosniff"})
 
 
 

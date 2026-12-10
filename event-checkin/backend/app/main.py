@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from .database import engine
 from .config import settings
 from .engagement_config import engagement_settings
-from .routers import support_whatsapp, event_forms, prospect_webhooks, guest_sheets, media_library, quick_invites
+from .routers import organization_invoices, invoice_library, support_whatsapp, event_forms, prospect_webhooks, guest_sheets, media_library, quick_invites
 from .services import quick_invite_outbox
 from .routers import guest_services, events, guests, scanner, dashboard, seating, menu, logistics, registry, speakers, partners, reminders, scheduled_communications, access, trials, demo, classify, messaging, meta_whatsapp, resend_webhooks, templates as templates_router, self_checkin, experience, tasks, public_sites, donations, live_content, conference_center
 from .routers import auth as auth_router
@@ -43,6 +43,9 @@ from .database import AsyncSessionLocal
 from .routers import meetings as meetings_router
 from .services import meeting_outbox
 from .models import ApiKeyRequestLog
+from . import junior_models  # Register additive tables before migration/test metadata creation.
+from .routers import junior, junior_programme
+from .services import junior_outbox
 
 # Override with UPLOADS_DIR for local/test runs; defaults to the in-container path.
 UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/app/uploads")
@@ -73,6 +76,7 @@ async def lifespan(app: FastAPI):
     # others until they happen to restart.
     cache_refresh_task = asyncio.create_task(entitlements.run_cache_refresher())
     quick_invite_task = asyncio.create_task(quick_invite_outbox.run())
+    junior_task = asyncio.create_task(junior_outbox.run())
     meetings_task = asyncio.create_task(meeting_outbox.run()) if settings.meetings_sending_enabled else None
 
     # Run the guest-list sync poller inside the web process for single-host
@@ -142,6 +146,11 @@ async def lifespan(app: FastAPI):
         await routers.stop_sse_subscriber()
         cache_refresh_task.cancel()
         quick_invite_task.cancel()
+        junior_task.cancel()
+        try:
+            await junior_task
+        except asyncio.CancelledError:
+            pass
         try:
             await quick_invite_task
         except asyncio.CancelledError:
@@ -264,8 +273,12 @@ async def _audit_public_api_requests(request, call_next):
                 await db.commit()
     return response
 
+app.include_router(organization_invoices.router, prefix="/api/organization-invoices", tags=["organization-invoices"])
+app.include_router(invoice_library.router, prefix="/api/media/invoices", tags=["staff-invoices"])
 app.include_router(auth_router.router, prefix="/api/auth",   tags=["auth"])
 app.include_router(events.router,      prefix="/api/events", tags=["events"])
+app.include_router(junior.router, prefix="/api/events", tags=["junior-programme"])
+app.include_router(junior_programme.router, prefix="/api/events", tags=["junior-programme"])
 app.include_router(public_sites.router, prefix="/api/events", tags=["event-websites"])
 app.include_router(live_content.router, prefix="/api/events", tags=["certificates-presenter-materials"])
 app.include_router(live_content.public_router, prefix="/api/certificates", tags=["certificates-public"])

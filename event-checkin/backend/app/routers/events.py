@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, or_, select, update
 from ..database import get_db
 from ..models import BroadcastLog, Event, EventUser, EventUserSection, ExperienceStep, ExperienceWorkflow, FestioMeOutbox, Guest, MenuCategory, MenuItem, Membership, MessageTemplate, Organization, Payment, PlatformSettings, PricingPlan, RSVPQuestion, TableGroup, TicketType, User
 from ..schemas import (
+    SelfCheckinConfig,
     EventCreate, EventDuplicateIn, EventUpdate, EventOut, EventMemberOut, AssignUserRequest,
     OrgMemberInvite, OrgMemberOut, MemberRoleUpdate, UserOut, EventSourceUpdate,
     InviteSettingsUpdate, RSVPQuestionCreate, RSVPQuestionUpdate, RSVPQuestionOut,
@@ -422,7 +423,7 @@ _DUPLICATE_TEMPLATE_FIELDS = [
     "venue_access_enabled", "experience_enabled", "live_program_enabled", "planner_enabled", "engagement_enabled",
     "festiome_addon_enabled", "partner_pairing_enabled", "speaker_enabled", "partner_enabled", "reminders_enabled",
     "enforce_table_groups", "seating_term", "seat_term", "seat_assignment_order", "section_mode_enabled",
-    "manual_checkin_enabled", "self_checkin_enabled", "checkout_enabled", "walk_in_enabled",
+    "manual_checkin_enabled", "self_checkin_enabled", "self_checkin_config", "checkout_enabled", "walk_in_enabled",
     # notifications — includes platform-superadmin blocks, which must carry
     # over so duplication can't be used to dodge a compliance/abuse block
     "notify_email", "notify_mms", "notify_consent_prompt_enabled", "channel_policy",
@@ -825,11 +826,11 @@ async def delete_event(
     event = await db.get(Event, event_id)
     if not event:
         raise HTTPException(404, "Event not found")
-    await db.execute(delete(FestioMeOutbox).where(FestioMeOutbox.event_id == event_id))
-    # Detach payments (org-level financial audit records) so the FK doesn't
-    # block deletion — any event with an initiated checkout was undeletable.
-    await db.execute(update(Payment).where(Payment.event_id == event_id).values(event_id=None))
-    await db.delete(event)
+    # Serialize deletion with event updates and foreign-key inserts. All cleanup
+    # and the event deletion commit together, or roll back together on failure.
+    await db.execute(select(Event.id).where(Event.id == event_id).with_for_update())
+    from ..services.event_deletion import delete_event_data
+    await delete_event_data(db, event_id)
     await db.commit()
 
 
@@ -1270,6 +1271,13 @@ async def toggle_features(
     event = await db.get(Event, event_id)
     if not event:
         raise HTTPException(404, "Event not found")
+    if 'junior_program_enabled' in body:
+        from ..services.junior_safety import lock_event, require_safe_disable
+        if not isinstance(body['junior_program_enabled'], bool):
+            raise HTTPException(422, 'junior_program_enabled must be true or false')
+        event = await lock_event(db, event_id)
+        if not body['junior_program_enabled']:
+            await require_safe_disable(db, event)
     if settings.organization_entitlements_v2 and (body.get("notify_sms") or body.get("notify_whatsapp")):
         org = await db.get(Organization, event.org_id)
         if not org or not pass_is_active(org):
@@ -1324,6 +1332,12 @@ async def toggle_features(
         event.festiome_addon_enabled = bool(body["festiome_addon_enabled"])
     if "planner_enabled" in body:
         event.planner_enabled = bool(body["planner_enabled"])
+    if "junior_program_enabled" in body:
+        if not isinstance(body["junior_program_enabled"], bool):
+            raise HTTPException(422, "junior_program_enabled must be true or false")
+        # Activation preserves classroom configuration, custody records and the
+        # independent guardian-notification setting, just like Junior Settings.
+        event.junior_program_enabled = body["junior_program_enabled"]
     if "engagement_enabled" in body:
         event.engagement_enabled = bool(body["engagement_enabled"])
     if "partner_pairing_enabled" in body:
@@ -2357,3 +2371,19 @@ async def delete_logo(
         await db.commit()
         await db.refresh(event)
     return await _event_balance_out(event, db)
+
+
+@router.patch("/{event_id}/self-checkin-config", response_model=EventOut)
+async def configure_self_checkin(
+    event_id: str,
+    body: SelfCheckinConfig,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_event_admin),
+):
+    event = await db.get(Event, event_id)
+    if not event:
+        raise HTTPException(404, "Event not found")
+    event.self_checkin_config = body.model_dump()
+    await db.commit()
+    await db.refresh(event)
+    return event

@@ -7,6 +7,7 @@ import { useGuests } from '../hooks/useGuests'
 import { api } from '../api'
 import { seatingTerm } from '../seatingTerm'
 import './CommunicationsRedesignPage.css'
+import PhoneListMessaging from '../components/PhoneListMessaging'
 
 /* ── Announcement audience options ─────────────────────────────────── */
 
@@ -86,6 +87,7 @@ function fmtRelTime(iso) {
 /* ── Features & Channels config ────────────────────────────────────── */
 
 const ADDON_TOGGLES = [
+  { key: 'juniors', label: 'Festio Juniors', desc: 'Child drop-off, screening, classrooms, movements and verified pickup.', on: false, settings: [['Open Festio Juniors', '/junior-platform']] },
   { key: 'venueAccess', label: 'Venue Access', desc: 'Zones, multi-zone scans, occupancy analytics.', on: true, settings: [
     ['Zones', '/checkin-redesign?tab=zones'], ['Ticket types', '/checkin-redesign?tab=tickets'],
     ['Assignments', '/checkin-redesign?tab=assign'], ['Rules', '/checkin-redesign?tab=rules'],
@@ -888,6 +890,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
   const [templateTest, setTemplateTest] = useState(null)
   const [templateQuery, setTemplateQuery] = useState('')
   const [broadcastOpen, setBroadcastOpen] = useState(true)
+  const [broadcastAudience, setBroadcastAudience] = useState(searchParams.get('audience') === 'phone-list' ? 'phone-list' : 'guests')
   const [deliveryOpen, setDeliveryOpen] = useState(true)
   const [templatesOpen, setTemplatesOpen] = useState(true)
   const [templateAuditOpen, setTemplateAuditOpen] = useState(false)
@@ -1103,7 +1106,8 @@ function MessagesTab({ notify, onPreview, eventId }) {
       </div>
 
       {broadcastOpen && <div id="broadcast-center-content">
-        <BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />
+        <div className="cm-audience-switch" role="group" aria-label="Message audience"><button type="button" aria-pressed={broadcastAudience==='guests'} onClick={()=>setBroadcastAudience('guests')}>Event guests</button><button type="button" aria-pressed={broadcastAudience==='phone-list'} onClick={()=>setBroadcastAudience('phone-list')}>Upload a phone list</button></div>
+        {broadcastAudience==='guests'?<BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />:<PhoneListMessaging key={eventId} eventId={eventId} />}
       </div>}
 
       <div className="rr-section-title cm-collapsible-title">
@@ -1404,6 +1408,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
 const ROUTE_API_KEY = { invites: 'invite', admission: 'admission', rsvp: 'reminder', approval: 'approval', deliveries: 'logistics' }
 
 const ADDON_FEATURE_KEY = {
+  juniors: 'junior_program_enabled',
   venueAccess: 'venue_access_enabled', seating: 'seating_enabled', partnerPairing: 'partner_pairing_enabled',
   orders: 'menu_enabled', logistics: 'logistics_enabled', registry: 'registry_enabled',
   speakers: 'speaker_enabled', partners: 'partner_enabled', reminders: 'reminders_enabled',
@@ -1914,7 +1919,7 @@ function SettingsTab({ notify, eventId, event, onEventChanged }) {
 
   async function toggleAddon(key, label) {
     const next = !addons[key]
-    if (next && !purchasedAddons.has(ADDON_PLAN_KEY[key])) {
+    if (next && ADDON_PLAN_KEY[key] && !purchasedAddons.has(ADDON_PLAN_KEY[key])) {
       notify(`${label} requires a separate add-on purchase`, true)
       return
     }
@@ -2041,7 +2046,7 @@ function SettingsTab({ notify, eventId, event, onEventChanged }) {
 
       <div className="rr-grid3 cm-toggle-grid">
         {ADDON_TOGGLES.map((a) => {
-          const purchased = purchasedAddons.has(ADDON_PLAN_KEY[a.key])
+          const purchased = !ADDON_PLAN_KEY[a.key] || purchasedAddons.has(ADDON_PLAN_KEY[a.key])
           return <div className="rr-panel cm-toggle-card" key={a.key}>
             <div className="cm-toggle-top">
               <strong>{a.label}</strong>

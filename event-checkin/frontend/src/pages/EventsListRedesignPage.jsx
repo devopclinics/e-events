@@ -129,7 +129,7 @@ export default function EventsListRedesignPage() {
               <div className="ev-row-icon"><Icon name="calendar" size={16} /></div>
               <div className="ev-row-main">
                 <strong>{event.name}</strong>
-                <span>{event.event_date ? new Date(event.event_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}{event.venue_name ? ` · ${event.venue_name}` : ''}</span>
+                <span>{event.setup_preferences?.date_pending ? 'Date to be announced' : event.event_date ? new Date(event.event_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '—'}{event.venue_name ? ` · ${event.venue_name}` : ''}</span>
               </div>
               <span className={`rd-status-chip ${STATUS_BADGE[event.status] || ''}`}>{event.status}</span>
               <div className="ev-row-menu-wrap">
@@ -139,6 +139,7 @@ export default function EventsListRedesignPage() {
                 {openMenuId === event.id && (
                   <div className="ev-row-menu">
                     <button onClick={() => { setOpenMenuId(''); openEvent(event) }}>Open</button>
+                    {user?.is_platform_superadmin && <button onClick={() => navigate(`/events-redesign/${encodeURIComponent(event.id)}/rsvp-preview`)}>{event.status === 'active' && event.rsvp_enabled ? 'Open RSVP page' : 'Open RSVP preview'}</button>}
                     {event.status === 'archived'
                       ? <button onClick={() => { setOpenMenuId(''); unarchiveEvent(event) }}>Unarchive</button>
                       : <button className="ev-danger" onClick={() => { setOpenMenuId(''); setArchiveTarget(event) }}>Archive</button>}

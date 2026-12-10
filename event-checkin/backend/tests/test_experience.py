@@ -10,6 +10,7 @@ from app.models import (
     ConsentForm,
     Event,
     EventAnnouncement,
+    EventUser,
     Gate,
     Guest,
     GuestMenuChoice,
@@ -149,6 +150,13 @@ async def test_staff_can_read_but_not_create_default_workflow(ctx):
         staff = await s.get(User, staff_id)
 
     ctx.login(staff)
+    url = f"/api/events/{ctx.ids['event_a']}/experience/workflows"
+    assert (await ctx.client.get(url)).status_code == 403
+    async with _Session() as s:
+        assignment = await s.scalar(select(EventUser).where(
+            EventUser.event_id == ctx.ids["event_a"], EventUser.user_id == staff_id))
+        assignment.feature_permissions = {"experience": "view"}
+        await s.commit()
     assert (await ctx.client.get(f"/api/events/{ctx.ids['event_a']}/experience/workflows")).status_code == 200
     assert (await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/experience/default-workflow")).status_code == 403
 

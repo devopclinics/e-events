@@ -42,7 +42,7 @@ async def test_shared_media_rejects_other_organizations_and_staff(ctx,stored):
     ctx.login(ctx.ids['user_a']);eid=ctx.ids['event_a']
     asset=(await ctx.client.post(f'/api/events/{eid}/media-library',files={'file':('venue.png',image_bytes(),'image/png')})).json()
     ctx.login(ctx.ids['user_b'])
-    assert (await ctx.client.get(f'/api/events/{eid}/media-library')).status_code==403
+    assert (await ctx.client.get(f'/api/events/{eid}/media-library')).status_code==404
     async with _Session() as db:
         event=Event(org_id=ctx.ids['org_b'],name='Other org',couples_name='Team',event_date=datetime(2027,1,1),checkin_base_url='http://x');db.add(event);await db.commit();other=event.id
     assert (await ctx.client.patch(f'/api/events/{other}/media-library/{asset["id"]}',json={'title':'stolen'})).status_code==404

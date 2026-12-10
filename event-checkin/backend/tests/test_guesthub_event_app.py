@@ -16,6 +16,7 @@ def test_five_layouts_and_invalid_setting():
 async def setup(ctx):
     async with _Session() as db:
         event = await db.get(Event, ctx.ids['event_a'])
+        event.status = 'active'  # Public GuestHub requires an explicitly published event.
         event.guest_hub_layout = 'app'
         event.junior_guardian_handoff_enabled = True
         parent = (await db.execute(select(Guest).where(Guest.event_id == event.id))).scalars().first()

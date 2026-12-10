@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy import select
 from app.config import settings
-from app.models import Guest, TicketType
+from app.models import Event, Guest, TicketType
 from conftest import _Session
 
 
@@ -55,6 +55,10 @@ async def test_paid_invitation_transfer_and_rsvp_guard(ctx, monkeypatch):
     monkeypatch.setattr(settings, "ticketing_internal_token", "ticketing-test-secret")
     headers={"X-Internal-Token":"ticketing-test-secret"}
     event_id=ctx.ids["event_a"]
+    async with _Session() as db:
+        event=await db.get(Event,event_id)
+        event.status='active'
+        await db.commit()
     body={"order_id":"invitation-order", "event_id":event_id,"buyer_email":"buyer@example.com",
           "delivery_settings":{"invitation_opening_enabled":True,"email_enabled":False},
           "attendees":[{"first_name":"Amina","last_name":"Idris","product_name":"Admission"}]}

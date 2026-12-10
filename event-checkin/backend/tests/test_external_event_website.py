@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 from app.schemas import EventUpdate
-from app.models import Guest
+from app.models import Event, Guest
 from conftest import _Session
 
 @pytest.mark.parametrize('url', [42, {}, 'javascript:alert(1)', 'data:text/html,x', '//evil.example', 'https://user:secret@example.org', 'https://example.org\\evil', 'https://example.org/\nfoo'])
@@ -21,6 +21,8 @@ async def test_save_guest_exposure_clear_and_tenant_isolation(ctx):
     assert response.status_code==200,response.text
     assert response.json()['external_website_url']=='https://convention.example/'
     async with _Session() as db:
+        event=await db.get(Event,event_id)
+        event.status='active'
         guest=Guest(event_id=event_id,first_name='Website',last_name='test',invite_token='website-link-test',qr_token='website-pass-test')
         db.add(guest);await db.commit()
     invite=await ctx.client.get('/api/invite/token/website-link-test')

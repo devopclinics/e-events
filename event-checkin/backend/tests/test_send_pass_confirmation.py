@@ -17,6 +17,7 @@ async def prepare(ctx, monkeypatch, mode='open', reachable=True):
     monkeypatch.setattr(routes, 'recipient_allowed', lambda *a, **k: True)
     async with _Session() as db:
         event = await db.get(Event, ctx.ids['event_a'])
+        event.status='active'  # Sending a pass does not bypass publication.
         event.invite_mode=mode;event.rsvp_enabled=True;event.guest_hub_layout="app"
         guest=await db.scalar(select(Guest).where(Guest.event_id==event.id))
         guest.rsvp_status='invited';guest.qr_generated_at=datetime.utcnow()

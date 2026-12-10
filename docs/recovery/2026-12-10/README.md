@@ -25,5 +25,25 @@ reviewed image references in festio-infra. Argo CD watches infrastructure main.
 An application-source push alone does not change production image references.
 
 GitHub workflows are retained outside the executable workflow directory, in
-.github/disabled-workflows. Repository-wide Actions disablement requires authenticated settings
-access and must be verified separately.
+.github/disabled-workflows. The repository owner confirmed disabling Actions in both e-events and festio-infra
+repository settings during this consolidation. Settings were not independently
+read through an authenticated API in this session.
+
+## Local checks
+
+- Frontend: 436 tests passed; production build and postbuild generators passed.
+- Local release tooling: 50 tests and 462 subtests passed.
+- Infrastructure: 3 tests passed; local checkout is synchronized with remote main.
+- Backend: initial full sweep had 2,141 passes, 13 failures, 2 skips, and 1 expected
+  failure. All 13 failures came from older publication/permission test setups.
+  Corrected only those fixtures and expectations, then reran the affected modules
+  plus publication, staff-access, and certificate protections: 131 passed,
+  1 expected failure, and 4 subtests passed. The whole backend suite was not
+  rerun after these test-only corrections.
+
+Production references were read from Kubernetes and their source commits are
+all ancestors of this consolidation: a632611 (backend/frontend), 1fb4e97
+(dashboard), 7da3c19 (design), 31442c1 (engagement), b0eb831 (Festiome),
+0c20c92 (marketing), 3a6c27f (messaging/setup), 5e31d96 (public site),
+c56ded6 (support), and 4bc0446 (ticketing). The planner image uses version
+4.0.27, which is retained from the existing application history.

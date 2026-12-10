@@ -56,7 +56,7 @@ async def test_short_live_join_code_is_stable_resolvable_and_authorized(ctx, mon
 
     ctx.login(ctx.ids["user_b"])
     forbidden = await ctx.client.get(f"/api/events/{event_id}/live/join-info")
-    assert forbidden.status_code == 403
+    assert forbidden.status_code == 404  # Foreign events are not discoverable.
 
     missing = await ctx.client.get("/api/events/live/join/ABC")
     assert missing.status_code == 404

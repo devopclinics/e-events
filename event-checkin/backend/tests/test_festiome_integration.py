@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.main import app
-from app.models import Event, FestioMeOutbox, Guest
+from app.models import Event, EventUser, FestioMeOutbox, Guest
 from app.database import get_db
 from conftest import _Session
 
@@ -180,12 +180,20 @@ async def test_official_token_reconciles_event_group_membership(ctx, monkeypatch
     ctx.login(official_user)
     token = await ctx.client.post("/api/auth/festiome-token")
     assert token.status_code == 200
+    assert fake.upserted_users == []  # Assignment alone grants no community access.
+    async with _Session() as s:
+        assignment = await s.scalar(select(EventUser).where(
+            EventUser.event_id == event_id, EventUser.user_id == official["id"]))
+        assignment.feature_permissions = {"festiome": "view"}
+        await s.commit()
+    token = await ctx.client.post("/api/auth/festiome-token")
+    assert token.status_code == 200
     assert fake.upserted_users == [{
         "event_id": event_id,
         "subject": official["id"],
         "name": "Official Chat",
         "email": "official-chat@a.com",
-        "role": "member",
+        "role": "readonly",
     }]
 
 

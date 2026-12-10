@@ -1,0 +1,379 @@
+"""Default-OFF, event-scoped organizer journey. No transport or historical backfill.
+
+Only authenticated backend adapters may submit evidence. Aggregate state is
+derived from immutable receipts, never the legacy Lead.stage label. Anonymous
+conversation state is deliberately owned by a different module.
+"""
+from datetime import datetime, timezone, timedelta
+from hashlib import sha256
+import json
+import os
+import uuid
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import HTTPException
+from sqlalchemy import String, DateTime, JSON, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class JourneyBase(DeclarativeBase):
+    pass
+
+
+class Cohort(JourneyBase):
+    __tablename__ = "organizer_journey_cohorts"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    accounts: Mapped[list] = mapped_column(JSON)
+    launch_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AccountAuthority(JourneyBase):
+    __tablename__ = "organizer_journey_authority"
+    account_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    cohort_id: Mapped[str] = mapped_column(String(80))
+    owner: Mapped[bool] = mapped_column(default=False)
+    owner_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    registered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EventJourney(JourneyBase):
+    __tablename__ = "organizer_journey_events"
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    org_id: Mapped[str] = mapped_column(String(36), index=True)
+    account_id: Mapped[str] = mapped_column(String(128), index=True)
+    cohort_id: Mapped[str] = mapped_column(String(80), index=True)
+    event_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    event_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    event_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(80), default="UTC")
+    use_case: Mapped[str] = mapped_column(String(80), default="general")
+
+
+class JourneyReceipt(JourneyBase):
+    __tablename__ = "organizer_journey_receipts"
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    event_id: Mapped[str] = mapped_column(String(36), index=True)
+    account_id: Mapped[str] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(48), index=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    mode: Mapped[str] = mapped_column(String(20))
+    evidence: Mapped[dict] = mapped_column(JSON)
+
+
+KINDS = frozenset({
+    "event_created", "feature_configured", "readiness_assessed", "rehearsal_passed",
+    "launch_authorized", "guest_imported", "invitation_delivered", "rsvp_confirmed",
+    "checkin_succeeded", "event_completed", "event_cancelled", "repeat_event_created",
+    "organizer_purchase", "subscription_started", "subscription_renewed",
+    "attendee_ticket_sale", "owner_asserted", "owner_revoked",
+})
+REAL_VALUE = {"rsvp_confirmed", "checkin_succeeded"}
+REVENUE = {"organizer_purchase", "subscription_started", "subscription_renewed", "attendee_ticket_sale"}
+SOURCE_PROOFS = {
+    "guest_imported": "committed_guest_import",
+    "invitation_delivered": "verified_invitation_delivery",
+    "rsvp_confirmed": "committed_rsvp",
+    "checkin_succeeded": "committed_admission",
+    "event_completed": "confirmed_event_completion",
+    "repeat_event_created": "committed_repeat_event",
+    "event_cancelled": "committed_event_cancellation",
+    "organizer_purchase": "verified_organizer_payment",
+    "subscription_started": "verified_subscription_start",
+    "subscription_renewed": "verified_subscription_renewal",
+    "attendee_ticket_sale": "verified_attendee_order",
+}
+# These are the same recipe keys used by guideChecklists.mjs. The browser
+# imports the existing checklist text; this service never declares a test done.
+REQUIRED_TASKS = ("audience", "rsvp", "design", "invitation", "checkin")
+
+
+def enabled(name="MARKETING_ORGANIZER_JOURNEY_ENABLED"):
+    return os.getenv(name, "false").lower() in {"true", "1", "yes"}
+
+
+def moment(value):
+    try:
+        if isinstance(value, str):
+            if not (value.endswith("Z") or "+" in value[10:] or "-" in value[10:]):
+                return None
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if not isinstance(value, datetime):
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    except (ValueError, TypeError):
+        return None
+
+
+def fingerprint(value):
+    try:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (ValueError, TypeError):
+        raise HTTPException(400, "Invalid canonical journey payload")
+    return sha256(raw.encode()).hexdigest()
+
+
+def require_identifier(value, label, limit=128):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise HTTPException(400, f"Invalid {label}")
+    return value
+
+
+def configure_cohort(db, cohort_id, accounts, launch_at, now):
+    """Explicit approval/configuration action only. Never admit the next ten."""
+    require_identifier(cohort_id, "cohort", 80)
+    launch = moment(launch_at)
+    if (not launch or not isinstance(accounts, list) or not 1 <= len(accounts) <= 10
+            or any(not isinstance(x, str) or not x.strip() or len(x) > 128 for x in accounts)
+            or len(set(accounts)) != len(accounts)):
+        raise HTTPException(400, "Explicit 1-10 accounts and timezone-qualified launch required")
+    digest = fingerprint({"accounts": sorted(accounts), "launch_at": launch.isoformat()})
+    old = db.get(Cohort, cohort_id)
+    if old:
+        if old.fingerprint != digest:
+            raise HTTPException(409, "Cohort membership and launch are immutable")
+        return old
+    row = Cohort(id=cohort_id, fingerprint=digest, accounts=sorted(accounts), launch_at=launch, created_at=now)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def validate_event(body, cohort, now):
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Journey evidence must be an object")
+    for field, limit in [("event_id", 36), ("org_id", 36), ("account_id", 128), ("event_key", 128)]:
+        require_identifier(body.get(field), field, limit)
+    kind = body.get("kind")
+    if kind not in KINDS or body.get("mode") not in {"unclassified", "rehearsal", "live"}:
+        raise HTTPException(400, "Invalid journey milestone or classification")
+    when, created = moment(body.get("occurred_at")), moment(body.get("event_created_at"))
+    registered, verified = moment(body.get("account_registered_at")), moment(body.get("email_verified_at"))
+    if (body["account_id"] not in cohort.accounts or not when or not created
+            or when < moment(cohort.launch_at) or created < moment(cohort.launch_at)
+            or when > now + timedelta(seconds=30) or created > when
+            or not registered or registered < moment(cohort.launch_at) or registered > when
+            or not verified or verified < registered or verified > when):
+        raise HTTPException(409, "Outside the explicit new-account/event evidence boundary")
+    if type(body.get("organizer_owner")) is not bool:
+        raise HTTPException(400, "Source ownership assertion is required")
+    evidence = body.get("evidence")
+    if not isinstance(evidence, dict) or len(json.dumps(evidence)) > 8000:
+        raise HTTPException(400, "Bounded evidence required")
+    if kind in SOURCE_PROOFS:
+        if evidence.get("source") != SOURCE_PROOFS[kind] or not evidence.get("entity_key"):
+            raise HTTPException(400, "Authoritative committed/provider evidence required")
+    if kind == "readiness_assessed":
+        checks = evidence.get("checks")
+        if not isinstance(checks, dict) or any(k not in REQUIRED_TASKS for k in checks):
+            raise HTTPException(400, "Known guide readiness checks required")
+        if any(v not in ("ready", "missing", "unknown", "not_applicable") for v in checks.values()):
+            raise HTTPException(400, "Unknown prerequisites cannot be ready")
+    if kind == "rehearsal_passed":
+        if (body["mode"] != "rehearsal" or evidence.get("source") != "verified_rehearsal"
+                or not isinstance(evidence.get("proof_ids"), list) or not evidence["proof_ids"]):
+            raise HTTPException(400, "Named rehearsal proofs are required")
+    if kind == "launch_authorized":
+        checks = evidence.get("checks")
+        if (body["mode"] != "live" or evidence.get("source") != "verified_launch"
+                or not isinstance(checks, dict)
+                or any(checks.get(task) not in ("ready", "not_applicable") for task in REQUIRED_TASKS)
+                or not evidence.get("rehearsal_ids")):
+            raise HTTPException(409, "Known readiness and completed rehearsal required before live launch")
+    if kind in REVENUE:
+        if type(evidence.get("amount_minor")) is not int or evidence["amount_minor"] < 0:
+            raise HTTPException(400, "Nonnegative minor-unit revenue required")
+        if not isinstance(evidence.get("currency"), str) or len(evidence["currency"]) != 3:
+            raise HTTPException(400, "Explicit currency required")
+    zone = body.get("timezone") or "UTC"
+    try:
+        ZoneInfo(zone)
+    except (ValueError, ZoneInfoNotFoundError, TypeError):
+        raise HTTPException(400, "Valid event timezone required")
+    return when, created, registered, verified, zone
+
+
+def ingest(db, body, now, *, gate=True):
+    """The caller authenticates the backend service; commit with its receipt."""
+    if gate and not enabled():
+        raise HTTPException(503, "Organizer journey processing is disabled")
+    require_identifier(body.get("cohort_id"), "cohort", 80)
+    cohort = db.get(Cohort, body["cohort_id"])
+    if not cohort:
+        raise HTTPException(503, "Approved immutable cohort is not configured")
+    digest = fingerprint(body)
+    prior = db.get(JourneyReceipt, body.get("event_key"))
+    if prior:
+        if prior.digest != digest:
+            raise HTTPException(409, "Journey event key already used for different content")
+        return {"duplicate": True, "event_id": prior.event_id}
+    when, created, registered, verified, zone = validate_event(body, cohort, now)
+    row = db.get(EventJourney, body["event_id"])
+    if row and (row.org_id, row.account_id, row.cohort_id) != (body["org_id"], body["account_id"], cohort.id):
+        raise HTTPException(409, "Event belongs to another organization/account/cohort")
+    if row and moment(row.event_created_at) != created:
+        raise HTTPException(409, "Conflicting source event creation time")
+    if row is None:
+        row = EventJourney(event_id=body["event_id"], org_id=body["org_id"],
+            account_id=body["account_id"], cohort_id=cohort.id, event_created_at=created)
+        db.add(row)
+    # Event metadata is versioned in receipts; late metadata cannot overwrite a
+    # newer event date. snapshot() chooses the newest metadata receipt.
+    authority = db.get(AccountAuthority, body["account_id"])
+    if authority and authority.cohort_id != cohort.id:
+        raise HTTPException(409, "Account is pinned to a different cohort")
+    if authority and authority.registered_at is not None and moment(authority.registered_at) != registered:
+        raise HTTPException(409, "Source account creation time is immutable")
+    if authority is None:
+        authority = AccountAuthority(account_id=body["account_id"], cohort_id=cohort.id)
+        db.add(authority)
+    owner = body["organizer_owner"] and body["kind"] != "owner_revoked"
+    at = moment(authority.owner_at)
+    if at is None or when > at or (when == at and not owner):
+        authority.owner, authority.owner_at = owner, when
+    authority.registered_at = registered
+    authority.verified_at = max(moment(authority.verified_at), verified) if authority.verified_at else verified
+    if body["kind"] == "repeat_event_created":
+        previous_id = body["evidence"].get("previous_event_id")
+        previous = db.get(EventJourney, previous_id) if isinstance(previous_id, str) else None
+        if not previous or (previous.org_id, previous.account_id) != (row.org_id, row.account_id):
+            raise HTTPException(409, "Repeat event requires the same verified owner/organization")
+        previous_state = snapshot(db, previous_id, row.account_id, row.org_id, now)
+        if not previous_state["completed"] or previous_state["cancelled"]:
+            raise HTTPException(409, "Previous event completion is not proven")
+    db.add(JourneyReceipt(id=body["event_key"], digest=digest, event_id=row.event_id,
+        account_id=row.account_id, kind=body["kind"], occurred_at=when, mode=body["mode"],
+        evidence={**body["evidence"], "_date": body.get("event_date"),
+                  "_end": body.get("event_end_at"), "_timezone": zone,
+                  "_use_case": str(body.get("use_case") or "general")[:80]}))
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        old = db.get(JourneyReceipt, body["event_key"])
+        if old and old.digest == digest:
+            return {"duplicate": True, "event_id": old.event_id}
+        raise HTTPException(409, "Concurrent conflicting journey evidence")
+    return {"duplicate": False, "event_id": row.event_id}
+
+
+def snapshot(db, event_id, account_id, org_id, now):
+    row = db.get(EventJourney, event_id)
+    if not row or (row.account_id, row.org_id) != (account_id, org_id):
+        raise HTTPException(404, "Journey not found")
+    receipts = list(db.scalars(select(JourneyReceipt).where(JourneyReceipt.event_id == event_id)
+        .order_by(JourneyReceipt.occurred_at, JourneyReceipt.id)))
+    authority = db.get(AccountAuthority, account_id)
+    newest = receipts[-1] if receipts else None
+    metadata = newest.evidence if newest else {}
+    readiness = next((r for r in reversed(receipts) if r.kind == "readiness_assessed"), None)
+    checks = readiness.evidence.get("checks", {}) if readiness else {}
+    configured = any(r.kind == "feature_configured" for r in receipts)
+    rehearsed = any(r.kind == "rehearsal_passed" and r.mode == "rehearsal" for r in receipts)
+    launched = [r for r in receipts if r.kind == "launch_authorized" and r.mode == "live"]
+    live_since = moment(launched[0].occurred_at) if launched else None
+    cancelled = any(r.kind == "event_cancelled" for r in receipts)
+    real = [r for r in receipts if r.mode == "live" and live_since is not None
+            and moment(r.occurred_at) >= live_since]
+    first = next((r for r in real if r.kind in REAL_VALUE), None)
+    completed = any(r.kind == "event_completed" for r in real) and not cancelled
+    ready = bool(checks) and all(checks.get(task) in ("ready", "not_applicable") for task in REQUIRED_TASKS)
+    kinds = {r.kind for r in real}
+    state = {"event_id": event_id, "org_id": org_id, "account_id": account_id,
+        "cohort_id": row.cohort_id, "owner_active": bool(authority and authority.owner),
+        "feature_configured": configured, "readiness": checks, "ready_to_invite": ready,
+        "rehearsal_passed": rehearsed, "launched": bool(launched),
+        "first_value": bool(first), "first_value_kind": first.kind if first else None,
+        "completed": completed, "cancelled": cancelled, "observed_kinds": sorted(kinds),
+        "event_date": metadata.get("_date"), "event_end_at": metadata.get("_end"),
+        "timezone": metadata.get("_timezone") or "UTC", "use_case": metadata.get("_use_case") or "general",
+        "evidence_count": len(receipts)}
+    state["next_step"] = next_step(state, now)
+    return state
+
+
+def destination(event_id, task):
+    # Only a private same-origin destination; authentication and org checks
+    # remain required on the page and backend. Never accept an arbitrary URL.
+    try:
+        uuid.UUID(event_id)
+    except (ValueError, AttributeError):
+        raise HTTPException(400, "Invalid event destination")
+    allowed = set(REQUIRED_TASKS) | {"overview", "rehearsal", "launch", "results", "next_event", "support"}
+    if task not in allowed:
+        raise HTTPException(400, "Invalid journey task")
+    return "/organizer-journey/" + event_id + "?" + urlencode({"task": task})
+
+
+def next_step(state, now):
+    if not state["owner_active"]:
+        return {"task": "support", "reason": "ownership_not_current", "send_eligible": False}
+    if state["cancelled"]:
+        return {"task": "overview", "reason": "event_cancelled", "send_eligible": False}
+    if state["completed"]:
+        return {"task": "results", "reason": "review_results", "category": "post_event", "send_eligible": False}
+    end = moment(state.get("event_end_at"))
+    if end and end < now and not state["completed"]:
+        return {"task": "overview", "reason": "completion_not_confirmed", "send_eligible": False}
+    for task in REQUIRED_TASKS:
+        if state["readiness"].get(task) not in ("ready", "not_applicable"):
+            return {"task": task, "reason": "prerequisite_unknown" if task not in state["readiness"] or state["readiness"].get(task) == "unknown" else "prerequisite_missing",
+                    "send_eligible": True, "url": destination(state["event_id"], task)}
+    if not state["rehearsal_passed"]:
+        task, reason = "rehearsal", "perform_safe_rehearsal"
+    elif not state["launched"]:
+        task, reason = "launch", "confirm_live_launch"
+    elif not state["first_value"]:
+        task, reason = "invitation", "await_first_real_guest_interaction"
+    else:
+        task, reason = "checkin", "prepare_event_day"
+    return {"task": task, "reason": reason, "send_eligible": True,
+            "url": destination(state["event_id"], task)}
+
+
+def metrics(db, cohort_id, now):
+    cohort = db.get(Cohort, cohort_id)
+    if not cohort:
+        raise HTTPException(404, "Cohort not found")
+    events = list(db.scalars(select(EventJourney).where(EventJourney.cohort_id == cohort_id)))
+    states = [snapshot(db, e.event_id, e.account_id, e.org_id, now) for e in events]
+    def rate(flag):
+        numerator = sum(bool(s[flag]) for s in states)
+        return {"numerator": numerator, "denominator": len(states),
+                "ratio": numerator / len(states) if states else None}
+    revenue = {}
+    for event in events:
+        for r in db.scalars(select(JourneyReceipt).where(JourneyReceipt.event_id == event.event_id,
+                                                        JourneyReceipt.kind.in_(REVENUE))):
+            # Test/free orders never become organizer acquisition revenue.
+            key = r.kind + ":" + r.evidence["currency"]
+            bucket = revenue.setdefault(key, {"paid_count": 0, "free_count": 0, "amount_minor": 0})
+            if r.mode != "live":
+                continue
+            amount = r.evidence["amount_minor"]
+            bucket["paid_count" if amount else "free_count"] += 1
+            bucket["amount_minor"] += amount
+    return {"cohort_id": cohort_id, "immutable_account_denominator": len(cohort.accounts),
+            "observed_event_denominator": len(events),
+            "observed_account_numerator": len({e.account_id for e in events}),
+            "ready_to_invite": rate("ready_to_invite"), "rehearsal": rate("rehearsal_passed"),
+            "first_value": rate("first_value"), "completed": rate("completed"),
+            "cancelled": rate("cancelled"), "revenue_by_type_and_currency": revenue,
+            "legacy_activated_is_first_value": False, "historical_enrollment": False}
+
+
+def reconcile_legacy(legacy_rows, proven_states):
+    """Read-only proposal. Legacy activated never changes a lead or enrolls it."""
+    proven = {s["account_id"] for s in proven_states if s.get("first_value")}
+    rows = [{"lead_id": row["id"], "legacy_stage": row.get("stage"),
+             "proven_first_value": row.get("account_id") in proven,
+             "action": "report_only_no_state_change"}
+            for row in legacy_rows if row.get("stage") == "activated"]
+    return {"rows": rows, "legacy_activated_denominator": len(rows),
+            "proven_first_value_numerator": sum(row["proven_first_value"] for row in rows),
+            "historical_enrollment": False, "writes_performed": False}

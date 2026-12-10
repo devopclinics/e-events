@@ -1,0 +1,85 @@
+diff --git a/event-checkin/frontend/src/pages/EventResultsRedesignPage.css b/event-checkin/frontend/src/pages/EventResultsRedesignPage.css
+index ccce688..4b08c82 100644
+--- a/event-checkin/frontend/src/pages/EventResultsRedesignPage.css
++++ b/event-checkin/frontend/src/pages/EventResultsRedesignPage.css
+@@ -470,0 +471,60 @@
++
++/* Report layout follows all screen breakpoints so paper never inherits mobile navigation. */
++.er-print-heading { display: none; }
++@media print {
++  @page festio-results { size: A4 portrait; margin: 12mm; }
++  .er-results-shell { page: festio-results; }
++  html:has(.er-results-shell), body:has(.er-results-shell) { height: auto !important; overflow: visible !important; background: #fff !important; }
++  .admin-redesign:has(.er-results-shell) {
++    --ink: #142c38; --muted: #48616c; --faint: #526976;
++    --surface: #fff; --surface-2: #f0f6f8; --surface-3: #e4eef1;
++    --line: #cfdee4; --line-soft: #e3edf0; --teal: #087e83; --teal-soft: #e5f5f3;
++    --success: #18734b; --success-soft: #e8f5ed; --warning: #925709; --warning-soft: #fff3d9;
++    --danger: #b13844; --danger-soft: #fcecef;
++    color: var(--ink); background: #fff !important; font-family: Arial, sans-serif;
++    -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
++  }
++  .admin-redesign:has(.er-results-shell) * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
++  body:has(.er-results-shell) :is(.rr-topbar, .rr-sidebar, .rr-topbar-drawer, .rd-mockflag, .guide-return, .er-results-sidebar, .er-scope-bar, .er-tabs, .er-ops-quick-actions, .er-ops-hero-controls, .er-ops-rail-action, .er-ops-refresh, .er-ops-hero, .festio-chat-launcher, #festio-chat-panel, .fwc-root) { display: none !important; }
++  .er-results-content :is(button, select, input), .er-results-pagehead { display: none !important; }
++  .rr-body:has(.er-results-shell), .rr-main:has(.er-results-shell), .er-results-shell, .er-results-content {
++    display: block !important; width: auto !important; max-width: none !important; min-height: 0 !important;
++    margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: visible !important;
++    background: #fff !important; transform: none !important;
++  }
++  .er-print-heading { display: block; padding: 20px 24px; margin-bottom: 20px; background: #103f4c; color: #fff; border-top: 5px solid #dca34c; border-radius: 0 0 12px 12px; break-inside: avoid; }
++  .er-print-brand { font-size: 17px; font-weight: 800; letter-spacing: 3px; color: #fff; }
++  .er-print-brand span { margin-left: 12px; color: #9cddd7; font-size: 8px; letter-spacing: 2px; }
++  .er-print-heading h1 { margin: 18px 0 5px; font: 700 25px/1.2 Georgia, serif; color: #fff; overflow-wrap: anywhere; }
++  .er-print-heading p { margin: 0 0 16px; font-size: 12px; color: #f4c77e; }
++  .er-print-meta { display: grid; gap: 5px; padding-top: 12px; border-top: 1px solid #527882; color: #dcecf0; font-size: 8px; line-height: 1.5; }
++  .er-whole-kpis, .er-executive-kpis, .er-ops-kpis { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 9px !important; }
++  .er-whole-kpis > article, .er-executive-kpis > *, .er-ops-metric { padding: 13px !important; border: 1px solid #c8dfdf !important; border-top: 3px solid #087e83 !important; background: #eef8f7 !important; border-radius: 8px !important; box-shadow: none !important; break-inside: avoid; }
++  .er-whole-kpis > article:nth-child(3n+2) { background: #edf3fc !important; border-color: #d2dff1 !important; border-top-color: #4971b0 !important; }
++  .er-whole-kpis > article:nth-child(3n) { background: #fff6e7 !important; border-color: #ecdcbc !important; border-top-color: #be8532 !important; }
++  .er-whole-kpis strong { color: #123b47 !important; font-size: 26px !important; }
++  .er-whole-kpis :is(span, small) { color: #405a65 !important; line-height: 1.4; }
++  .er-whole-label { margin: 16px 0 10px; }
++  .er-whole-notice { padding: 10px 12px; background: #f2f6f8; border-left: 3px solid #8ba8b4; color: #405a65; font-size: 9px; line-height: 1.5; }
++  .er-ops-hero { margin: 18px 0 12px; padding: 14px; background: #103f4c !important; color: #fff !important; box-shadow: none; break-inside: avoid; }
++  .er-ops-event-title h1 { white-space: normal !important; color: #fff !important; font-size: 17px; }
++  .er-ops-dashboard { display: block !important; }
++  .er-ops-rail { display: none !important; }
++  .er-ops-live-mini { display: none !important; }
++  .er-ops-top-grid, .er-ops-bottom-grid, .er-executive-grid { display: block !important; }
++  .er-service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
++  .er-ops-panel, .er-summary-card, .er-service-card, .er-results-record-panel { margin-bottom: 12px; border: 1px solid #cfdee4 !important; border-radius: 9px; box-shadow: none !important; overflow: visible !important; break-inside: avoid; }
++  .er-ops-panel-head, .er-summary-card-head { background: #edf5f6; padding: 11px 14px; border-bottom: 1px solid #cfdee4; }
++  .er-ops-panel-head h2, .er-summary-card-head h3 { color: #103f4c; font-size: 13px; }
++  .er-ops-panel-body { padding: 12px 14px; }
++  .er-ops-arrival-panel, .er-ops-alerts-card { min-height: 0 !important; }
++  .er-ops-alert-list { display: block !important; }
++  .er-ops-alert-list button { display: flex !important; pointer-events: none; }
++  .er-ops-alert-list button > svg:last-child { display: none; }
++  .er-ops-activity-list { max-height: none !important; overflow: visible !important; }
++  .er-results-content :is(h2, h3, .er-whole-label) { break-after: avoid; }
++  .er-results-content :is(tr, .er-checkin-row, .er-whole-action) { break-inside: avoid; }
++  .er-results-content table { width: 100%; table-layout: fixed; }
++  .er-results-content :is(td, th) { overflow-wrap: anywhere; }
++  .er-results-content a { color: inherit; text-decoration: none; }
++}
+diff --git a/event-checkin/frontend/src/pages/EventResultsRedesignPage.jsx b/event-checkin/frontend/src/pages/EventResultsRedesignPage.jsx
+index 92c40fe..db9f7fb 100644
+--- a/event-checkin/frontend/src/pages/EventResultsRedesignPage.jsx
++++ b/event-checkin/frontend/src/pages/EventResultsRedesignPage.jsx
+@@ -149,0 +150,13 @@ function ResultsSidebar({ event, activeView, onChange, exceptionCount }) {
++export function ResultsPrintHeader({ event, title, updatedAt, day, zone }) {
++  return (<header className="er-print-heading">
++              <div className="er-print-brand">FESTIO <span>EVENT INTELLIGENCE</span></div>
++              <h1>{event?.name || 'Event report'}</h1>
++              <p>{title || 'Event results'}</p>
++              <div className="er-print-meta">
++                <span>{fmtEventDate(event)}{event?.venue_name ? ` · ${event.venue_name}` : ''}</span>
++                <span>Report snapshot · {updatedAt ? updatedAt.toLocaleString('en-GB', { timeZone: event?.timezone || 'UTC', dateStyle: 'medium', timeStyle: 'short' }) : 'Latest available data'} · {event?.timezone || 'UTC'}</span>
++                <span>Operational scope: {day ? fmtDay(day) : 'All event dates'} · {zone || 'All zones'}</span>
++              </div>
++            </header>)
++}
++
+@@ -837,0 +851 @@ export default function EventResultsRedesignPage() {
++            <ResultsPrintHeader event={event} title={VIEW_META[activeView]?.[0]} updatedAt={updatedAt} day={day} zone={zones.find(z => z.id === venueId)?.name} />

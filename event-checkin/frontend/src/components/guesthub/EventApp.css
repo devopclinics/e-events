@@ -1722,3 +1722,6 @@
 .fh-event-app[data-brand-reading="conference"] .date-art {background:var(--mint);color:var(--ink)}
 .fh-event-app .greeting>.status[data-registration="pending"] {background:var(--warm-bg);color:var(--warm-ink)}
 .fh-event-app .greeting>.status[data-registration="confirmed"] {background:#e5f3ec;color:#20553d}
+
+.fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar{background:#a52f26;color:#fff6df;border-bottom:1px solid #d9ae62}
+.fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar .event-name,.fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar .event-sub,.fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar .icon-button{color:#fff6df}

@@ -33,3 +33,19 @@
 .rsvp-draft-tools{border:1px solid #c8dbd4;border-radius:10px;padding:14px;background:#f0f7f3}
 .rsvp-draft-tools>div{display:flex;gap:10px;flex-wrap:wrap}.rsvp-draft-tools button{border:1px solid #b8d0c5;background:white;border-radius:6px;padding:8px 12px;font-size:13px;font-weight:700;color:#153e34;min-height:40px}.rsvp-draft-tools p{font-size:12px;line-height:1.6;margin:9px 0 0;color:#40594d}.rsvp-draft-tools p[role=status]{font-weight:700}
 .rsvp-welcome .rw-footer a{display:inline-block;margin-left:15px;text-decoration:underline;text-underline-offset:3px}
+
+/* Official Readiness Lab flyer palette; keep other event templates untouched. */
+.rsvp-welcome.rw-flyer.rw-register-page{background:#f7ecd2;color:#183f32}
+.rsvp-welcome.rw-flyer .rw-site>.rw-topbar{background:#a52f26;color:#fff6df;border-bottom:1px solid #d9ae62}
+.rsvp-welcome.rw-flyer.rw-register-page .rw-registration{background:linear-gradient(90deg,#a52f26 38.68%,#fff6df 38.68%)}
+.rsvp-welcome.rw-flyer.rw-register-page .rw-registration-story{background:linear-gradient(155deg,#9e2b25,#c7482f);color:#fff6df}
+.rsvp-welcome.rw-flyer.rw-register-page .rw-registration-workspace,.rsvp-welcome.rw-flyer.rw-register-page .rw-registration-content{background:#fff6df;color:#183f32}
+.rsvp-welcome.rw-flyer [aria-labelledby=invitation-access-title]{background:#fffaf0;border-color:#dfcda4;color:#183f32}
+.rsvp-welcome.rw-flyer #invitation-access-title{color:#183f32}
+.rsvp-welcome.rw-flyer #invitation-contact{background:#fffdf7;border-color:#cdb987;color:#183f32}
+.rsvp-welcome.rw-flyer #invitation-contact:focus{outline:2px solid #a52f26;outline-offset:2px}
+.rsvp-welcome.rw-flyer [aria-labelledby=invitation-access-title] button[type=submit],.rsvp-welcome.rw-flyer .gh-cta{background:#183f32;color:#fff6df}
+.rsvp-welcome.rw-flyer [aria-labelledby=invitation-access-title] [role=status],.rsvp-welcome.rw-flyer .rsvp-draft-tools{background:#f7e9c7;border-color:#dfcda4;color:#183f32}
+.rsvp-welcome.rw-flyer .adult-learning-form input,.rsvp-welcome.rw-flyer .adult-learning-form select,.rsvp-welcome.rw-flyer .adult-learning-form textarea{accent-color:#183f32}
+@media(max-width:1000px){.rsvp-welcome.rw-flyer.rw-register-page .rw-registration{background:linear-gradient(90deg,#a52f26 38.1%,#fff6df 38.1%)}}
+@media(max-width:760px){.rsvp-welcome.rw-flyer.rw-register-page .rw-registration{background:#fff6df}}

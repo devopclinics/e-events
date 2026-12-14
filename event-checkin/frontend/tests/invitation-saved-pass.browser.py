@@ -32,7 +32,7 @@ with sync_playwright() as p:
    page.goto(base+'/rsvp/fixture-share#/rsvp/register',wait_until='domcontentloaded')
    field=page.get_by_label('Invited phone number or email',exact=True);expect(field).to_be_visible()
    assert page.get_by_text('Open your personal GuestHub',exact=True).count()==0
-   assert page.locator('.rw-topbar').evaluate('(e)=>getComputedStyle(e).backgroundColor')=='rgb(24, 63, 50)'
+   assert page.locator('.rw-topbar').evaluate('(e)=>getComputedStyle(e).backgroundColor')=='rgb(165, 47, 38)'
    assert page.locator('.rw-footer').evaluate('(e)=>getComputedStyle(e).backgroundColor')=='rgb(24, 63, 50)'
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
    field.fill('+18327941707');page.get_by_role('button',name='Send my registration link',exact=True).click();expect(page.get_by_role('status')).to_contain_text('on the list')

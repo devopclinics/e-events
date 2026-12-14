@@ -54,6 +54,11 @@ export function appearanceTokens(id, colors = {}, options = {}) {
       '--on-sidebar':'#ffffff', '--sidebar-muted':'#ded0e5', '--hero-muted':'#e8dced',
       '--scheme':'light', '--brand-reading':'conference'});
   }
+  if (id === 'event' && options.readinessFlyer) Object.assign(tokens, {
+    '--mint':'#f7e9c7','--line':'#dfcda4','--muted':'#6c604a',
+    '--blue-bg':'#f7e9c7','--blue-ink':'#183f32','--lilac-bg':'#f9e5d6','--lilac-ink':'#8e2922',
+    '--action':'#183f32','--on-action':'#fff6df',
+  });
   tokens['--on-primary'] = contrastText(tokens['--green']);
   tokens['--hero-bg'] = id === 'dark' ? '#234535' : tokens['--green'];
   tokens['--on-hero'] = contrastText(tokens['--hero-bg']);

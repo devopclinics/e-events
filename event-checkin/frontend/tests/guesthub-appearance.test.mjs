@@ -23,3 +23,11 @@ test('conference branding separates purple identity, gold actions and reading su
  for(const [fg,bg] of [['--ink','--white'],['--muted','--white'],['--green','--white'],['--on-sidebar','--deep'],['--on-action','--action'],['--warm-ink','--warm-bg']])assert.ok(contrast(t[fg],t[bg])>=4.5,`${fg} on ${bg}`);
  assert.equal(appearanceTokens('dark',{}, {professional:true})['--scheme'],'dark');
 });
+
+test('Readiness flyer warms event panels without overriding guest appearance choices',()=>{
+ const colors={primary:'#183f32',accent:'#d9ae62',background:'#fff6df',surface:'#fffaf0',text:'#183f32'};
+ const t=appearanceTokens('event',colors,{readinessFlyer:true});
+ for(const [fg,bg] of [['--ink','--white'],['--muted','--white'],['--green','--mint'],['--on-action','--action']])assert.ok(contrast(t[fg],t[bg])>=4.5,`${fg} on ${bg}`);
+ assert.equal(t['--mint'],'#f7e9c7');
+ for(const id of ['dark','ocean','gold'])assert.deepEqual(appearanceTokens(id,colors,{readinessFlyer:true}),appearanceTokens(id,colors));
+});

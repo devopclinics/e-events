@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, EmailStr, TypeAdapter
 from sqlalchemy import func, select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -816,6 +817,93 @@ async def recover_guesthub(
         background_tasks.add_task(send_recovery_email, event_id, data)
     response.headers["Cache-Control"] = "no-store"
     return GuestHubRecoveryResponse(message=RECOVERY_MESSAGE)
+
+
+class InvitationContactRequest(BaseModel):
+    contact: str = Field(min_length=3, max_length=255)
+
+
+async def _resend_matched_invitation(event_id: str, contact: str, channel: str) -> None:
+    """Only deliver to a saved contact. Never return bearer credentials publicly."""
+    from ..database import AsyncSessionLocal
+    from ..services.public_event_policy import event_communications_blocked
+    from ..channels import messaging_channel_blocked
+    from services.email_service import send_simple_email
+    from html import escape
+    try:
+        async with AsyncSessionLocal() as db:
+            event = await db.get(Event, event_id)
+            if not event or event.invite_mode != "closed" or event.status != "active" or not event.rsvp_enabled:
+                return
+            if await event_communications_blocked(event, db):
+                return
+            if channel == "email":
+                match = func.lower(func.trim(Guest.email)) == contact
+            else:
+                # Current imports use E.164; retain common historical US storage.
+                variants = [contact, contact.lstrip("+")]
+                if contact.startswith("+1") and len(contact) == 12:
+                    variants.append(contact[2:])
+                match = Guest.phone.in_(variants)
+            guests = (await db.scalars(select(Guest).where(
+                Guest.event_id == event_id, match,
+                Guest.rsvp_status.in_(("invited", "confirmed", "declined", "maybe", "pending")),
+            ).order_by(Guest.id).limit(6))).all()
+            if not guests or len(guests) > 5:
+                return
+            if messaging_channel_blocked(event, channel):
+                return
+            base = urlsplit((settings.public_base_url or event.checkin_base_url or "").strip())
+            if base.scheme not in ("http", "https") or not base.netloc or base.username or base.password:
+                return
+            origin = f"{base.scheme}://{base.netloc}"
+            tasks = BackgroundTasks()
+            messaging.set_event_context(event.id)
+            for guest in guests:
+                if not guest.invite_token:
+                    guest.invite_token = str(uuid.uuid4())
+                url = f"{origin}/r/{guest.invite_token}"
+                # Requested access does not change broadcast consent or switches.
+                if channel == "email":
+                    tasks.add_task(send_simple_email, to_email=guest.email.strip(),
+                        subject=f"Your registration link: {' '.join(event.name.splitlines())}",
+                        html_body=f'<h2>{escape(event.name)}</h2><p>Continue with your personal invitation.</p><p><a href="{escape(url, quote=True)}">Open my registration</a></p><p>Keep this link private. If you did not request it, you can ignore this message.</p>',
+                        event_id=event.id, guest_id=guest.id, message_kind="invitation_access")
+                elif can_use_paid_channels(event) and await reserve_message_credit(event, "sms", db=db, guest_id=guest.id):
+                    tasks.add_task(send_with_credit_ledger, last_credit_ledger_id(event),
+                        messaging.send_custom_sms, phone=guest.phone,
+                        body=f"Your requested registration link for {event.name}: {url} Keep this link private.")
+            await db.commit()
+            await tasks()
+    except Exception:
+        logger.error("Invitation access request could not complete for event %s", event_id)
+
+
+@router.post("/{event_id}/invitation-access", status_code=202)
+async def request_invitation_access(
+    event_id: str, data: InvitationContactRequest, request: Request,
+    background_tasks: BackgroundTasks, response: Response,
+    db: AsyncSession = Depends(get_db),
+):
+    event = await _get_public_event(event_id, db)
+    if event.invite_mode != "closed" or event.status != "active" or not event.rsvp_enabled:
+        raise HTTPException(409, "Invitation registration is not open for this event.")
+    raw = data.contact.strip()
+    if "@" in raw:
+        try:
+            contact = str(TypeAdapter(EmailStr).validate_python(raw)).lower()
+        except ValueError:
+            raise HTTPException(422, "Enter a valid email address or phone number.")
+        channel = "email"
+    else:
+        contact = _normalize_phone(raw)
+        if not contact:
+            raise HTTPException(422, "Enter a valid email address or phone number, including its country code.")
+        channel = "sms"
+    response.headers["Cache-Control"] = "no-store"
+    if await allow_recovery(request, event_id, contact):
+        background_tasks.add_task(_resend_matched_invitation, event_id, contact, channel)
+    return {"message": "If this contact is on the invitation list and delivery is available, your personal registration link will be sent there. Check your messages or inbox, including spam. If it does not arrive, contact the organizer."}
 
 
 @router.get("/{event_id}", response_model=InvitePageOut)

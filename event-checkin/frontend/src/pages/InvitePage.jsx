@@ -27,6 +27,7 @@ import EventApp from '../components/guesthub/EventApp'
 import WelcomeLanding from '../components/invite/WelcomeLanding'
 import FoundingEditionLanding from '../components/invite/FoundingEditionLanding'
 import GuestHubRecovery from '../components/invite/GuestHubRecovery'
+import InvitationContactAccess from '../components/invite/InvitationContactAccess'
 import PublicProgrammeEntry from '../components/invite/PublicProgrammeEntry'
 
 // ── Invite page helpers ───────────────────────────────────────────────────────
@@ -3686,10 +3687,7 @@ export default function InvitePage() {
     )
   } else if (event.invite_mode === 'closed') {
     rsvpPanel = (
-      <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-center">
-        <div className="text-lg font-extrabold text-slate-800">This event is by invitation only.</div>
-        <div className="mt-2 text-sm text-slate-500">Please use the personal invite link sent to you.</div>
-      </div>
+      <InvitationContactAccess event={event} />
     )
   } else if (deadlinePassed) {
     rsvpPanel = (

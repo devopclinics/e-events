@@ -2215,6 +2215,21 @@ class GuestSpeaker(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class SpeakerQuestion(Base):
+    """Private event question inbox. Anonymous rows retain no guest identity."""
+    __tablename__ = "speaker_questions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(36), ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    speaker_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("guest_speakers.id", ondelete="SET NULL"), nullable=True, index=True)
+    speaker_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    guest_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("guests.id", ondelete="SET NULL"), nullable=True)
+    submitted_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    anonymous: Mapped[bool] = mapped_column(Boolean, default=True)
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="new", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+
 class PartnerCategory(Base):
     """Admin-managed category for Partner Showcase entries (e.g. "Sponsors",
     "Vendors") — a real table, not a free-text field, because organizers create

@@ -330,3 +330,5 @@
 }
 
 .ad-send-review-coverage-warning { background:var(--warning-soft); color:var(--warning); }
+
+.speaker-question-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;margin-bottom:20px}.speaker-question-filters label,.speaker-inbox-question>label{display:grid;gap:6px;font-size:12px;font-weight:650}.speaker-inbox-question{border:1px solid var(--rr-border,#ded8cb);border-radius:14px;padding:20px;margin:14px 0;background:var(--rr-panel,#fff)}.speaker-inbox-meta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px}.speaker-inbox-meta time{margin-left:auto;color:#6a706b}.speaker-inbox-question>p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.7;margin:16px 0}.speaker-inbox-question>label{max-width:220px}@media(max-width:700px){.speaker-question-filters{grid-template-columns:1fr}.speaker-inbox-meta time{margin-left:0;width:100%}}

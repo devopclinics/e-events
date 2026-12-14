@@ -1465,6 +1465,9 @@ export const api = {
   claimRegistryItem: (token, itemId, data) => req('POST', `/registry/${token}/items/${itemId}/claim`, data),
 
   // Speaker Showcase (admin)
+  submitSpeakerQuestion: (eventId, data) => guestRead(`/speakers/${encodeURIComponent(eventId)}/questions`, 'Your question could not be sent.', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
+  listSpeakerQuestions: (eventId, filters={}) => req('GET', `/events/${eventId}/speakers/questions?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null))}`),
+  reviewSpeakerQuestion: (eventId, id, data) => req('PATCH', `/events/${eventId}/speakers/questions/${id}`, data),
   listSpeakers: (eventId) => req('GET', `/events/${eventId}/speakers`),
   createSpeaker: (eventId, data) => req('POST', `/events/${eventId}/speakers`, data),
   updateSpeaker: (eventId, id, data) => req('PUT', `/events/${eventId}/speakers/${id}`, data),

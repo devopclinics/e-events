@@ -1,3 +1,4 @@
+import SpeakerQuestionInbox from '../components/SpeakerQuestionInbox';
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import RedesignShell, { Icon, Modal, ConfirmDialog, WhatsAppTemplatePicker } from './redesign/RedesignShell'
@@ -600,6 +601,7 @@ function RealSpeakersContent({ eventId, notify }) {
       <button className="rr-btn primary" onClick={() => openEditor()}><Icon name="plus" size={14} /> Add speaker</button>
       {settings.speaker_token && <a className="rr-btn secondary" href={`/speakers/${settings.speaker_token}`} target="_blank" rel="noreferrer">Preview page →</a>}
     </div>
+    <SpeakerQuestionInbox key={eventId} eventId={eventId} speakers={speakers} />
     <div className="rr-panel"><div className="rd-panel-head"><h3>Speaker visibility</h3></div><div className="rd-panel-body">
       <div className="rd-toggle-row">
         <span>Show speakers on the invite page before a guest confirms RSVP</span>

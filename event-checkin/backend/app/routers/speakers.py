@@ -5,14 +5,19 @@ Two routers:
   * `speaker_router`  — public, no-auth, at /api/speakers.
 """
 import uuid
+import hashlib
+import time
+from typing import Literal
+from pydantic import BaseModel, Field, field_validator
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Query
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import storage
+from .. import storage, ratelimit
+from sqlalchemy.exc import IntegrityError
 from ..database import get_db
-from ..models import Event, GuestSpeaker, User
+from ..models import Event, GuestSpeaker, User, SpeakerQuestion
 from ..schemas import GuestSpeakerCreate, GuestSpeakerUpdate, GuestSpeakerOut, SpeakerSettingsOut, SpeakerPageOut
 from ..auth import require_paid_event_admin, require_paid_event_member
 # Same image-upload validation used for event cover images — no separate
@@ -156,3 +161,93 @@ async def public_speakers(token: str, db: AsyncSession = Depends(get_db)):
         .order_by(GuestSpeaker.sort_order, GuestSpeaker.created_at)
     )).scalars().all()
     return SpeakerPageOut(event_name=ev.name, speakers=[_speaker_out(s) for s in rows])
+
+
+class SpeakerQuestionCreate(BaseModel):
+    token: str = Field(min_length=1, max_length=255)
+    request_id: uuid.UUID
+    speaker_id: str | None = Field(default=None, max_length=36)
+    anonymous: bool = True
+    body: str = Field(min_length=1, max_length=3000)
+
+    @field_validator("body")
+    @classmethod
+    def clean_body(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Please enter your question")
+        return value
+
+
+class SpeakerQuestionStatus(BaseModel):
+    status: Literal["new", "reviewed", "answered"]
+
+
+def _question_out(row):
+    return {"id": row.id, "speaker_id": row.speaker_id, "speaker_name": row.speaker_name,
+            "anonymous": row.anonymous, "submitted_name": None if row.anonymous else row.submitted_name,
+            "body": row.body, "status": row.status, "created_at": row.created_at}
+
+
+@speaker_router.post("/{event_id}/questions", status_code=201)
+async def submit_speaker_question(event_id: str, data: SpeakerQuestionCreate, db: AsyncSession = Depends(get_db)):
+    from .experience import _guest_by_token
+    event = await _speaker_event(event_id, db)
+    guest = await _guest_by_token(event_id, data.token, db)
+    if guest.rsvp_status != "confirmed":
+        raise HTTPException(403, "Confirm your registration before asking a speaker")
+    # Stable retries without retaining guest identity on anonymous records.
+    question_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"speaker-question:{event_id}:{guest.id}:{data.request_id}"))
+    existing = await db.get(SpeakerQuestion, question_id)
+    if existing:
+        if (existing.body, existing.speaker_id, existing.anonymous) != (data.body, data.speaker_id, data.anonymous):
+            raise HTTPException(409, "This request was already used. Start a new question.")
+        return {"id": existing.id, "status": "received"}
+    speaker = None
+    if data.speaker_id:
+        speaker = await _get_speaker(event_id, data.speaker_id, db)
+        if not speaker.is_active:
+            raise HTTPException(400, "Please choose an active speaker")
+    identity = hashlib.sha256(f"{event.id}:{guest.id}".encode()).hexdigest()
+    if not await ratelimit._hit(f"rl:speaker-question:{identity}:{int(time.time())//3600}", 20, 3600, fail_closed=True):
+        raise HTTPException(429, "You have sent several questions. Please try again later.")
+    row = SpeakerQuestion(id=question_id, event_id=event.id, speaker_id=speaker.id if speaker else None,
+        speaker_name=speaker.name if speaker else None, anonymous=data.anonymous, body=data.body,
+        guest_id=None if data.anonymous else guest.id,
+        submitted_name=None if data.anonymous else (" ".join(v for v in [guest.first_name, guest.last_name] if v).strip() or "Guest"))
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        existing = await db.get(SpeakerQuestion, question_id)
+        if not existing or (existing.body, existing.speaker_id, existing.anonymous) != (data.body, data.speaker_id, data.anonymous):
+            raise HTTPException(409, "This request was already used. Please retry with a new question.")
+    return {"id": question_id, "status": "received"}
+
+
+@router.get("/{event_id}/speakers/questions")
+async def list_speaker_questions(event_id: str, status: Literal["new", "reviewed", "answered"] | None = None,
+    speaker_id: str | None = None, search: str = Query(default="", max_length=200),
+    offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200),
+    db: AsyncSession = Depends(get_db), _: User = Depends(require_paid_event_admin)):
+    await _speaker_event(event_id, db)
+    criteria = [SpeakerQuestion.event_id == event_id]
+    if status: criteria.append(SpeakerQuestion.status == status)
+    if speaker_id == "any": criteria.append(SpeakerQuestion.speaker_name.is_(None))
+    elif speaker_id: criteria.append(SpeakerQuestion.speaker_id == speaker_id)
+    if search.strip(): criteria.append(SpeakerQuestion.body.icontains(search.strip(), autoescape=True))
+    total = await db.scalar(select(func.count()).select_from(SpeakerQuestion).where(*criteria))
+    rows = (await db.scalars(select(SpeakerQuestion).where(*criteria).order_by(SpeakerQuestion.created_at.desc(), SpeakerQuestion.id).offset(offset).limit(limit))).all()
+    return {"items": [_question_out(row) for row in rows], "total": total}
+
+
+@router.patch("/{event_id}/speakers/questions/{question_id}")
+async def review_speaker_question(event_id: str, question_id: str, data: SpeakerQuestionStatus,
+    db: AsyncSession = Depends(get_db), _: User = Depends(require_paid_event_admin)):
+    row = await db.get(SpeakerQuestion, question_id)
+    if not row or row.event_id != event_id:
+        raise HTTPException(404, "Question not found")
+    row.status = data.status
+    await db.commit()
+    return _question_out(row)

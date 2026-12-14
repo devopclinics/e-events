@@ -1509,6 +1509,25 @@ async def import_from_source_url(url: str, event_id: str, db: AsyncSession) -> d
     Shared by the manual import endpoint and the background sync poller."""
     raw, fname = await _fetch_sheet_csv(url)
     text = _decode_csv_bytes(raw, fname)
+    event = await db.get(Event, event_id)
+    # Explicit source setting: numeric Sheets cells may strip the leading +
+    # even though every number already includes its international country code.
+    # Ordinary CSV imports and local-number validation keep their old behavior.
+    if event and (event.setup_preferences or {}).get("source_phone_country_codes_included"):
+        reader = csv.DictReader(io.StringIO(text))
+        headers = reader.fieldnames or []
+        phone_key = next((key for key in headers if _norm_header(key) == "phone"), None)
+        if phone_key:
+            output = io.StringIO()
+            writer = csv.DictWriter(output, fieldnames=headers)
+            writer.writeheader()
+            for row in reader:
+                value = (row.get(phone_key) or "").strip()
+                digits = re.sub(r"\D", "", value)
+                if value and not value.startswith(("+", "00")) and 11 <= len(digits) <= 15:
+                    row[phone_key] = "+" + digits
+                writer.writerow(row)
+            text = output.getvalue()
     return await _process_csv(text, event_id, db)
 
 

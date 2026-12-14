@@ -1320,7 +1320,19 @@ async def submit_invite_token_rsvp(
     if _deadline_passed(event):
         raise HTTPException(410, "RSVP has closed for this event")
 
+    # Serialize personal-link confirmations; invited people do not reserve seats.
+    event = (await db.execute(
+        select(Event).where(Event.id == event.id).with_for_update()
+        .execution_options(populate_existing=True)
+    )).scalar_one()
+    await db.refresh(guest)
     if data.status == "confirmed":
+        if guest.rsvp_status != "confirmed" and event.rsvp_capacity is not None:
+            confirmed = await db.scalar(select(func.count()).where(
+                Guest.event_id == event.id, Guest.rsvp_status == "confirmed",
+            )) or 0
+            if confirmed >= event.rsvp_capacity:
+                raise HTTPException(409, "Registration is full. Please contact the organizer.")
         await _require_questions_answered(event.id, data.answers, db)
 
     # Identity: name/phone may be corrected; email is never editable here.

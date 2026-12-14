@@ -2195,16 +2195,65 @@ async def send_manual_invites(
     sent = skipped = 0
     errors: list[str] = []
 
+    # Serialize closed invitation creation, so retries reuse the same person/link.
+    if event.invite_mode == "closed":
+        event = (await db.execute(select(Event).where(Event.id == event.id)
+            .with_for_update().execution_options(populate_existing=True))).scalar_one()
+
     for r in data.recipients:
         name = r.name.strip() or "Guest"
         dispatched = False
+        recipient_invite_url = invite_url
+        if event.invite_mode == "closed":
+            email = str(r.email).strip().lower() if r.email else None
+            phone = _normalize_phone(r.phone.strip()) if r.phone else None
+            if r.phone and not phone:
+                errors.append(f"{name}: invalid phone")
+                skipped += 1
+                continue
+            matches = []
+            if email:
+                matches.append(func.lower(func.trim(Guest.email)) == email)
+            if phone:
+                matches.append(Guest.phone.in_([phone, phone.lstrip("+"), phone[2:] if phone.startswith("+1") else phone]))
+            if not matches:
+                skipped += 1
+                continue
+            existing = (await db.scalars(select(Guest).where(
+                Guest.event_id == event.id, or_(*matches)
+            ).limit(2))).all()
+            if len(existing) > 1:
+                errors.append(f"{name}: contact details match multiple invitees; review the invitation list")
+                skipped += 1
+                continue
+            if existing:
+                guest = existing[0]
+                if ((email and guest.email and guest.email.strip().lower() != email) or
+                    (phone and guest.phone and _normalize_phone(guest.phone) != phone)):
+                    errors.append(f"{name}: contact details conflict with an existing invitee")
+                    skipped += 1
+                    continue
+                if email and not guest.email:
+                    guest.email = email
+                if phone and not guest.phone:
+                    guest.phone = phone
+            else:
+                parts = name.split(maxsplit=1)
+                guest = Guest(event_id=event.id, first_name=parts[0],
+                    last_name=parts[1] if len(parts) > 1 else "", email=email,
+                    phone=phone, rsvp_status="invited")
+                db.add(guest)
+            if not guest.invite_token:
+                guest.invite_token = str(_uuid.uuid4())
+            await db.flush()
+            recipient_invite_url = f"{event.checkin_base_url.rstrip('/')}/r/{guest.invite_token}"
 
         if "email" in data.channels and r.email:
             background_tasks.add_task(
                 send_manual_invite_email,
                 name=name,
                 email=str(r.email),
-                invite_url=invite_url,
+                invite_url=recipient_invite_url,
                 event_name=event.name,
                 event_date=event.event_date,
                 invite_message=event.invite_message,
@@ -2226,7 +2275,7 @@ async def send_manual_invites(
                         phone=phone,
                         name=name,
                         event_name=event.name,
-                        invite_url=invite_url,
+                        invite_url=recipient_invite_url,
                     )
                     dispatched = True
                 if "whatsapp" in data.channels and await reserve_message_credit(event, "whatsapp", db=db, reason="manual_invite"):
@@ -2237,7 +2286,7 @@ async def send_manual_invites(
                         phone=phone,
                         name=name,
                         event_name=event.name,
-                        invite_url=invite_url,
+                        invite_url=recipient_invite_url,
                     )
                     dispatched = True
 

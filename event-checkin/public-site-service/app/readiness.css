@@ -20,3 +20,5 @@ body.flyer{--bg:#fff6df;--panel:#f6e8c7;--ink:#183f32;--muted:#526155;--mint:#d9
 .flyer h2 em{color:#a52f26}.flyer .month-tabs button[aria-selected=true] span{color:#fff0d0}.flyer .hero-art .art-label small{color:#ffeac2;opacity:1}.flyer .compass text{fill:#fff2ce;opacity:1}.flyer .art-note>span{color:#f0cb86}.flyer .faq-list summary:after{color:#9d3028}
 
 .flyer header .brand{font-size:13px;letter-spacing:.3px;gap:12px}.flyer header .brand small{display:block;font-size:10px;letter-spacing:1.4px;margin-top:5px}.flyer .host-logo{width:68px;height:68px;object-fit:contain;background:#fffaf0;border-radius:12px;padding:5px;flex-shrink:0}@media(max-width:760px){.flyer .host-logo{width:48px;height:48px}.flyer header .brand{font-size:10px;gap:8px}.flyer header .brand small{font-size:8px}}
+
+.flyer footer .festio-free-event-footnote{flex-basis:100%;font-size:13px;color:#fff6df;text-decoration:underline;text-underline-offset:4px}

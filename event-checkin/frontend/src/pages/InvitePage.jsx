@@ -1,3 +1,4 @@
+import { previewGuestHubLayout } from '../lib/invitationPreview.mjs'
 import { readRegistrationDraft, saveRegistrationDraft, removeRegistrationDraft, restoreDraftAnswers, registrationBlocker } from '../lib/registrationDraft.mjs'
 import GuestSelfCheckinLink from '../components/checkin/GuestSelfCheckinLink'
 import ConventionGuestHub, { ConventionRegistration } from '../components/convention/ConventionReview'
@@ -3416,6 +3417,7 @@ export default function InvitePage() {
     ...(designTheme?.logo_image_url ? {logo_url: designTheme.logo_image_url} : {}),
     ...(['classic','companion','journey','complete','app'].includes(experience.guestHubLayout) ? {guest_hub_layout: experience.guestHubLayout} : {}),
     ...(['current','welcome'].includes(experience.rsvpLayout) ? {rsvp_landing_layout: experience.rsvpLayout} : {}),
+    ...(previewGuestHubLayout(window.location.search, isStudioPreview) ? { guest_hub_layout: previewGuestHubLayout(window.location.search, isStudioPreview) } : {}),
     ...(isStudioPreview && previewSurface === 'pass' ? {guest_hub_layout:'app'} : {})}
 
   // Anonymous shared/open links can't know who you are on load, so we remember a

@@ -27,9 +27,11 @@ with sync_playwright() as p:
  for width in [1440,390]:
   page.set_viewport_size({'width':width,'height':1000 if width==1440 else 844})
   for layout in ['classic','companion','journey','complete','app']:
-   theme['page_config']={'experience':{'guestHubLayout':layout,'rsvpLayout':'welcome'}}
-   page.goto(base+f'/invite/surface-demo?studio-preview=1&studio-surface=hub&case={layout}-{width}',wait_until='networkidle')
+   theme['page_config']={'experience':{'guestHubLayout':'app','rsvpLayout':'welcome'}}
+   page.goto(base+f'/invite/surface-demo?studio-preview=1&studio-surface=hub&studio-hub-layout={layout}&case={layout}-{width}',wait_until='networkidle')
    expect(page.locator('body')).to_contain_text('Academy Preview');assert not page.locator('.inv-opening').count();assert not page.locator('.rsvp-welcome').count();assert page.locator('#guest-hub, .complete-shell, .gh-app, .guesthub-shell, .complete-event-screen').count() or 'Programme' in page.locator('body').inner_text() or 'My Pass' in page.locator('body').inner_text()
+   selector={'classic':'#guest-hub','companion':'.fh-companion-layout','journey':'.flow-option-three','complete':'.flow-option-four','app':'.fh-event-app'}[layout]
+   expect(page.locator(selector).first).to_be_visible()
    checks.append(f'{width}px {layout} GuestHub bypasses envelope');page.screenshot(path=str(OUT/f'hub-{layout}-{width}.png'))
   page.goto(base+f'/invite/surface-demo?studio-preview=1&studio-surface=rsvp&focus=hero&case={width}',wait_until='networkidle');expect(page.locator('.rsvp-welcome')).to_be_visible();assert not page.locator('.inv-opening').count();checks.append(f'{width}px Event Page renders landing page');page.screenshot(path=str(OUT/f'event-page-{width}.png'))
  for query,name in [('', 'public invitation still opens envelope'),('?envelope-preview=1','explicit envelope preview remains available'),('?studio-preview=1&envelope-preview=1','explicit studio envelope preview remains available')]:

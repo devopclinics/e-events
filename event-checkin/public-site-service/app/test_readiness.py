@@ -37,3 +37,16 @@ def test_missing_registration_stays_closed_and_script_is_hash_approved():
 def test_other_site_templates_are_unchanged():
     c=content();c['readiness_compass']=False
     assert 'compass" viewBox' not in render_site(c,'modern-professional')
+
+def test_official_flyer_identity_retains_experience_and_shows_confirmed_facts():
+    c=content();c.update(readiness_flyer_update=True,event_name='Before You Say Yes, I Do · The Readiness Lab',start_date='2027-01-02T15:00:00Z',end_date='2027-01-02T23:30:00Z',venue='IslamInSpanish Islamic Center',venue_address='12703 Brant Rock Dr, Houston, TX 77082',venue_url='https://maps.google.com/?q=12703+Brant+Rock',speakers=[{'name':'Shaykh Yaser Birjas','title':'Speaker','photo_url':'https://festio.events/site-assets/yaser.png'},{'name':'Ustadha Safiya Ravat','title':'Speaker'},{'name':'Dr. Fatimah Abdulwahab','title':'Facilitator'},{'name':'Engr. Quadri Kazeem','title':'Facilitator'}])
+    html=render_site(c,'modern-professional')
+    for text in ['Before You Say','Yes, I Do.','9:00 AM–5:30 PM CST','12703 Brant Rock Dr','Marriage in Islam: Purpose, Expectations, and Reality','Understanding Personal Readiness','Becoming The Person You Hope to Marry','Shaykh Yaser Birjas','Ustadha Safiya Ravat','Dr. Fatimah Abdulwahab','Engr. Quadri Kazeem','Committee of Friends','Strength In Sisterhood','Your Readiness','proposed groupings','130 confirmed places']:
+        assert text in html,text
+    for text in ['Registration opens soon','first come, first served','10:00 AM–4:30 PM','@@','Venue shared after confirmation','Facilitator details will be announced']:
+        assert text not in html,text
+    preview=render_site(c,'modern-professional',preview=True)
+    assert 'href="https://festio.events/rsvp/launch"' not in preview
+    assert 'Registration opens soon' not in preview
+    c['speakers'][0]['name']='<script>bad()</script>'
+    assert '<script>bad()</script>' not in render_site(c,'modern-professional')

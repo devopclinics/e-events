@@ -21,7 +21,8 @@ def security_policy():
             "base-uri 'none'; form-action 'none'")
 
 def render(content, *, preview=False):
-    html = (ROOT / 'readiness.html').read_text()
+    flyer = bool(content.get('readiness_flyer_update'))
+    html = (ROOT / ('readiness_flyer.html' if flyer else 'readiness.html')).read_text()
     city = content.get('readiness_city') or 'Houston'
     start = datetime.fromisoformat(content['start_date'].replace('Z', '+00:00'))
     if start.tzinfo is None:
@@ -48,16 +49,33 @@ def render(content, *, preview=False):
         'WEEKDAY': start.strftime('%A'), 'DATE_FEATURE': start.strftime('%B ') + str(start.day) + start.strftime(', %Y'),
         'CITY': city, 'CITY_UPPER': city.upper(),
         'VENUE_NOTE': 'Venue shared after confirmation' if pending else venue,
+        'VENUE_ADDRESS': content.get('venue_address') or '',
+        'VENUE_URL': unescape(safe_url(content.get('venue_url'))),
         'VENUE_DESCRIPTION': f'{city}. The venue and final joining details will be shared with confirmed registrants.' if pending else f'{venue}. {content.get("venue_address") or "Arrival details will be shared with confirmed registrants."}',
         'REGISTER': register,
         'SOCIAL_IMAGE': unescape(safe_url(content.get('hero_image_url'))),
     }
+    if flyer:
+        sections = []
+        for role, heading in (("Speaker", "Meet the speakers."), ("Facilitator", "Your facilitators.")):
+            cards = []
+            for person in content.get("speakers", []):
+                if (person.get("title") or "Speaker").lower() != role.lower():
+                    continue
+                name = escape(person.get("name") or "")
+                photo = safe_url(person.get("photo_url"))
+                initials = escape("".join(word[0] for word in (person.get("name") or "").split()[-2:]))
+                visual = f'<img src="{photo}" alt="{name}" loading="lazy" width="480" height="480">' if photo else f'<div class="person-monogram" aria-hidden="true">{initials}</div>'
+                cards.append(f'<article class="person-card">{visual}<div><span class="tag">{role}</span><h3>{name}</h3></div></article>')
+            if cards:
+                sections.append(f'<div class="people-group {role.lower()}"><h2>{heading}</h2><div class="people-grid">'+"".join(cards)+'</div></div>')
+        html = html.replace('@@PEOPLE@@', '<section class="section people-section" id="speakers"><p class="eyebrow">THE PEOPLE GUIDING THE CONVERSATION</p>'+"".join(sections)+'</section>')
     for key, value in values.items():
         html = html.replace('@@' + key + '@@', escape(str(value), quote=True))
     html = html.replace('@@RECOVERY@@', '<a href="' + recovery + '">Already registered? Open GuestHub</a>' if recovery and not preview else '')
     if preview or not register:
-        html = re.sub(r'<a([^>]*?) href="' + re.escape(escape(register, quote=True)) + r'">([^<]*Register[^<]*|Find your starting point)</a>', r'<span\1 aria-disabled="true">Registration opens soon</span>', html, flags=re.I)
+        html = re.sub(r'<a([^>]*?) href="' + re.escape(escape(register, quote=True)) + r'">([^<]*Register[^<]*|Find your starting point|Find your invitation[^<]*)</a>', r'<span\1 aria-disabled="true">Registration unavailable in preview</span>', html, flags=re.I)
     if preview:
-        html = html.replace('<body>', '<body><div class="concept-bar">Draft preview · registration is disabled</div>')
+        html = html.replace('<body>', '<body><div class="concept-bar">Draft preview · registration is disabled</div>').replace('<body class="flyer" data-invite-only="true">', '<body class="flyer" data-invite-only="true"><div class="concept-bar">Draft preview · registration is disabled</div>')
     # Site-supplied text is escaped before fixed trusted assets are inserted.
     return html.replace('@@CSS@@', CSS).replace('@@JS@@', JS)

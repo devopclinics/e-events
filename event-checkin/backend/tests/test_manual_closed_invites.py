@@ -43,3 +43,23 @@ async def test_open_manual_invite_keeps_shared_link_and_no_invitee_record(ctx,mo
     assert '/rsvp/' in mail.await_args.kwargs['invite_url']
     async with _Session() as db:
         assert await db.scalar(select(func.count()).where(Guest.email=='open@example.com'))==0
+
+@pytest.mark.asyncio
+async def test_manual_sms_uses_event_template_first_name_and_personal_link(ctx,monkeypatch):
+    from app.models import MessageTemplate
+    ctx.login(ctx.ids['user_a'])
+    monkeypatch.setattr(events,'can_use_paid_channels',lambda e:True)
+    monkeypatch.setattr(events,'reserve_message_credit',AsyncMock(return_value=True))
+    monkeypatch.setattr(events,'last_credit_ledger_id',lambda e:'test-ledger')
+    shorten=AsyncMock(return_value='https://festio.example/s/personal')
+    monkeypatch.setattr(events.messaging,'shorten_url',shorten)
+    sender=AsyncMock();monkeypatch.setattr(events,'send_with_credit_ledger',sender)
+    async with _Session() as db:
+        e=await db.get(Event,ctx.ids['event_a']);e.invite_mode='closed'
+        db.add(MessageTemplate(event_id=e.id,template_key='rsvp_invitation',sms_body="Hi {{guest_first_name}}, you're invited. RSVP: {{rsvp_link}}"))
+        await db.commit()
+    response=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/send-invites",json={'recipients':[{'name':'Amina Yusuf','phone':'8325550123'}],'channels':['sms']})
+    assert response.status_code==200,response.text
+    assert sender.await_args.kwargs['body']=="Hi Amina, you're invited. RSVP: https://festio.example/s/personal"
+    assert '/r/' in shorten.await_args.args[0]
+    assert '/rsvp/' not in shorten.await_args.args[0]

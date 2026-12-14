@@ -2192,6 +2192,7 @@ async def send_manual_invites(
     invite_url = f"{event.checkin_base_url.rstrip('/')}/rsvp/{event.rsvp_token}"
     paid_channels = can_use_paid_channels(event)
 
+    overrides = await load_overrides(event.id, db)
     sent = skipped = 0
     errors: list[str] = []
 
@@ -2268,15 +2269,27 @@ async def send_manual_invites(
                 errors.append(f"{name}: invalid phone '{r.phone}'")
             else:
                 if "sms" in data.channels and await reserve_message_credit(event, "sms", db=db, reason="manual_invite"):
-                    background_tasks.add_task(
-                        send_with_credit_ledger,
-                        last_credit_ledger_id(event),
-                        messaging.send_manual_invite_sms,
-                        phone=phone,
-                        name=name,
-                        event_name=event.name,
-                        invite_url=recipient_invite_url,
-                    )
+                    sms_override = overrides.get("rsvp_invitation")
+                    if sms_override and sms_override.sms_body:
+                        short_url = await messaging.shorten_url(recipient_invite_url)
+                        context = build_template_context(event, None, extras={
+                            "guest_first_name": name.split()[0], "first_name": name.split()[0],
+                            "guest_full_name": name, "rsvp_link": short_url,
+                        })
+                        body = channel_text(overrides, "rsvp_invitation", "sms", context)
+                        background_tasks.add_task(send_with_credit_ledger,
+                            last_credit_ledger_id(event), messaging.send_custom_sms,
+                            phone=phone, body=body)
+                    else:
+                        background_tasks.add_task(
+                            send_with_credit_ledger,
+                            last_credit_ledger_id(event),
+                            messaging.send_manual_invite_sms,
+                            phone=phone,
+                            name=name,
+                            event_name=event.name,
+                            invite_url=recipient_invite_url,
+                        )
                     dispatched = True
                 if "whatsapp" in data.channels and await reserve_message_credit(event, "whatsapp", db=db, reason="manual_invite"):
                     background_tasks.add_task(

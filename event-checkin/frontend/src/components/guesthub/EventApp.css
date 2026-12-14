@@ -1725,3 +1725,5 @@
 
 .fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar{background:#a52f26;color:#fff6df;border-bottom:1px solid #d9ae62}
 .fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar .event-name,.fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar .event-sub,.fh-event-app.fh-readiness-flyer[data-appearance=event] .topbar .icon-button{color:#fff6df}
+
+.fh-event-app.fh-readiness-flyer .event-mark:has(img){width:56px;height:56px;background:#fffaf0;padding:4px}.fh-event-app.fh-readiness-flyer .event-mark img{object-fit:contain;width:100%;height:100%}

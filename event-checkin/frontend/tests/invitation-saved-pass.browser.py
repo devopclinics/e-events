@@ -5,7 +5,7 @@ import copy,json,os,threading
 from playwright.sync_api import sync_playwright,expect
 BUILD=Path(os.environ['FESTIO_APP_BUILD']);OUT=Path(os.environ.get('FESTIO_APP_ARTIFACTS','/tmp/invitation-saved-pass'));OUT.mkdir(parents=True,exist_ok=True)
 event={'id':'fixture-event','name':'Readiness Lab test','event_date':'2027-01-02T15:00:00','event_end_date':'2027-01-02T23:30:00','timezone':'America/Chicago','venue_name':'Test venue','rsvp_enabled':True,'rsvp_token':'fixture-share','invite_mode':'closed','rsvp_landing_layout':'welcome','guest_hub_layout':'app','registration_profile':'adult_learning','rsvp_collect_phone':True,'rsvp_collect_email':True,'questions':[]}
-theme={'colors':{'primary':'#183f32','accent':'#d9ae62','background':'#fff6df','surface':'#fffaf0','text':'#183f32'},'page_config':{'readinessFlyer':True},'wording':{},'layout':{},'envelope_config':{'enabled':False}}
+theme={'colors':{'primary':'#183f32','accent':'#d9ae62','background':'#fff6df','surface':'#fffaf0','text':'#183f32'},'page_config':{'readinessFlyer':True,'hostName':'Masjid-ul-Mumineen'},'wording':{},'layout':{},'envelope_config':{'enabled':False}}
 stored=json.dumps({'rsvp_status':'confirmed','qr_token':'expired-browser-pass','first_name':'Older registration'})
 class H(SimpleHTTPRequestHandler):
  def __init__(self,*a,**kw):super().__init__(*a,directory=str(BUILD),**kw)
@@ -32,6 +32,7 @@ with sync_playwright() as p:
    page.goto(base+'/rsvp/fixture-share#/rsvp/register',wait_until='domcontentloaded')
    field=page.get_by_label('Invited phone number or email',exact=True);expect(field).to_be_visible()
    assert page.get_by_text('Open your personal GuestHub',exact=True).count()==0
+   expect(page.get_by_text('Masjid-ul-Mumineen presents',exact=True)).to_be_visible()
    assert page.locator('.rw-topbar').evaluate('(e)=>getComputedStyle(e).backgroundColor')=='rgb(165, 47, 38)'
    assert page.locator('.rw-footer').evaluate('(e)=>getComputedStyle(e).backgroundColor')=='rgb(24, 63, 50)'
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

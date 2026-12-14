@@ -53,6 +53,7 @@ def render(content, *, preview=False):
         'VENUE_URL': unescape(safe_url(content.get('venue_url'))),
         'VENUE_DESCRIPTION': f'{city}. The venue and final joining details will be shared with confirmed registrants.' if pending else f'{venue}. {content.get("venue_address") or "Arrival details will be shared with confirmed registrants."}',
         'REGISTER': register,
+        'HOST_LOGO': unescape(safe_url(content.get('logo_url'))),
         'SOCIAL_IMAGE': unescape(safe_url(content.get('hero_image_url'))),
     }
     if flyer:

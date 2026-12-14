@@ -53,3 +53,6 @@
 .rsvp-welcome .invitation-delivery-confirmation{border:2px solid var(--rw-primary,#183f32);padding:24px}
 .rsvp-welcome .invitation-delivery-confirmation h3{font-family:system-ui,sans-serif;font-size:24px;font-weight:800;line-height:1.3;color:#183f32}
 .rsvp-welcome .invitation-delivery-confirmation p{font-size:16px;font-weight:600;line-height:1.7;color:#183f32}
+
+.rsvp-welcome.rw-flyer .rw-brand>img{width:68px;height:68px;object-fit:contain;background:#fffaf0;border-radius:12px;padding:5px;flex-shrink:0}
+@media(max-width:760px){.rsvp-welcome.rw-flyer .rw-brand>img{width:48px;height:48px}.rsvp-welcome.rw-flyer .rw-brand small{font-size:9px;letter-spacing:.5px}}

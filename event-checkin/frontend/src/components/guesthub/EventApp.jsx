@@ -1,3 +1,4 @@
+import { invitationLookupUrl } from '../../lib/guestHubEntry.mjs'
 import GuestSelfCheckinLink from '../checkin/GuestSelfCheckinLink'
 import PassSchedule from '../invite/PassSchedule';
 import { useEventWebsite } from './EventWebsiteLink';
@@ -59,6 +60,7 @@ export default function EventApp({
   markingStepId
 }) {
   const professional = isProfessionalEvent(event);
+  const recoveryUrl = invitationLookupUrl(event);
   const primaryNav = professional ? [nav[0], nav[1], nav[2], ...(event.speaker_enabled && event.speaker_token ? [['speakers', 'mic', 'Speakers']] : []), ['venue', 'pin', 'Venue'], ['communications', 'help', 'Help']] : nav;
   const mobileNav = professional ? [...primaryNav.filter(([id]) => ['home', 'programme', 'pass', 'speakers'].includes(id)), nav[4]] : nav;
   const websiteUrl = useEventWebsite(event.id, previewMock, event.external_website_url);
@@ -325,7 +327,7 @@ export default function EventApp({
   }
   let body;
   if (!hub) {
-    body = <section className="card" aria-live="polite"><h1>{failure ? 'Open your personal GuestHub' : 'Opening your GuestHub…'}</h1><p>{failure === 'pending' ? 'Your registration needs confirmation.' : failure === 'access' ? 'Open the personal link in your confirmation email, or contact the organizer.' : failure ? 'Your event details could not load. Your registration has not changed.' : 'Loading your pass and event services.'}</p>{failure && <button className="primary" onClick={onRetry}>Try again</button>}{onViewEvent && <button className="secondary" onClick={onViewEvent}>View event details</button>}</section>;
+    body = <section className="card" aria-live="polite"><h1>{failure ? 'Open your personal GuestHub' : 'Opening your GuestHub…'}</h1><p>{failure === 'pending' ? 'Your registration needs confirmation.' : failure === 'access' ? (recoveryUrl ? 'Open your personal link from SMS or email, or find your invitation below.' : 'Open the personal link in your confirmation email, or contact the organizer.') : failure ? 'Your event details could not load. Your registration has not changed.' : 'Loading your pass and event services.'}</p>{failure && recoveryUrl && <a className="primary" href={recoveryUrl} style={{display:'inline-flex',textDecoration:'none'}}>Find your invitation by phone or email</a>}{failure && <button className="secondary" onClick={onRetry}>Try again</button>}{onViewEvent && <button className="secondary" onClick={onViewEvent}>View event details</button>}</section>;
   } else if (route.screen === 'home') {
     const needs = phase === 'after' ? null : actions[0];
     const pending = event.rsvp_enabled !== false && guest.rsvp_status && guest.rsvp_status !== 'confirmed' && !guest.admitted;

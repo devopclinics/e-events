@@ -1,3 +1,4 @@
+import { shouldEnterGuestHub } from '../lib/guestHubEntry.mjs'
 import { previewGuestHubLayout } from '../lib/invitationPreview.mjs'
 import { readRegistrationDraft, saveRegistrationDraft, removeRegistrationDraft, restoreDraftAnswers, registrationBlocker } from '../lib/registrationDraft.mjs'
 import GuestSelfCheckinLink from '../components/checkin/GuestSelfCheckinLink'
@@ -3636,7 +3637,7 @@ export default function InvitePage() {
   // Design Studio's FestioHub preview has no real guest/RSVP to derive a
   // token from — show the Hub anyway, with GuestHub's own preview-mock data,
   // so a hub_style choice is actually visible before publishing.
-  const hasGuestHub = isStudioPreview ? previewSurface !== 'rsvp' : !!guestHubToken
+  const hasGuestHub = isStudioPreview ? previewSurface !== 'rsvp' : shouldEnterGuestHub({ hasToken: !!guestHubToken, personalLink: tokenMode, hash: requestedHash, confirmedThisVisit: confirmed?.rsvp_status === 'confirmed' })
   if (programmeRequested && !tokenMode && !hasGuestHub && !isStudioPreview && new URLSearchParams(location.search).get('recover') !== '1') {
     return <PublicProgrammeEntry event={event} />
   }

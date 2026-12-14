@@ -37,6 +37,9 @@ with sync_playwright() as p:
    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
    field.fill('+18327941707');page.get_by_role('button',name='Send my registration link',exact=True).click();expect(page.get_by_role('status')).to_contain_text('on the list')
    assert submissions==[{'contact':'+18327941707'}]
+   assert page.get_by_role('status').locator('h3').evaluate('(e)=>parseInt(getComputedStyle(e).fontWeight)') >= 800
+   assert page.get_by_role('status').locator('h3').evaluate('(e)=>parseInt(getComputedStyle(e).fontSize)') >= 24
+   page.screenshot(path=str(OUT/f'confirmation-{engine.name}-{width}.png'),full_page=True)
    page.goto(base+'/rsvp/fixture-share',wait_until='domcontentloaded')
    recovery=page.get_by_role('link',name='Find your invitation by phone or email',exact=True);expect(recovery).to_be_visible()
    recovery.click();expect(page.get_by_label('Invited phone number or email',exact=True)).to_be_visible()

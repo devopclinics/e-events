@@ -49,3 +49,7 @@
 .rsvp-welcome.rw-flyer .adult-learning-form input,.rsvp-welcome.rw-flyer .adult-learning-form select,.rsvp-welcome.rw-flyer .adult-learning-form textarea{accent-color:#183f32}
 @media(max-width:1000px){.rsvp-welcome.rw-flyer.rw-register-page .rw-registration{background:linear-gradient(90deg,#a52f26 38.1%,#fff6df 38.1%)}}
 @media(max-width:760px){.rsvp-welcome.rw-flyer.rw-register-page .rw-registration{background:#fff6df}}
+
+.rsvp-welcome .invitation-delivery-confirmation{border:2px solid var(--rw-primary,#183f32);padding:24px}
+.rsvp-welcome .invitation-delivery-confirmation h3{font-family:system-ui,sans-serif;font-size:24px;font-weight:800;line-height:1.3;color:#183f32}
+.rsvp-welcome .invitation-delivery-confirmation p{font-size:16px;font-weight:600;line-height:1.7;color:#183f32}

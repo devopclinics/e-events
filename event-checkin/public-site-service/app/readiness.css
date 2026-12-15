@@ -39,3 +39,27 @@ body.flyer{--bg:#fff6df;--panel:#f6e8c7;--ink:#183f32;--muted:#526155;--mint:#d9
 .flyer .hero-capacity.has-live-availability{display:inline-grid;gap:3px;padding:12px 18px;margin:16px 0 22px;border:1px solid #d7bc82;border-radius:14px;background:#fff8e2;letter-spacing:0}
 .flyer .hero-capacity.has-live-availability strong{font:700 clamp(23px,2.5vw,30px)/1.2 Georgia,serif;color:#a43129}
 .flyer .hero-capacity.has-live-availability span{font-size:12px;line-height:1.6;color:#183f32}
+
+/* Flyer footer: event identity, guest access and organizer tools stay distinct. */
+.flyer footer.readiness-footer{display:block;padding:48px max(5%,calc((100vw - 1400px)/2)) 18px;background:#183f32;color:#fff6df;border-top:1px solid #f0ca8330}
+.flyer .readiness-footer-top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:44px;align-items:start;padding-bottom:34px}
+.flyer .readiness-footer .brand{max-width:450px;font-size:19px;line-height:1.4;letter-spacing:.65px;color:#fff6df}
+.flyer .readiness-footer p{max-width:none;font-size:13px;line-height:1.65}
+.flyer .readiness-footer .readiness-footer-tagline{color:#efcb88;margin-top:12px;font-size:13px}
+.flyer .readiness-footer .readiness-footer-label{font-family:Manrope,Arial,sans-serif;font-size:10px;line-height:1.5;font-weight:800;letter-spacing:1.8px;text-transform:uppercase;color:#efcb88;margin:0 0 13px}
+.flyer .readiness-footer .readiness-footer-presenter{margin:25px 0 5px}
+.flyer .readiness-footer .readiness-footer-host{font-size:16px;font-weight:600;margin:0 0 8px}
+.flyer .readiness-footer .readiness-footer-partners{max-width:400px;color:#e2e6d7;font-size:12px;line-height:1.8}
+.flyer .readiness-footer-access>p,.flyer .readiness-footer-festio>p{color:#e2e6d7;margin:0 0 18px}
+.flyer .readiness-footer-access>a{display:inline-flex;align-items:center;justify-content:center;min-height:46px;max-width:100%;padding:11px 15px;border:1px solid #efcb8870;border-radius:9px;background:#ffffff08;color:#fff6df;font-size:12px;font-weight:600;line-height:1.5;text-align:center}
+.flyer .readiness-footer-access>a:hover{background:#ffffff16;border-color:#efcb88}
+.flyer .readiness-footer .festio-free-event-footnote{display:inline-block;max-width:100%;font-size:12px;font-weight:600;line-height:1.8;color:#efcb88;text-decoration:underline;text-underline-offset:5px}
+.flyer .readiness-footer-bottom{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding-top:18px;border-top:1px solid #fff6df26}
+.flyer .readiness-footer-bottom>p{font-size:11px;color:#e2e6d7}
+.flyer .readiness-footer-bottom>p a{color:#fff6df;font-weight:800}
+.flyer .readiness-footer-legal{display:flex;align-items:center;flex-wrap:wrap;gap:24px;font-size:11px}
+.flyer .readiness-footer-legal a{display:inline-flex;align-items:center;min-height:44px;color:#e2e6d7;font-size:11px;line-height:1.4}
+.flyer .readiness-footer-legal a:hover{text-decoration:underline;text-underline-offset:4px}
+.flyer .readiness-footer a:focus-visible{outline:2px solid #efcb88;outline-offset:5px;border-radius:4px}
+@media(max-width:1000px){.flyer .readiness-footer-top{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:30px}.flyer .readiness-footer-identity{grid-row:span 2}.flyer .readiness-footer-festio{grid-column:2}}
+@media(max-width:600px){.flyer footer.readiness-footer{padding-top:32px;padding-bottom:14px}.flyer .readiness-footer-top{grid-template-columns:minmax(0,1fr);gap:25px;padding-bottom:26px}.flyer .readiness-footer-identity{grid-row:auto}.flyer .readiness-footer-festio{grid-column:auto}.flyer .readiness-footer .brand{font-size:18px;max-width:310px}.flyer .readiness-footer-access,.flyer .readiness-footer-festio{padding-top:22px;border-top:1px solid #fff6df20}.flyer .readiness-footer-access>a{width:100%}.flyer .readiness-footer-bottom{gap:8px;align-items:flex-start;flex-direction:column}.flyer .readiness-footer-legal{display:flex;gap:23px;justify-content:flex-start}}

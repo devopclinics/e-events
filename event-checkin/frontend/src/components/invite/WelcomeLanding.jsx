@@ -22,12 +22,12 @@ const shapes = {
 const Icon = ({ name }) => <svg viewBox="0 0 24 24" aria-hidden="true">{shapes[name] || shapes.star}</svg>
 const external = value => { try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) ? url.href : '' } catch { return '' } }
 const map = address => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`
-const screenFromHash = () => window.location.hash === '#/rsvp/register' ? 'register' : window.location.hash === '#/more' ? 'more' : 'event'
+const screenFromHash = (fallback = 'event') => window.location.hash === '#/rsvp/register' ? 'register' : window.location.hash === '#/more' ? 'more' : window.location.hash === '#/rsvp/event' ? 'event' : fallback
 
 // Only the public presentation changes. All RSVP, ticketing and eligibility
 // controls are supplied by InvitePage and retain their existing implementations.
-export default function WelcomeLanding({ event, title, dateLabel, timeLabel, venue, host, hostWebsite, about, designTheme, registration, deadline, returningGuest, previewMock = false, ticketing = false }) {
-  const [screen, setScreen] = useState(screenFromHash)
+export default function WelcomeLanding({ event, title, dateLabel, timeLabel, venue, host, hostWebsite, about, designTheme, registration, deadline, returningGuest, previewMock = false, ticketing = false, defaultScreen = 'event' }) {
+  const [screen, setScreen] = useState(() => screenFromHash(defaultScreen))
   const [wideCover, setWideCover] = useState(false)
   const [recover, setRecover] = useState(false)
   const [recoveryEmail, setRecoveryEmail] = useState('')
@@ -64,10 +64,10 @@ export default function WelcomeLanding({ event, title, dateLabel, timeLabel, ven
   const showHotel = config.details?.showHotel !== false && hotelUrl
 
   useEffect(() => {
-    const update = () => { setScreen(screenFromHash()); setRecover(false) }
+    const update = () => { setScreen(screenFromHash(defaultScreen)); setRecover(false) }
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
-  }, [])
+  }, [defaultScreen])
   useEffect(() => { if (screen === 'more') document.getElementById('rw-more')?.scrollIntoView({ block: 'start' }); else window.scrollTo(0, 0); main.current?.focus({ preventScroll: true }) }, [screen])
   useEffect(() => { if (recover) dialog.current?.showModal(); else dialog.current?.close() }, [recover])
   function navigate(next) { window.location.hash = next === 'register' ? '/rsvp/register' : next === 'more' ? '/more' : '/rsvp/event'; setScreen(next) }

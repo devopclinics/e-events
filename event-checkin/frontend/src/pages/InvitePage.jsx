@@ -1,4 +1,4 @@
-import { shouldEnterGuestHub } from '../lib/guestHubEntry.mjs'
+import { shouldEnterGuestHub, experienceGuestHubEligible } from '../lib/guestHubEntry.mjs'
 import { previewGuestHubLayout } from '../lib/invitationPreview.mjs'
 import { readRegistrationDraft, saveRegistrationDraft, removeRegistrationDraft, restoreDraftAnswers, registrationBlocker } from '../lib/registrationDraft.mjs'
 import GuestSelfCheckinLink from '../components/checkin/GuestSelfCheckinLink'
@@ -3627,11 +3627,11 @@ export default function InvitePage() {
     ? confirmed.qr_token
     : tokenMode && event?.rsvp_enabled === false && guest?.rsvp_status === 'invited'
       ? token
-    : tokenMode && event?.experience_enabled
+    : tokenMode && experienceGuestHubEligible({ experienceEnabled:event?.experience_enabled, rsvpEnabled:event?.rsvp_enabled, rsvpStatus:guest?.rsvp_status })
       ? token
       : tokenMode && tokenMeta.already_responded && guest?.rsvp_status === 'confirmed'
       ? token
-      : prior?.rsvp_status === 'confirmed' && prior?.qr_token
+      : !tokenMode && prior?.rsvp_status === 'confirmed' && prior?.qr_token
         ? prior.qr_token
       : ''
   // Design Studio's FestioHub preview has no real guest/RSVP to derive a
@@ -3750,7 +3750,7 @@ export default function InvitePage() {
       response={confirmed || (tokenMeta.already_responded ? guest : prior)} />
   }
   if (event.rsvp_landing_layout === 'welcome' && !hasGuestHub) {
-    return <WelcomeLanding event={event} title={title} dateLabel={dateLabel} timeLabel={timeLabel}
+    return <WelcomeLanding defaultScreen={tokenMode ? 'register' : 'event'} event={event} title={title} dateLabel={dateLabel} timeLabel={timeLabel}
       venue={venue} host={host} hostWebsite={hostWebsite} about={about} designTheme={designTheme}
       previewMock={isStudioPreview} ticketing={paidTicketsAvailable === true} deadline={deadline} returningGuest={!!prior || tokenMeta.already_responded}
       registration={isStudioPreview ? rsvpPanel : <>

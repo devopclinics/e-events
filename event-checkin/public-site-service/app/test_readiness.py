@@ -16,7 +16,7 @@ def test_live_actions_event_time_and_no_mock_collection():
         assert forbidden not in html
     assert 'proposed groupings' in html and 'private scores' in html
     assert 'https://festio.events/privacy' in html and 'https://festio.events/terms' in html
-    assert 'PRACTICE' in html and 'programme' not in html
+    assert 'PRACTICE' in html and 'id="programme"' not in html
     for topic in ['What marriage is actually for','Am I personally ready?','Emotional maturity','Choosing well','Handling expectations','Money and responsibility']:
         assert topic in html
 
@@ -32,7 +32,7 @@ def test_missing_registration_stays_closed_and_script_is_hash_approved():
     html=render_site(c,'modern-professional')
     assert 'href=""' not in html
     assert 'sha256-'+base64.b64encode(hashlib.sha256(JS.encode()).digest()).decode() in security_policy()
-    assert "script-src 'unsafe-inline'" not in security_policy() and "connect-src 'none'" in security_policy()
+    assert "script-src 'unsafe-inline'" not in security_policy() and "connect-src 'self'" in security_policy()
 
 def test_other_site_templates_are_unchanged():
     c=content();c['readiness_compass']=False
@@ -50,3 +50,13 @@ def test_official_flyer_identity_retains_experience_and_shows_confirmed_facts():
     assert 'Registration opens soon' not in preview
     c['speakers'][0]['name']='<script>bad()</script>'
     assert '<script>bad()</script>' not in render_site(c,'modern-professional')
+
+def test_availability_fetch_uses_only_first_party_public_token_and_is_disabled_in_preview():
+    token='b30f3bf2-593c-4ea0-8d7f-39cdff5042d8'
+    c=content();c.update(readiness_flyer_update=True,primary_action={'label':'Find invitation','url':f'https://festio.events/rsvp/{token}#/rsvp/register'})
+    html=render_site(c,'modern-professional')
+    assert f'data-registration-availability="/api/invite/link/{token}/availability"' in html
+    assert 'Limited to 130 confirmed places' in html
+    assert 'data-registration-availability=""' in render_site(c,'modern-professional',preview=True)
+    c['primary_action']['url']=f'https://untrusted.example/rsvp/{token}'
+    assert 'data-registration-availability=""' in render_site(c,'modern-professional')

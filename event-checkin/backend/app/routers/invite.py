@@ -921,6 +921,20 @@ async def get_invite_page_by_link(rsvp_token: str, db: AsyncSession = Depends(ge
     return await _invite_page_out(event, db)
 
 
+@router.get("/link/{rsvp_token}/availability")
+async def registration_availability(rsvp_token: str, response: Response, db: AsyncSession = Depends(get_db)):
+    """Opt-in public totals only; this grants no registration or guest access."""
+    event = await _get_public_event_by_rsvp_token(rsvp_token, db)
+    if (event.setup_preferences or {}).get('public_registration_availability') is not True:
+        raise HTTPException(404, 'Registration availability is not published')
+    confirmed = await db.scalar(select(func.count()).select_from(Guest).where(
+        Guest.event_id == event.id, Guest.rsvp_status == 'confirmed')) or 0
+    response.headers['Cache-Control'] = 'no-store, max-age=0'
+    return {'capacity': event.rsvp_capacity, 'confirmed': confirmed,
+            'remaining': max(0, event.rsvp_capacity - confirmed) if event.rsvp_capacity is not None else None,
+            'registration_open': bool(event.rsvp_enabled and event.status == 'active' and not _deadline_passed(event))}
+
+
 @router.post("/{event_id}/rsvp", response_model=RSVPConfirm, status_code=201)
 async def submit_rsvp(
     event_id: str,

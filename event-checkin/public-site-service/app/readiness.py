@@ -5,6 +5,8 @@ from datetime import datetime
 from html import escape, unescape
 from pathlib import Path
 import re
+import uuid
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 from .community import safe_url
 
@@ -17,7 +19,7 @@ SCRIPT_HASH = base64.b64encode(hashlib.sha256(JS.encode()).digest()).decode()
 
 def security_policy():
     return ("default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src data:; "
-            f"script-src 'sha256-{SCRIPT_HASH}'; connect-src 'none'; frame-src 'self'; frame-ancestors 'none'; "
+            f"script-src 'sha256-{SCRIPT_HASH}'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'none'")
 
 def render(content, *, preview=False):
@@ -42,6 +44,15 @@ def render(content, *, preview=False):
     recovery = safe_url(content.get('guesthub_url'))
     venue = content.get('venue') or ''
     pending = not venue or any(t in venue.lower() for t in ('after confirmation', 'to be confirmed', 'to follow', 'tbd', 'tba'))
+    availability = ''
+    parts = urlsplit(register)
+    match = re.fullmatch(r'/rsvp/([0-9a-fA-F-]{36})/?', parts.path)
+    if not preview and flyer and match and parts.hostname in ('festio.events', 'www.festio.events'):
+        try:
+            token = str(uuid.UUID(match.group(1)))
+            availability = f'/api/invite/link/{token}/availability'
+        except ValueError:
+            pass
     values = {
         'TITLE': content.get('event_name') or 'Before the Nikah · The Readiness Lab',
         'SUMMARY': content.get('summary') or 'A free, interactive marriage-readiness launch for Muslim adults 18+ in Houston.',
@@ -52,7 +63,7 @@ def render(content, *, preview=False):
         'VENUE_ADDRESS': content.get('venue_address') or '',
         'VENUE_URL': unescape(safe_url(content.get('venue_url'))),
         'VENUE_DESCRIPTION': f'{city}. The venue and final joining details will be shared with confirmed registrants.' if pending else f'{venue}. {content.get("venue_address") or "Arrival details will be shared with confirmed registrants."}',
-        'REGISTER': register,
+        'REGISTER': register, 'AVAILABILITY': availability,
         'HOST_LOGO': unescape(safe_url(content.get('logo_url'))),
         'SOCIAL_IMAGE': unescape(safe_url(content.get('hero_image_url'))),
     }

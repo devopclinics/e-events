@@ -26,3 +26,28 @@ if(navigationHeader){
  if('ResizeObserver' in window)new ResizeObserver(sizeSectionNavigation).observe(navigationHeader);
  sizeSectionNavigation();
 }
+
+// Publish aggregate capacity only. Invitations and registrations stay gated.
+document.querySelectorAll('[data-registration-availability]').forEach(counter=>{
+ const endpoint=counter.dataset.registrationAvailability;
+ if(!/^\/api\/invite\/link\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/availability$/i.test(endpoint))return;
+ const fallback=counter.textContent;let loading=false;
+ async function refreshAvailability(){
+  if(loading||document.visibilityState==='hidden')return;
+  loading=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);
+  try{
+   const response=await fetch(endpoint,{cache:'no-store',credentials:'omit',signal:controller.signal});
+   if(!response.ok)throw new Error('Availability unavailable');
+   const data=await response.json();
+   if(!Number.isInteger(data.confirmed)||data.confirmed<0||typeof data.registration_open!=='boolean')throw new Error('Invalid counts');
+   if(data.capacity!==null&&(!Number.isInteger(data.capacity)||data.capacity<0||data.remaining!==Math.max(0,data.capacity-data.confirmed)))throw new Error('Invalid capacity');
+   const headline=document.createElement('strong');const detail=document.createElement('span');
+   headline.textContent=!data.registration_open?'Registration is closed':data.capacity===null?'Registration is open':data.remaining===0?'All places are confirmed':`${data.remaining} ${data.remaining===1?'place':'places'} remaining`;
+   detail.textContent=data.capacity===null?`${data.confirmed} confirmed registrations`:`${data.confirmed} of ${data.capacity} places confirmed`;
+   if(counter.textContent!==headline.textContent+detail.textContent)counter.replaceChildren(headline,detail);counter.classList.add('has-live-availability');
+  }catch(_){if(counter.textContent!==fallback)counter.textContent=fallback;counter.classList.remove('has-live-availability')}
+  finally{clearTimeout(timeout);loading=false}
+ }
+ refreshAvailability();setInterval(refreshAvailability,30000);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshAvailability()});
+});

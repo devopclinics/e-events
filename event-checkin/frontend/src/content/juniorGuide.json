@@ -15,16 +15,92 @@
   ],
   "sections": [
     {
+      "id": "setup",
+      "role": "Administration",
+      "title": "Prepare the event",
+      "subtitle": "Start here if you are the event administrator.",
+      "tab": "overview",
+      "icon": "01",
+      "steps": [
+        "Open the correct event in Festio and enable Junior Platform through its feature settings if it is not already enabled.",
+        "Open the JP workspace and confirm the event name. Set up the programme groups, classroom names and sessions before importing children or planning shifts.",
+        "Review the classroom names used in My classroom, Programme and Plan shifts. Correct the underlying classroom setup rather than inventing separate names in each place.",
+        "Add or import the children through the event’s guest/registration tools, then review their programme groups and linked guardians. Check names and phone/email contacts for duplicates or missing details.",
+        "Review known allergy and accommodation information with the authorized team. Saved registration information must still be confirmed during screening.",
+        "Add the teachers and volunteers, assign permissions and classroom scope, then plan coverage before sending invitations.",
+        "Use a separate practice event to rehearse arrival, screening, classroom movement, temporary return, pickup and staff handover. Review reports before the live event starts."
+      ],
+      "check": "Only authorized staff can change event setup or team access. Review the selected event and the saved result before continuing."
+    },
+    {
+      "id": "staff_setup",
+      "role": "Administration",
+      "title": "Add teachers and volunteers",
+      "subtitle": "Team profiles, access and invitations.",
+      "tab": "volunteers",
+      "icon": "02",
+      "steps": [
+        "Open Team and choose the action to add a team member. Search existing people first so you do not create a second profile for the same person.",
+        "Enter the person’s name and contact details. Choose Teacher or Volunteer as their team position and save any other required profile fields.",
+        "Choose the appropriate permissions and classroom scope. A teacher position and application access are separate settings; give only the tools the person needs.",
+        "Save and reopen the profile to verify its name, email, position and classroom assignments. Profiles with missing email need updating before email-based sign-in invitations can work.",
+        "Filter the roster and select the people who should receive an invitation. Review the invitation action, recipients and available channels before confirming send.",
+        "Tell staff to use the exact assigned email, verify it and sign in. Existing account holders should use Sign in or Forgot password rather than create another account.",
+        "Use the member’s edit action for corrections. Review existing assignments before removing a duplicate profile."
+      ],
+      "check": "Only authorized staff can change event setup or team access. Review the selected event and the saved result before continuing."
+    },
+    {
+      "id": "planning",
+      "role": "Administration",
+      "title": "Plan shifts and assign tasks",
+      "subtitle": "Build coverage, review conflicts, then publish.",
+      "tab": "volunteers",
+      "icon": "03",
+      "steps": [
+        "Open Team → Plan shifts. Select the programme date and calendar time window; use the role, team, task and search filters to focus the view.",
+        "Choose Add shift, or select the relevant calendar slot. Set the classroom or task/station, date, start time, end time and required positions.",
+        "Choose the duty role, such as Lead, Support or Floater. A classroom Lead must be a Teacher; use Support for other classroom helpers.",
+        "Select a shift card. Search People to assign and select one or multiple people, then choose Assign people. You can also drag a person onto a shift where available.",
+        "Open the card editor to adjust task, role, time and people. Use the calendar duration handles where shown to change the time window.",
+        "Review gaps, overlapping assignments and unavailable people. Draft calendar edits do not by themselves change published live shifts.",
+        "Review the changes and apply/publish through the provided review action. Reopen My shifts or the team schedule to confirm the saved assignments.",
+        "To remove a planned card, use its delete action or editor. Review the resulting cancellation before applying it to live shifts. For attended shifts, use the handover workflow."
+      ],
+      "check": "Only authorized staff can change event setup or team access. Review the selected event and the saved result before continuing."
+    },
+    {
+      "id": "schedule_sync",
+      "role": "Administration",
+      "title": "Use a sheet or schedule template",
+      "subtitle": "Review imports before they affect the live schedule.",
+      "tab": "volunteers",
+      "icon": "04",
+      "steps": [
+        "Open Plan shifts → Sheet & templates. Download the provided template if you are starting a new schedule.",
+        "Keep the template column headings. Fill the required date/time, classroom or task, role and staff fields using the formats shown in the template.",
+        "Upload the completed file or connect the supported Google Sheet tab. Confirm the source URL and tab; merely opening a sheet link does not import it.",
+        "Choose the available synchronization/source-of-truth policy deliberately. For review-first connections, imported rows remain a draft until reviewed and applied.",
+        "Open the imported schedule review. Resolve unknown people, missing assignments, invalid times and overlaps rather than silently applying them.",
+        "Compare the proposed changes with the current live schedule, then apply only the changes you approve.",
+        "For continuous synchronization, check the connection’s last sync, errors and pending review after sheet edits. Do not assume an edit is live until it appears in published shifts."
+      ],
+      "check": "Only authorized staff can change event setup or team access. Review the selected event and the saved result before continuing."
+    },
+    {
       "id": "mobile",
       "role": "Orientation",
       "title": "Start on your phone",
       "subtitle": "Home, Children, Scan, My shift and More.",
       "tab": "overview",
-      "icon": "01",
+      "icon": "05",
       "steps": [
-        "Open festio.events/juniors/ and sign in with your existing account. New staff create and verify an account using the exact email assigned by the Admin. Choose the correct event.",
-        "On desktop, leads have Overview, Children, Team, Supplies and JP Reports. Classroom staff have their own classroom, programme and shifts. More groups the other tools. On a phone use Home, Children, Scan, Team or My shift, and More.",
-        "Use the theme button for light or dark mode. Open Account & app to install or sign out. On iPhone/iPad use Safari Share → Add to Home Screen; on Android use the browser's Install app option."
+        "Open the event workspace from your invitation or welcome guide. Sign in using the exact email your lead assigned; a different email will not inherit your staff access.",
+        "If you already have an account, choose Sign in. Use Forgot password rather than registering the same address again. Complete the verification email if requested.",
+        "Check the selected event name before doing anything. For practice, ask your lead for a separate training event with fictional children and contacts.",
+        "Open Overview to see current numbers and alerts. On a small screen, use More for tools that are not in the bottom navigation.",
+        "Open My shifts to see your own assignments, then My classroom and Programme for your station and the day’s sessions.",
+        "If a tool is absent, ask the lead to check your event membership, permissions and classroom scope. Stay online when recording child handoffs."
       ],
       "check": "Admin is full Juniors access within its assigned scope; Volunteer receives only checked permissions. Existing event/organization Admins inherit the appropriate access. A missing tool may be a permission restriction. Stay online: handoffs are not queued offline."
     },
@@ -34,11 +110,13 @@
       "title": "Find the child once",
       "subtitle": "Guest List owns the shared child and guardian identities.",
       "tab": "children",
-      "icon": "02",
+      "icon": "06",
       "steps": [
-        "Search by child name, classroom or badge reference, or scan their existing badge. The general child roster stays hidden until a search; an explicitly opened support or movement queue shows its relevant children.",
-        "Scanning identifies and opens a record. It does not automatically record attendance, a movement or pickup. Confirm the child and the next action on screen.",
-        "Missing or incorrect record? An Admin or volunteer with Add/correct children & guardians permission adds or corrects the shared record. Search first and avoid duplicates."
+        "Open Children. Search by the child’s name or scan their badge when available.",
+        "Open the matching record and check the full name and programme group; do not select a child just because the surname matches.",
+        "Review the linked guardian and saved contact details. Ask an authorized staff member to correct missing or incorrect details before a message is needed.",
+        "Read the current location, session and outstanding actions before choosing a movement.",
+        "Keep using this child record throughout the day. If you cannot find it, ask the lead to check registration rather than creating a duplicate."
       ],
       "check": "A badge identifies a child. It never proves that the adult present is authorized to collect them."
     },
@@ -48,11 +126,14 @@
       "title": "Separate Platform check-in from daily drop-off",
       "subtitle": "Follow this event's configured JP start date.",
       "tab": "children",
-      "icon": "03",
+      "icon": "07",
       "steps": [
-        "For NCNMO Junior Platform 2026, Day 0 is Platform check-in; from Day 1, record daily JP drop-off. Follow the configured start date for other events. Platform check-in alone does not begin JP custody or complete screening.",
-        "Every JP day begins with a fresh drop-off after event admission. The linked guardian is prefilled; choose the adult actually present. For Another person, record their name, relationship and optional international phone number.",
-        "Choose today's programme session when required. If the group is pending, select the confirmed group and classroom; Confirm drop-off saves those choices too. Verify the drop-off in person. Verify a sibling is 18+. Complete today's screening confirmation and physically issue/check the standard band before confirming drop-off."
+        "Open Children and find the child. Check whether Platform admission has already been recorded; admission is separate from daily session drop-off.",
+        "Open the child’s drop-off action and confirm the programme group shown for that child. If it is missing or incorrect, have authorized staff confirm or correct it before continuing.",
+        "Choose the appropriate programme day or session offered by the form. Check the adult handing the child over and any required contact details.",
+        "Complete the screening answers and record the required wristbands in the same workflow when your permissions allow it. Follow any support desk referral.",
+        "Review the displayed destination and outstanding requirements, then confirm drop-off once.",
+        "Wait for the success message and updated child status. If the save fails, read the validation message and correct the missing requirement before retrying."
       ],
       "check": "Yesterday's unresolved custody must be reconciled by an authorized lead before a new daily drop-off. A drop-off adult is not automatically a pickup-authorized collector; review that authorization separately."
     },
@@ -62,11 +143,14 @@
       "title": "Confirm saved screening answers",
       "subtitle": "Reuse information; confirm today's facts.",
       "tab": "children",
-      "icon": "04",
+      "icon": "08",
       "steps": [
-        "At drop-off or screening, supported child-specific registration answers or previous screening answers are prefilled. The source is shown. A parent's own answers are not copied to a child, and another event's answers are not used.",
-        "Ask and complete any missing or unknown allergy/accommodation answer. Confirm saved answers with the adult today and change anything that is different. Tick I confirmed both screening answers with the adult today.",
-        "Every screened child needs the standard screening wristband before classroom arrival, including children with No for both needs. For each Yes answer, authorized staff can select Complete here, review the details and confirm its additional wristband on the same page. Select Refer to support team when another team should complete that review. Both Yes answers require both reviews."
+        "Open the child record and its screening or drop-off form. Read the saved allergy and accommodation profile first.",
+        "Confirm an answer for BOTH allergy and accommodation for today. A saved profile alone does not mean today’s screening is complete.",
+        "Issue the standard screening band to every screened child and record that it has been given.",
+        "For each Yes answer, review the required support details. If permitted, choose Complete here and record its additional band; otherwise refer to the support team.",
+        "A child with both allergy and accommodation needs the standard band plus both additional bands. Do not mark a band issued until it is physically given.",
+        "Save the form. Check that the child’s summary now shows the screening answers and the correct required-band count. Resolve any pending referral before classroom placement."
       ],
       "check": "Saved answers do not mean today's desk reviews or wristbands are complete. Daily clearances and band confirmations do not automatically carry forward. Do not assume a missing answer means No."
     },
@@ -76,7 +160,7 @@
       "title": "Clear every required desk",
       "subtitle": "One standard band; additional bands for additional needs.",
       "tab": "referrals",
-      "icon": "05",
+      "icon": "09",
       "steps": [
         "A volunteer with Support desks & restricted notes permission reviews each referral. Relevant saved details can prefill the restricted notes; review and update them before confirming. At drop-off or screening, Complete here records all applicable reviews and bands in one save; Refer to support team leaves the selected review open.",
         "Confirm the physical band for each applicable need. Standard only = one band; standard plus allergy OR accommodation = two; standard plus both = three.",
@@ -90,11 +174,13 @@
       "title": "Record actual classroom arrival",
       "subtitle": "Headcounts follow the recorded location.",
       "tab": "children",
-      "icon": "06",
+      "icon": "10",
       "steps": [
-        "Confirm the assigned classroom. If missing, ask an Admin or a volunteer with child-record permission to set it in the child's shared record.",
-        "Check the standard band and all applicable extra bands. Finish each support-desk review first.",
-        "Confirm classroom arrival when the child physically reaches the classroom. Reception, support desk and classroom are separate locations."
+        "Open My classroom and select the classroom you are assigned or permitted to view. Confirm the name against the approved schedule.",
+        "Review the child’s completed screening, bands and outstanding desk requirements.",
+        "When the child physically arrives, open their record and record classroom arrival in the correct classroom and session.",
+        "Check the classroom list and headcount after saving. A planned classroom assignment does not count as physical arrival.",
+        "Before moving a child out, record the destination using the relevant movement action. Check the count again after the movement."
       ],
       "check": "Do not record a child in a classroom while they are still waiting at reception or a support desk."
     },
@@ -104,7 +190,7 @@
       "title": "Complete Clinic and Other return cycles",
       "subtitle": "Departure → return to JP → classroom or verified pickup.",
       "tab": "children",
-      "icon": "07",
+      "icon": "11",
       "steps": [
         "Choose Temporary departure: clinic or Temporary departure: other. Record the accompanying adult; Other also requires an internal reason. The account and time are recorded with the movement.",
         "When the child is physically back, choose Return from clinic / other. With no recorded return, the child remains away in the headcount.",
@@ -118,7 +204,7 @@
       "title": "Account for each outing attendee",
       "subtitle": "Expected, departed, returned and awaiting-return counts.",
       "tab": "outings",
-      "icon": "08",
+      "icon": "12",
       "steps": [
         "Under More → Outings, an Admin or permitted outing coordinator creates the named, dated roster. Search/select children, verify outing permission and create the outing. Changing the search keeps selected children.",
         "A volunteer with movement permission opens the outing and uses Not departed, Awaiting return, Returned or All attendees, with attendee search. Scan outing badge or open the child. Confirm departure for that exact outing only on its scheduled date, after the child is in class.",
@@ -132,11 +218,14 @@
       "title": "Authorize, verify and release",
       "subtitle": "Collector permission and the physical identity check are separate.",
       "tab": "children",
-      "icon": "09",
+      "icon": "13",
       "steps": [
-        "If No authorized adult collector appears, drop-off, screening and classroom steps can continue; final pickup remains blocked. An Admin or guardian-editor uses Review collector authorization, or Add authorized collector when no contact exists.",
-        "Review the linked adult or enter the correct guardian, verify adulthood and mark Authorized to collect this child. Admin access already includes guardian editing. To delegate it: More → Volunteers → Volunteers tab → select people → Set role & permissions → Add/correct children & guardians → Save.",
-        "At final pickup, choose an already-authorized, adult-verified collector. Verify the person present against that authorization and confirm the physical handoff before Confirm verified pickup. A different, unapproved collector needs authorized staff review first. Call/Email shortcuts, when permitted, open the device’s phone or email app."
+        "Open the child record and choose the pickup action for their active session.",
+        "Select the authorized collector who is physically present. Check the displayed name, relationship and contact information.",
+        "If the adult is missing, ask an authorized lead or help desk to review guardian authorization and add the collector’s name, phone number and relationship. A typed name alone is not permission to release a child.",
+        "Verify the adult’s identity in person against the authorized collector, then select the identity-checked confirmation.",
+        "Review any open temporary movement or outstanding issue. Resolve it before final release.",
+        "Confirm verified pickup once. Wait for success and check that the child is released and no longer counted in the classroom."
       ],
       "check": "A drop-off record, typed name or badge alone cannot authorize pickup. Never bypass missing authorization. Return children from Clinic, Other or Outing before final release."
     },
@@ -146,7 +235,7 @@
       "title": "Read communication statuses correctly",
       "subtitle": "Recording a movement does not guarantee a delivered message.",
       "tab": "notifications",
-      "icon": "10",
+      "icon": "14",
       "steps": [
         "Guardian email/SMS notices are recorded for movements. Actual sending depends on the event sending switch, designated guardian contacts, SMS permission, provider setup and available credits.",
         "Queued means waiting; Accepted means the provider accepted the message; Delivered requires a receipt. Missing setup, failures and uncertain outcomes need review before retrying.",
@@ -160,12 +249,14 @@
       "title": "Track supplies from receipt to final outcome",
       "subtitle": "Know who collected what, what is outstanding, and who recorded each change.",
       "tab": "inventory",
-      "icon": "11",
+      "icon": "15",
       "steps": [
-        "Open Inventory. Add the item, opening quantity, unit, category, storage location and minimum stock. The opening receipt records the staff member and time. Use Receive more stock for later deliveries.",
-        "Open the item and choose Issue to someone. Enter the actual collector, quantity and classroom or station. Each collection becomes a separate outstanding issue.",
-        "Use Returns & losses to select the original issue. Record partial returns, used/consumed quantities, damage or loss against that issue. Review Who has this item? and the Complete stock ledger for the recipient, quantities, recorder and time.",
-        "Edit item details for names, units, storage and stock alerts. Download balances, outstanding collections and the stock ledger from JP Reports."
+        "Open Supplies and select the item. Review available stock, open collections and its history.",
+        "For new stock, choose Receive more stock. Enter the supplier or donor, quantity and receipt reference or note, then record stock received.",
+        "For a collection, choose Record a collection. Enter the collector’s full name, quantity, optional classroom or station and purpose; record issue.",
+        "Check that available stock decreased and an open collection identifies who took the items.",
+        "Open that collection when items come back or are used. Record the appropriate quantities returned, used, damaged or lost; do not close quantities that are still outstanding.",
+        "Review the remaining open balance and transaction history. The recording staff member and time provide the audit trail. Ask the lead to resolve a wrong entry rather than hiding the discrepancy."
       ],
       "check": "Historical issued balances without a reliable recipient are shown explicitly as legacy stock. Do not invent a collector. Reconcile that balance explicitly; do not settle it against a new collection."
     },
@@ -175,11 +266,15 @@
       "title": "Arrive, count and hand over together",
       "subtitle": "Volunteers keep the whole programme moving safely.",
       "tab": "volunteers",
-      "icon": "12",
+      "icon": "16",
       "steps": [
-        "An Admin opens More → Volunteers → Volunteers tab to add names, emails and optional phones in table rows. Choose Admin or Volunteer and permissions, save, then select people for classroom and shift assignments. Email updates can be requested; delivery is reported separately.",
-        "Open My shift and check in only when physically at the station. Before leaving, count the children together and review Clinic, Other, Outing and unresolved records. Offer handover to the assigned incoming volunteer.",
-        "The incoming volunteer checks in and accepts the current physical count. The outgoing volunteer then finishes the shift. Use Shift planner for reminder timing, repeat intervals, exact times and supported email/SMS/WhatsApp/MMS channels; non-email channels need appropriate contact/consent/provider readiness."
+        "Open Team → My shifts, or My shifts in your staff navigation. Review all assigned days, start/end times, task and classroom.",
+        "Arrive at your station. Open the shift and choose Check in to my shift when available; check-in opens one hour before the shift starts.",
+        "Meet the outgoing staff member, physically count the children and review open movements, support needs and pending pickups.",
+        "Accept the handover only after you are checked in and the count agrees. Escalate a mismatch instead of accepting an incorrect count.",
+        "During the shift, record movements as they happen and request relief through the available handover/coverage tools. Never leave children unattended.",
+        "At the end, offer the handover to the incoming checked-in person. Wait for acceptance, then finish your shift and check its recorded status.",
+        "Reminder timings and channels are configured by the organizer. Do not assume 60-, 30- or 15-minute alerts are enabled; check with the lead."
       ],
       "check": "Do not leave children without relief. An overdue shift remains on duty until checkout. Reminders are not attendance, and accepted email is not a delivery receipt. Finish active handovers before changing access or removing classroom assignments."
     },
@@ -189,7 +284,7 @@
       "title": "Programme, classroom and gala sessions",
       "subtitle": "One timetable; every physical handoff is confirmed separately.",
       "tab": "programme",
-      "icon": "13",
+      "icon": "17",
       "steps": [
         "Admin: open Programme → Programme setup. In Groups & rooms, map Guest List age-group values to saved classrooms and save. In Source & sessions, review the linked Experience timetable and custody session hours.",
         "Resolve the open timetable questions, confirm review decisions under Review & publish, then publish the approved source. Publication uses the existing Experience and Festio Live sync; it does not record attendance or custody.",
@@ -206,11 +301,14 @@
       "title": "Request parent / guardian attention",
       "subtitle": "Send the discreet default, with the reason private unless staff include it.",
       "tab": "children",
-      "icon": "JP",
+      "icon": "18",
       "steps": [
-        "When the child is currently at JP, open the correct child’s record and choose Request parent attention. Select verified guardians and the reason; SMS and email start selected.",
-        "Keep the reason private by default. If staff choose to share it, select Include the reason in the parent’s message and review the exact outgoing preview. WhatsApp needs consent and an approved matching template.",
-        "Review recipients and channels, then confirm. Check delivery status. Practice requests stay paused and do not contact parents."
+        "Open the child record and its parent/guardian attention action.",
+        "Select the reason that staff need the guardian, such as diaper change or needs comforting. Keep the reason staff-only by default.",
+        "Use the prepared message: Asalamu alaykum. We kindly request that you make your way to the Junior Platform to check in with us regarding your child. Thank you!",
+        "Only include the reason in the parent message when staff deliberately choose to override the default. Check the recipient and contact details.",
+        "Choose the available SMS/email channels, or the approved WhatsApp option if configured. Review and confirm send once.",
+        "Check the result in communication history. Follow your lead’s escalation procedure if the guardian cannot be reached."
       ],
       "check": "A request for parent attention does not record pickup or change custody. Verify the adult in person when they arrive."
     },
@@ -220,11 +318,13 @@
       "title": "Choose a saved message and send when needed",
       "subtitle": "Select a few people or everyone, then choose Email, SMS and approved WhatsApp.",
       "tab": "quick_messages",
-      "icon": "15",
+      "icon": "19",
       "steps": [
-        "For one child, open their record and choose Message guardian; their linked guardians are selected and general messages can be sent before drop-off. For wider announcements, open More → Send a message. Choose Parents / guardians or Volunteers, then select saved wording or write a message. Admins can save a reusable copy.",
-        "Choose Email, SMS and/or WhatsApp. WhatsApp uses its selected approved utility template, which may differ from the email/SMS text; fill its variables and review each outgoing channel. Select specific recipients, Select visible people, or Everyone for the full event audience.",
-        "Review the people count, per-channel delivery counts and any skipped contacts. Explicitly acknowledge skips before confirming. For volunteer phone channels, record permission for the selected current phone numbers first. Practice deliveries stay paused."
+        "Open the messaging tool available to your role. Choose a saved message or compose a new one.",
+        "Choose the audience: parents/guardians or volunteers, then select specific recipients, multiple recipients or everyone in the chosen audience.",
+        "Choose the available channels, such as SMS and email. WhatsApp requires an available approved template where the workflow requires one.",
+        "Review the message text and recipient selection. Check missing contacts, skipped recipients and the delivery count before sending.",
+        "Confirm send once and wait for the result. Open message history to see each channel’s outcome; do not send again just because delivery is still pending."
       ],
       "check": "Bulk announcements do not change custody, pickup or volunteer attendance. Shared recipients are deduplicated per channel. Everyone includes parents of children not currently at JP and off-duty volunteers. Queued and accepted do not mean delivered."
     },
@@ -234,12 +334,14 @@
       "title": "JP reports and classroom headcounts",
       "subtitle": "One report, complete records, clear live room counts.",
       "tab": "reports",
-      "icon": "06",
+      "icon": "20",
       "steps": [
-        "On Overview, In each classroom shows how many children are physically in class now. Select a room to see the matching child list. Assigned children, reception, temporary departures and unresolved previous-day custody are shown separately.",
-        "Open JP Reports & downloads from Overview, the JP Reports tab or More. Admins and reconciliation leads can review all operational report sections in one place.",
-        "Choose All programme dates or a specific activity day. Download the detailed PDF or CSV, or use Share PDF. Downloads include all records, including rows beyond the screen preview.",
-        "Live classroom and roster sections describe the current position. Activity sections follow the selected day. Contact addresses and restricted desk notes are omitted from exports."
+        "Open Overview to see classroom headcounts and current alerts. Select a classroom count to open its child list.",
+        "Open JP Reports for the event’s consolidated reporting workspace. Check the event and available date/session filters.",
+        "Choose the report or section you need: children and movements, screening/support, staff/shifts or inventory where available.",
+        "Review outstanding actions and totals before sharing. Planned assignments and physical attendance describe different things.",
+        "Use the export/download or print action provided by the report. Check the downloaded file contains the requested scope and readable detail.",
+        "Share child, guardian and support information only with the responsible team. Use a training event for presentation screenshots."
       ],
       "check": "Compare the classroom count with its child list. Review the report period and generated time before sharing."
     }

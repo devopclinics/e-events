@@ -695,6 +695,7 @@ export const api = {
   submitConferenceCall: (token, data) => req('POST', `/conference-calls/${token}`, data),
 
   // Team
+  guestDemographics: (eventId) => req('GET', `/events/${eventId}/dashboard/demographics`),
   listMembers: (eventId) => req('GET', `/events/${eventId}/members`),
   assignMember: (eventId, userId) => req('POST', `/events/${eventId}/members`, { user_id: userId }),
   removeMember: (eventId, userId) => req('DELETE', `/events/${eventId}/members/${userId}`),

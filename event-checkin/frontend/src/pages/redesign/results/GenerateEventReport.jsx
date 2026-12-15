@@ -16,12 +16,12 @@ export default function GenerateEventReport({ eventId, event }) {
     try {
       const results = await Promise.allSettled([
         api.resultsCommandCenter(eventId), api.resultsProgram(eventId),
-        api.resultsOperations(eventId), api.certificateReport(eventId),
+        api.resultsOperations(eventId), api.certificateReport(eventId), api.guestDemographics(eventId),
       ])
       if (results[0].status !== 'fulfilled') throw new Error('Event totals could not be loaded. Please try again.')
       const optional = index => results[index].status === 'fulfilled' ? results[index].value : null
-      const unavailable = results.flatMap((r,i)=>r.status==='rejected' ? [['Event totals','Programme','Operations','Certificates'][i]] : [])
-      const html = buildEventReport({ event, command: results[0].value, programme: optional(1), operations: optional(2), certificates: optional(3), unavailable }, reportCss)
+      const unavailable = results.flatMap((r,i)=>r.status==='rejected' ? [['Event totals','Programme','Operations','Certificates','Gender breakdown'][i]] : [])
+      const html = buildEventReport({ event, command: { ...results[0].value, demographics: optional(4) }, programme: optional(1), operations: optional(2), certificates: optional(3), unavailable }, reportCss)
       if (preview.closed) return
       preview.document.open(); preview.document.write(html); preview.document.close()
       const toolbar = preview.document.createElement('nav')

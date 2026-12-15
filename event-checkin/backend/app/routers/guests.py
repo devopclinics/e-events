@@ -1,3 +1,4 @@
+from ..services.guest_demographics import normalize_gender, gender_answers
 from ..services.guest_identity import imported_guest_alias
 from ..auth import require_guest_export_access
 import csv
@@ -511,6 +512,8 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
         if existing is None:
             existing = await imported_guest_alias(db, event_id, first, last, normalized_phone)
         if existing:
+            if not existing.gender:
+                existing.gender = normalize_gender(row.get("gender"))
             # Backfill missing fields on re-import — useful when the source spreadsheet
             # now has an email/phone that was blank on the first import.
             if not existing.email and email:
@@ -540,6 +543,7 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
             event_id=event_id,
             first_name=first,
             last_name=last,
+            gender=normalize_gender(row.get("gender")),
             email=email or None,
             phone=normalized_phone,
             ticket_type_id=ticket_type_id,
@@ -871,7 +875,8 @@ async def export_guests(
                 exp_done[g.id] = (done, len(exp_steps))
     show_exp = show_exp and exp_workflow is not None
 
-    guest_cols = (["First name", "Last name", "Email", "Phone", "RSVP status",
+    recorded_genders = await gender_answers(db, event_id)
+    guest_cols = (["First name", "Last name", "Email", "Phone", "Gender", "RSVP status",
                    "RSVP responded at", "Checked in", "Checked in at", "Table", "Seat",
                    "Group", "Ticket type", "VIP", "Guest of", "Submitter email",
                    "Submitter phone", "Relationship", "Guest type", "RSVP notes"]
@@ -881,6 +886,7 @@ async def export_guests(
     def guest_row(g):
         row = [
             g.first_name or "", g.last_name or "", g.email or "", g.phone or "",
+            recorded_genders.get(g.id) or normalize_gender(g.gender) or "Not provided",
             g.rsvp_status or "", _fmt_dt(g.rsvp_responded_at, event.timezone),
             "Yes" if g.admitted else "No", _fmt_dt(g.admitted_at, event.timezone),
             tnames.get(g.table_id, "") if g.table_id else "",

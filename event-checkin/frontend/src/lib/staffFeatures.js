@@ -10,6 +10,9 @@ export const STAFF_FEATURES = [
   ['donations','Donations'], ['ticketing','Tickets & registration'],
 ]
 export function staffRouteFeature(path, search='') {
+  path = path.replace(/\/+$/, '') || '/'
+  if (['/event-results-redesign','/results','/dashboard'].includes(path)) return 'overview'
+  if (path === '/my-tasks') return 'tasks'
   // Junior Programme has its own explicit event-scoped staff grants.
   if (['/junior-platform','/juniors'].includes(path.replace(/\/+$/, ''))) return null
   if (/^\/(events(?:-redesign)?|help(?:-redesign)?|support-chat|training)$/.test(path)) return null
@@ -18,7 +21,7 @@ export function staffRouteFeature(path, search='') {
   if (/addons/.test(path)) return tab || 'settings'
   if (/communications/.test(path)) return tab === 'settings' ? 'settings' : 'messages'
   if (/guests/.test(path)) return tab === 'invite' ? 'messages' : 'guests'
-  if (/team/.test(path)) return tab === 'tasks' ? 'tasks' : 'team'
+  if (/team/.test(path)) return ['tasks','mytasks'].includes(tab) ? 'tasks' : 'team'
   const routes = [['seating','seating'],['menu','menu'],['logistics','logistics'],['registry','registry'],['speakers','speakers'],['partners','partners'],['reminders','reminders'],['scanner','scanner'], ['checkin','access'], ['floor','seating'], ['kitchen','menu'], ['planner','planner'], ['conference','conference'], ['live','live'], ['festiome','festiome'], ['guest-services','guestservices'], ['experience','experience'], ['design','design'], ['website','website'], ['ticket','ticketing'], ['donation','donations'], ['setup','settings'], ['admin','overview'], ['billing','settings']]
   return routes.find(([part]) => path.includes(part))?.[1] || 'settings'
 }

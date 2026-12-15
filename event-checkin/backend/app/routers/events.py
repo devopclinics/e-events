@@ -1,3 +1,4 @@
+from ..auth import require_team_view_access
 from ..auth import require_event_org_admin
 from datetime import datetime
 import html as _html
@@ -888,7 +889,7 @@ async def change_status(
 async def list_members(
     event_id: str,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_event_admin),
+    _: User = Depends(require_team_view_access),
 ):
     result = await db.execute(
         select(EventUser, User)

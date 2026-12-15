@@ -141,6 +141,17 @@ function MetricTile({ icon, label, value, detail, values, tone = 'teal', title }
   )
 }
 
+function GenderSummary({ data }) {
+  const [scope, setScope] = useState('confirmed')
+  if (!data) return null
+  if (data.unavailable) return <p role="status">Gender breakdown could not be loaded. It will refresh with the report.</p>
+  const cohort = data[scope]
+  return <section className="er-demographics" aria-label="Guest gender breakdown">
+    <div className="er-demographics-head"><div><h2>Guest breakdown</h2><p>{cohort.total} {scope === 'confirmed' ? 'confirmed registrations' : 'guest records'} · Recorded gender only</p></div><div className="rd-seg"><button className={scope === 'confirmed' ? 'on' : ''} onClick={() => setScope('confirmed')}>Registered</button><button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>All guests</button></div></div>
+    <div className="er-demographics-grid"><MetricTile icon="users" label="Male" value={cohort.male} tone="teal"/><MetricTile icon="users" label="Female" value={cohort.female} tone="amber"/>{cohort.other > 0 && <MetricTile icon="users" label="Other" value={cohort.other}/> }<MetricTile icon="info" label="Not provided" value={cohort.not_provided} tone="neutral"/></div>
+  </section>
+}
+
 function ResultsSidebar({ event, activeView, onChange, exceptionCount }) {
   const eventRange = event?.event_end_date
     ? `${fmtEventDate(event)} – ${utcDate(event.event_end_date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: event.timezone || 'UTC' })}`
@@ -776,9 +787,12 @@ export default function EventResultsRedesignPage() {
     if (!id) return
     const sequence = ++loadSequence.current
     try {
-      const result = await api.resultsCommandCenter(id, { day: d || undefined, venueId: v || undefined })
+      const [result, demographics] = await Promise.all([
+        api.resultsCommandCenter(id, { day: d || undefined, venueId: v || undefined }),
+        api.guestDemographics(id).catch(() => ({ unavailable: true })),
+      ])
       if (sequence !== loadSequence.current) return
-      setData(result)
+      setData({ ...result, demographics })
       setUpdatedAt(new Date())
       setError('')
     } catch (err) {
@@ -849,6 +863,7 @@ export default function EventResultsRedesignPage() {
                 {zones.length > 0 && <select className="rr-select" style={{ marginBottom: 0 }} value={venueId} onChange={(e) => setVenueId(e.target.value)}><option value="">All zones</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}</select>}
               </div>
             )}
+            {['executive','registration'].includes(activeView) && <GenderSummary data={data.demographics}/>}
             {activeView === 'executive' && a && <ExecutiveResultsOverview event={event} data={data} attendance={a} setActiveTab={setActiveTab} setOverviewLayout={setOverviewLayout} venueId={venueId} />}
             {activeView === 'command' && a && <><ResultsHero event={event} events={events} eventId={eventId} connected={connected} now={now} updatedAt={updatedAt} onEventChange={changeEvent}/><OverviewDashboard event={event} eventId={eventId} data={data} attendance={a} zones={zones} venueId={venueId} hasScopeFilter={hasScopeFilter} arrivalGapLabel={arrivalGapLabel} autoRefresh={autoRefresh} setAutoRefresh={setAutoRefresh} setActiveTab={setActiveTab}/></>}
             {activeView === 'services' && a && <AllServicesResultsSnapshot event={event} data={data} attendance={a} setActiveTab={setActiveTab} />}

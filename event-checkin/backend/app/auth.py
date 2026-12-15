@@ -404,6 +404,10 @@ async def require_dashboard_access(
         return user
     eu = await db.scalar(select(EventUser).where(
         EventUser.event_id == event_id, EventUser.user_id == user.id))
+    if eu and not eu.guest_service_scoped and eu.feature_permissions is not None:
+        if eu.feature_permissions.get("overview") in ("view", "manage"):
+            return user
+        raise HTTPException(403, "You do not have dashboard access for this event.")
     if eu and not eu.guest_service_scoped and (eu.can_view_dashboard or eu.event_role == "manager"):
         return user
     raise HTTPException(403, "You don't have dashboard access for this event.")
@@ -639,3 +643,17 @@ async def require_event_org_admin(event_id: str, user: User = Depends(get_curren
     if role not in ("owner", "admin"):
         raise HTTPException(403, "Only organization administrators can change staff access")
     return user
+
+
+async def require_team_view_access(event_id: str, request: Request,
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
+    """An explicit Team grant permits the event roster, never role changes."""
+    try:
+        return await require_event_admin(event_id, request, user, db)
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+    eu = await db.scalar(select(EventUser).where(EventUser.event_id == event_id, EventUser.user_id == user.id))
+    if eu and not eu.guest_service_scoped and (eu.feature_permissions or {}).get('team') in ('view', 'manage'):
+        return user
+    raise HTTPException(403, 'Team access required')

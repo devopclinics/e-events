@@ -9,12 +9,12 @@ import {create,act} from 'react-test-renderer'
 import {STAFF_FEATURES,canSeeStaffFeature,staffRouteFeature} from '../src/lib/staffFeatures.js'
 const require=createRequire(import.meta.url)
 const text=n=>typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):n?.children?text(n.children):''
-function setup(){
+function setup(role='org_admin'){
  let member={id:'link',user:{id:'staff',name:'Test Staff',email:'staff@example.test'},event_role:'staff',access_level:'edit',feature_permissions:{},section_group_ids:[],updated_at:'2026-11-06T10:00:00'}
  const writes=[]
  const api={listMembers:async()=>[structuredClone(member)],listOrgMembers:async()=>[],listTableGroups:async()=>[],updateMemberPermissions:async(event,user,patch,version)=>{writes.push({event,user,patch,version});member={...member,...patch,updated_at:'2026-11-06T10:01:00'}}}
  const shell={__esModule:true,default:({children})=>React.createElement('main',{},children),Icon:()=>null,ConfirmDialog:()=>null}
- const modules={'../components/StaffAccessGuide':{__esModule:true,default:()=>null},react:React,'react-router-dom':{useSearchParams:()=>[new URLSearchParams('tab=team'),()=>{}]},'../api':{api},'./redesign/RedesignShell':shell,'../lib/staffFeatures':{STAFF_FEATURES},'./redesign/RedesignPrimitives':{LoadingSkeleton:()=>null,EmptyState:()=>null,ErrorRetryState:()=>null},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['event']},'../hooks/useEventDetails':{useEventDetails:()=>({event:{name:'Test Event',my_access_role:'org_admin'},loading:false})},'../hooks/useEventResources':{useTasks:()=>({data:[],loading:false})}}
+ const modules={'../components/StaffAccessGuide':{__esModule:true,default:()=>null},react:React,'react-router-dom':{useSearchParams:()=>[new URLSearchParams('tab=team'),()=>{}]},'../api':{api},'./redesign/RedesignShell':shell,'../lib/staffFeatures':{STAFF_FEATURES},'./redesign/RedesignPrimitives':{LoadingSkeleton:()=>null,EmptyState:()=>null,ErrorRetryState:()=>null},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['event']},'../hooks/useEventDetails':{useEventDetails:()=>({event:{name:'Test Event',my_access_role:role},loading:false})},'../hooks/useEventResources':{useTasks:()=>({data:[],loading:false})}}
  const source=readFileSync(new URL('../src/pages/TeamRedesignPage.jsx',import.meta.url),'utf8')
  const code=transformSync(source,{loader:'jsx',jsx:'automatic',format:'cjs'}).code,module={exports:{}}
  runInNewContext(code,{module,exports:module.exports,window:{setTimeout(){}},require:n=>n.endsWith('.css')?{}:modules[n]??require(n),URLSearchParams})
@@ -56,13 +56,13 @@ test('Academy uses its own grant rather than event settings permission',()=>{
 })
 test('real protected route renders Academy for restricted staff and still denies settings',async()=>{
  const {MemoryRouter}=await import('react-router-dom')
- const event={id:'pamcon',my_feature_permissions:{guests:'view',scanner:'manage'}}
+ const event={id:'pamcon',my_feature_permissions:{guests:'view',scanner:'manage',overview:'manage',team:'manage'}}
  const auth={user:{id:'staff',role:'official'},loading:false}
  const modules={react:React,'react-router-dom':require('react-router-dom'),'../context/AuthContext':{useAuth:()=>auth},'../api':{api:{listEvents:async()=>[event]}},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['pamcon',()=>{}]},'../pages/organizerGuidance.mjs':{eventIdentityFromQuery:()=>({id:null,conflict:false})},'../lib/staffFeatures':{canSeeStaffFeature,staffRouteFeature}}
  const code=transformSync(readFileSync(new URL('../src/components/ProtectedRoute.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,module={exports:{}}
  runInNewContext(code,{module,exports:module.exports,window:{addEventListener(){},removeEventListener(){}},require:n=>modules[n]??require(n),URLSearchParams})
  const Guard=module.exports.default
- for(const [path,allowed]of[['/training',true],['/setup-redesign',false]]){
+ for(const [path,allowed]of[['/training',true],['/event-results-redesign',true],['/event-results-redesign/',true],['/team-redesign',true],['/setup-redesign',false]]){
   let tree;await act(async()=>{tree=create(React.createElement(MemoryRouter,{initialEntries:[path]},React.createElement(Guard,null,React.createElement('p',null,'Academy content'))))})
   assert.equal(text(tree.toJSON()).includes('Academy content'),allowed)
   if(!allowed)assert.match(text(tree.toJSON()),/not included in your staff access/)
@@ -78,4 +78,26 @@ test('Juniors trailing-slash links use JP access rather than general event setti
  }
  assert.equal(canSeeStaffFeature(jpStaff,staffRouteFeature('/setup-redesign')),false)
  assert.equal(canSeeStaffFeature(jpStaff,staffRouteFeature('/team-redesign')),false)
+})
+
+test('staff can read the event roster without organization admin tools',async()=>{
+ const {Page}=setup('official');let tree
+ await act(async()=>{tree=create(React.createElement(Page))})
+ const content=text(tree.toJSON())
+ assert.ok(content.includes('Test Staff'))
+ assert.ok(!content.includes('Add teammate'))
+ assert.ok(!content.includes('Remove'))
+ assert.ok(!content.includes('Organization directory'))
+ const invitation=tree.root.findAllByType('button').find(b=>text(b.toJSON?.()||b.props.children).includes('Send invitation email'))
+ if(invitation)assert.equal(invitation.props.disabled,true)
+ await act(async()=>tree.unmount())
+})
+test('results and dashboard routes honor overview access including trailing slash',()=>{
+ const event={my_feature_permissions:{overview:'manage',team:'manage'}}
+ for(const path of ['/event-results-redesign','/event-results-redesign/','/results','/dashboard']){
+  assert.equal(staffRouteFeature(path),'overview')
+  assert.equal(canSeeStaffFeature(event,staffRouteFeature(path)),true)
+ }
+ assert.equal(canSeeStaffFeature(event,staffRouteFeature('/setup-redesign')),false)
+ assert.equal(staffRouteFeature('/team-redesign','?tab=mytasks'),'tasks')
 })

@@ -2521,6 +2521,7 @@ class GuestOut(BaseModel):
     first_name: str
     last_name: str
     email: Optional[str] = None
+    gender: Optional[str] = None
     phone: Optional[str]
     qr_token: str
     qr_generated_at: Optional[datetime]

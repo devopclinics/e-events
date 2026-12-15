@@ -297,10 +297,11 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess }) {
     if (!eventId) { setMembers(null); setOrgMembers(null); return }
     setMembers(null)
     loadMembers()
-    loadOrgMembers()
+    if (canManageAccess) loadOrgMembers()
+    else setOrgMembers([])
     api.listTableGroups(eventId).then(setGroups).catch(() => setGroups([]))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [eventId])
+  }, [eventId, canManageAccess])
 
   const assignedIds = new Set((members || []).map((m) => m.user.id))
   const unassigned = (orgMembers || []).map((om) => om.user).filter((u) => !assignedIds.has(u.id))
@@ -421,10 +422,10 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess }) {
               <button className={roleFilter === 'manager' ? 'on' : ''} onClick={() => setRoleFilter('manager')}>Managers</button>
               <button className={roleFilter === 'staff' ? 'on' : ''} onClick={() => setRoleFilter('staff')}>Staff</button>
             </div>
-            <button className="rr-btn primary" onClick={() => setInvitePanelOpen((value) => !value)}><Icon name="plus" size={13}/> Add teammate</button>
+            {canManageAccess && <button className="rr-btn primary" onClick={() => setInvitePanelOpen((value) => !value)}><Icon name="plus" size={13}/> Add teammate</button>}
           </div>
 
-          {invitePanelOpen && <div className="tm-add-grid">
+          {canManageAccess && invitePanelOpen && <div className="tm-add-grid">
             <div className="rd-panel">
               <div className="rd-panel-head"><h3>Invite teammate</h3><p>Add a new person by email</p></div>
               <div className="rd-panel-body">
@@ -472,7 +473,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess }) {
                     </div>
                     <div className="tm-member-card-actions">
                       <button className="rr-btn secondary" disabled={!canManageAccess} onClick={() => setEditingMemberId(editingMember?.id === member.id ? '' : member.id)}>{editingMember?.id === member.id ? 'Close settings' : 'Edit access'}</button>
-                      <button className="rr-btn secondary" disabled={!!resending} onClick={async () => {
+                      <button className="rr-btn secondary" disabled={!canManageAccess || !!resending} onClick={async () => {
                         setResending(member.user.id)
                         try {
                           const result = await api.resendTeamInvitation(eventId, member.user.id)
@@ -481,7 +482,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess }) {
                         } catch (e) { notify(e.message || 'Invitation email could not be sent.', true) }
                         finally { setResending('') }
                       }}>{resending === member.user.id ? 'Sending…' : 'Send invitation email'}</button>
-                      <button className="rr-link-btn gr-danger-link" onClick={() => requestRemove(member)}>Remove</button>
+                      {canManageAccess && <button className="rr-link-btn gr-danger-link" onClick={() => requestRemove(member)}>Remove</button>}
                     </div>
                   </article>
                 })}
@@ -521,10 +522,11 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess }) {
             </div>
           )}
 
-          <div id="team-organization-directory" className="rr-panel tm-org-directory">
+          {canManageAccess && <div id="team-organization-directory" className="rr-panel tm-org-directory">
             <button className="tm-org-directory-toggle" onClick={() => setOrgDirectoryOpen((value) => !value)}><div><Icon name="team" size={15}/><span><strong>Organization directory</strong><small>Manage org-wide roles independently of this event</small></span></div><span>{orgMembers?.length || 0} members {orgDirectoryOpen ? '▲' : '▼'}</span></button>
             {orgDirectoryOpen && <div className="tm-org-directory-grid">{orgMembers === null ? <LoadingSkeleton rows={3}/> : orgMembers.map((member) => <div className="tm-org-person" key={member.user.id}><div className="rd-who"><span className="dot">{initialsOf(member.user.name)}</span><div><div>{member.user.name}</div><small className="tm-email">{member.user.email}</small></div></div><select className="rr-select gr-inline-select" disabled={!canManageAccess} value={orgRoles[member.user.id] ?? member.role} onChange={async (event) => { const role = event.target.value; try { await api.setOrgMemberRole(eventId, member.user.id, role); setOrgRoles((current) => ({ ...current, [member.user.id]: role })); await loadOrgMembers(); notify(`${member.user.name} org role set to ${role}`) } catch (error) { notify(error.message || 'Organization role could not be updated', true) } }}>{ORG_ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}</option>)}</select></div>)}</div>}
-          </div>
+          </div>}
+
         </>
       )}
     </div>
@@ -812,6 +814,7 @@ export default function TeamRedesignPage() {
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [currentEventId] = useCurrentEvent()
   const { event, loading: eventLoading } = useEventDetails(currentEventId)
+  const showFeature = feature => event?.my_feature_permissions == null || ['view','manage'].includes(event.my_feature_permissions[feature])
   const rawTab = searchParams.get('tab')
   const tab = rawTab === 'tasks' ? 'tasks' : rawTab === 'mytasks' ? 'mytasks' : 'team'
 
@@ -856,9 +859,9 @@ export default function TeamRedesignPage() {
       </div>
 
       <div className="rr-tabs">
-        <button className={tab === 'team' ? 'active' : ''} onClick={() => goTab('team')}><Icon name="team" size={13} /> Team</button>
-        <button className={tab === 'tasks' ? 'active' : ''} onClick={() => goTab('tasks')}><Icon name="file" size={13} /> Tasks</button>
-        <button className={tab === 'mytasks' ? 'active' : ''} onClick={() => goTab('mytasks')}><Icon name="clock" size={13} /> My Tasks</button>
+        {showFeature('team') && <button className={tab === 'team' ? 'active' : ''} onClick={() => goTab('team')}><Icon name="team" size={13} /> Team</button>}
+        {showFeature('tasks') && <button className={tab === 'tasks' ? 'active' : ''} onClick={() => goTab('tasks')}><Icon name="file" size={13} /> Tasks</button>}
+        {showFeature('tasks') && <button className={tab === 'mytasks' ? 'active' : ''} onClick={() => goTab('mytasks')}><Icon name="clock" size={13} /> My Tasks</button>}
       </div>
 
       {tab === 'team' && <TeamTab eventId={currentEventId} canManageAccess={['org_admin','platform_admin'].includes(event?.my_access_role)} notify={notify} onRequestDelete={setDeleteTarget} />}

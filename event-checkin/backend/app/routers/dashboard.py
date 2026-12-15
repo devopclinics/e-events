@@ -317,3 +317,9 @@ async def event_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/{event_id}/dashboard/demographics")
+async def guest_demographics(event_id: str, db: AsyncSession = Depends(get_db), _: User = Depends(require_dashboard_access)):
+    from ..services.guest_demographics import demographics
+    return await demographics(db, event_id)

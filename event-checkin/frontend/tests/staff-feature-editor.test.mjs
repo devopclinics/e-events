@@ -14,7 +14,7 @@ function setup(role='org_admin'){
  const writes=[]
  const api={listMembers:async()=>[structuredClone(member)],listOrgMembers:async()=>[],listTableGroups:async()=>[],updateMemberPermissions:async(event,user,patch,version)=>{writes.push({event,user,patch,version});member={...member,...patch,updated_at:'2026-11-06T10:01:00'}}}
  const shell={__esModule:true,default:({children})=>React.createElement('main',{},children),Icon:()=>null,ConfirmDialog:()=>null}
- const modules={'../components/StaffAccessGuide':{__esModule:true,default:()=>null},react:React,'react-router-dom':{useSearchParams:()=>[new URLSearchParams('tab=team'),()=>{}]},'../api':{api},'./redesign/RedesignShell':shell,'../lib/staffFeatures':{STAFF_FEATURES},'./redesign/RedesignPrimitives':{LoadingSkeleton:()=>null,EmptyState:()=>null,ErrorRetryState:()=>null},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['event']},'../hooks/useEventDetails':{useEventDetails:()=>({event:{name:'Test Event',my_access_role:role},loading:false})},'../hooks/useEventResources':{useTasks:()=>({data:[],loading:false})}}
+ const modules={'../components/StaffAccessGuide':{__esModule:true,default:()=>null},react:React,'react-router-dom':{useSearchParams:()=>[new URLSearchParams('tab=team'),()=>{}]},'../api':{api},'./redesign/RedesignShell':shell,'../lib/staffFeatures':{STAFF_FEATURES},'./redesign/RedesignPrimitives':{LoadingSkeleton:()=>null,EmptyState:()=>null,ErrorRetryState:()=>null},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['event']},'../hooks/useEventDetails':{useEventDetails:()=>({event:{name:'Test Event',my_access_role:role,my_access_level:'edit'},loading:false})},'../hooks/useEventResources':{useTasks:()=>({data:[],loading:false})}}
  const source=readFileSync(new URL('../src/pages/TeamRedesignPage.jsx',import.meta.url),'utf8')
  const code=transformSync(source,{loader:'jsx',jsx:'automatic',format:'cjs'}).code,module={exports:{}}
  runInNewContext(code,{module,exports:module.exports,window:{setTimeout(){}},require:n=>n.endsWith('.css')?{}:modules[n]??require(n),URLSearchParams})
@@ -100,4 +100,14 @@ test('results and dashboard routes honor overview access including trailing slas
  }
  assert.equal(canSeeStaffFeature(event,staffRouteFeature('/setup-redesign')),false)
  assert.equal(staffRouteFeature('/team-redesign','?tab=mytasks'),'tasks')
+})
+
+test('event managers retain roster tools while access editing stays restricted',async()=>{
+ const {Page}=setup('event_manager');let tree
+ await act(async()=>{tree=create(React.createElement(Page))})
+ assert.ok(text(tree.toJSON()).includes('Add teammate'))
+ assert.ok(text(tree.toJSON()).includes('Remove'))
+ const edit=tree.root.findAllByType('button').find(b=>b.props.children==='Edit access')
+ assert.equal(edit.props.disabled,true)
+ await act(async()=>tree.unmount())
 })

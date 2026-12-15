@@ -42,7 +42,7 @@
       "steps": [
         "Open Team and choose the action to add a team member. Search existing people first so you do not create a second profile for the same person.",
         "Enter the person’s name and contact details. Choose Teacher or Volunteer as their team position and save any other required profile fields.",
-        "Choose the appropriate permissions and classroom scope. A teacher position and application access are separate settings; give only the tools the person needs.",
+        "To change an existing person’s privileges, open Team and click Permissions on their row. You can also choose Manage permissions and search for the person. Choose the Access role and check the required permissions, then Save role & permissions. Untick Email the updated access details if no notification is wanted. Classroom assignment is separate; Teacher does not automatically grant extra access.",
         "Save and reopen the profile to verify its name, email, position and classroom assignments. Profiles with missing email need updating before email-based sign-in invitations can work.",
         "Filter the roster and select the people who should receive an invitation. Review the invitation action, recipients and available channels before confirming send.",
         "Tell staff to use the exact assigned email, verify it and sign in. Existing account holders should use Sign in or Forgot password rather than create another account.",

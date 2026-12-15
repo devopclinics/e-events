@@ -50,6 +50,8 @@ async def resolve_person(event,db,*,guest_id=None,name=None,junior=False,confirm
 
 
 async def refresh_child(event,child,db):
+    if child.retired_at:
+        return None
     guest=await db.get(Guest,child.guest_id) if child.guest_id else None
     if not guest or guest.event_id!=event.id:
         return None
@@ -122,6 +124,8 @@ async def roster(event,db):
         if not child:
             child=JuniorChild(id=guest.id,guest_id=guest.id,event_id=event.id,name=person_name(guest),age_group='Pending confirmation',classroom='')
             db.add(child);children.append(child)
+        if child.retired_at:
+            continue
         await refresh_child(event,child,db)
         await refresh_contacts(event,child,db,contacts=contacts_by_child.get(child.id,[]),flush=False)
     result=[]

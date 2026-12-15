@@ -58,6 +58,10 @@ async def profile(event,child,db,*,restricted=False):
         if key in times and instant(date)<=times[key]:return
         result[key]={'value':answer(value),'source':kind,'recorded_at':date,'source_label':label}
         times[key]=instant(date)
+    for key,entry in (child.registration_profile or {}).items():
+        if key in ('allergy','accommodation') and isinstance(entry,dict):
+            date=datetime.fromisoformat(entry['recorded_at']) if entry.get('recorded_at') else None
+            add(key,entry.get('details') or entry.get('value'),date,'registration','Participant list')
     if child.guest_id:
         rows=(await db.execute(select(EventFormSubmission,EventFormRevision).join(EventFormRevision,EventFormRevision.id==EventFormSubmission.revision_id).join(EventForm,EventForm.id==EventFormRevision.form_id).where(EventForm.event_id==event.id,EventFormSubmission.guest_id==child.guest_id,EventFormSubmission.accepted.is_(True)))).all()
         for submission,revision in rows:

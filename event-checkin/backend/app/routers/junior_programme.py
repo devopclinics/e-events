@@ -87,7 +87,7 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
         start=datetime.fromisoformat(x['starts_at']) if x['starts_at'] else None
         end=datetime.fromisoformat(x['ends_at']) if x['ends_at'] else None
         x['state']='now' if start and end and start<=now<end else 'ended' if end and end<=now else 'upcoming'
-    children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id))).all() if can(role,'view_children') else []
+    children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None)))).all() if can(role,'view_children') else []
     totals={};group_counts={g['key']:{} for g in groups};unmapped=0;away=[];session_counts={s['id']:{} for s in sessions}
     for c in children:
         state=days.view(c,event);key=service.group_for(c,groups);location=state['location']

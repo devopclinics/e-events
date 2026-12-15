@@ -289,7 +289,7 @@ async def mine(event_id:str,db=Depends(get_db),actor=Depends(require_event_membe
         profile=await db.get(Profile,s.event_user_id)
         if can(role,'support') and s.enabled and s.checked_in_at and not s.checked_out_at and profile and s.plan.get('classroom') in (profile.classrooms or []):
             from ..junior_models import JuniorChild
-            children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.classroom==s.plan['classroom']))).all()
+            children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.classroom==s.plan['classroom']))).all()
             row['squad']['support_notes']=[{'name':c.name,'allergy_notes':c.allergy_notes,'accommodation_notes':c.accommodation_notes} for c in children if service.view(c,event)['location'] in ('classroom','clinic','other','outing','support_desk') and (c.allergy_notes or c.accommodation_notes)]
         for relief in row['squad']['reliefs']:
             relief['current_snapshot']=await service.snapshot(db,event,relief['classroom'])

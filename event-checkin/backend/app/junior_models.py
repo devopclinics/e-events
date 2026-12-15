@@ -38,6 +38,9 @@ class JuniorChild(Base):
     guest_id: Mapped[str | None] = mapped_column(String(36), ForeignKey('guests.id', ondelete='SET NULL', name='fk_junior_child_guest'), nullable=True)
     name: Mapped[str] = mapped_column(String(255))
     reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    retired_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    registration_profile: Mapped[dict] = mapped_column(JSON, default=dict, server_default='{}')
     age_group: Mapped[str] = mapped_column(String(80))
     classroom: Mapped[str] = mapped_column(String(100))
     location: Mapped[str] = mapped_column(String(30), default='not_arrived')
@@ -312,3 +315,21 @@ class JuniorScheduleState(Base):
     __tablename__ = 'junior_schedule_state'
     event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class JuniorParticipantSource(Base):
+    """Private participant source snapshots; background checks never apply them."""
+    __tablename__ = 'junior_participant_sources'
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
+    url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    sheet_name: Mapped[str] = mapped_column(String(100), default='Participant list')
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    snapshot: Mapped[list] = mapped_column(JSON, default=list)
+    baseline: Mapped[dict] = mapped_column(JSON, default=dict)
+    review_preferences: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_applied_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_request_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    last_request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)

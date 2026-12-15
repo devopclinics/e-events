@@ -88,12 +88,17 @@ async def _tick() -> None:
 
 async def run() -> None:
     logger.info("sync_poller started")
-    while True:
-        try:
-            await _tick()
-        except Exception:
-            logger.exception("sync_poller tick crashed")
-        await asyncio.sleep(TICK_SECONDS)
+    from .services import junior_participant_source
+    participant_checks = asyncio.create_task(junior_participant_source.run())
+    try:
+        while True:
+            try:
+                await _tick()
+            except Exception:
+                logger.exception("sync_poller tick crashed")
+            await asyncio.sleep(TICK_SECONDS)
+    finally:
+        participant_checks.cancel()
 
 
 # Standalone entrypoint so the poller can run as its own process/container

@@ -168,7 +168,7 @@ async def queue_first_signin_welcome(event_id,user,db):
 
 
 async def snapshot(db,event,classroom=None):
-    q=select(JuniorChild).where(JuniorChild.event_id==event.id).execution_options(populate_existing=True)
+    q=select(JuniorChild).where(JuniorChild.event_id==event.id,JuniorChild.retired_at.is_(None)).execution_options(populate_existing=True)
     if classroom:q=q.where(JuniorChild.classroom==classroom)
     children=(await db.scalars(q.order_by(JuniorChild.id))).all();counts={};away=[];parts=[];unresolved=0
     for child in children:

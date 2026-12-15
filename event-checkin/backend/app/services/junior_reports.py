@@ -22,8 +22,8 @@ async def build(event,cfg,role,db,on=None):
     children=list((await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event.id).order_by(JuniorChild.name,JuniorChild.id))).all())
     child_ids=[c.id for c in children]
     identities={g.id:g for g in (await db.scalars(select(Guest).where(Guest.event_id==event.id))).all()}
-    names={c.id:guests.person_name(identities[c.guest_id]) if c.guest_id in identities else c.name for c in children}
-    active={c.id for c in children if c.guest_id in identities and guests.is_junior(event,identities[c.guest_id])}
+    names={c.id:guests.person_name(identities[c.guest_id]) if not c.retired_at and c.guest_id in identities else c.name for c in children}
+    active={c.id for c in children if not c.retired_at and c.guest_id in identities and guests.is_junior(event,identities[c.guest_id])}
     states={c.id:days.view(c,event) for c in children}
     current=lambda c:bool(states[c.id]['started_today'] and not states[c.id]['prior_day_unresolved'])
     all_moves=list((await db.scalars(select(JuniorMovement).where(JuniorMovement.event_id==event.id).order_by(JuniorMovement.occurred_at,JuniorMovement.id))).all())
@@ -69,7 +69,7 @@ async def build(event,cfg,role,db,on=None):
         s=states[c.id];required=1+int(bool(s.get('allergy',c.allergy)))+int(bool(s.get('accommodation',c.accommodation)))
         band_count=sum([bool(s.get('screening_wristband_assigned',c.screening_wristband_assigned)),bool(s.get('allergy',c.allergy) and s.get('allergy_cleared',c.allergy_cleared)),bool(s.get('accommodation',c.accommodation) and s.get('accommodation_cleared',c.accommodation_cleared))])
         screening='Not screened' if s.get('allergy',c.allergy) is None or s.get('accommodation',c.accommodation) is None else 'Review pending' if (s.get('allergy',c.allergy) and not s.get('allergy_cleared',c.allergy_cleared)) or (s.get('accommodation',c.accommodation) and not s.get('accommodation_cleared',c.accommodation_cleared)) else 'Complete'
-        roster.append({'child':names[c.id],'reference':c.reference or '', 'group':c.age_group,'classroom':c.classroom or 'Unassigned','status':'Previous day open' if s['prior_day_unresolved'] else title(s['location']),'roster':'Current' if c.id in active else 'Historical record','programme_date':c.programme_date or '', 'session':session_names.get(c.session_id,'') if c.session_id else '', 'screening':screening,'bands':str(band_count)+' / '+str(required),'guardians':', '.join(p.name for p in contact_map.get(c.id,[]) if p.pickup_authorized and p.adult_verified)})
+        roster.append({'child':names[c.id],'reference':c.retired_reference or c.reference or '', 'group':c.age_group,'classroom':c.classroom or 'Unassigned','status':'Previous day open' if s['prior_day_unresolved'] else title(s['location']),'roster':'Current' if c.id in active else 'Historical record','programme_date':c.programme_date or '', 'session':session_names.get(c.session_id,'') if c.session_id else '', 'screening':screening,'bands':str(band_count)+' / '+str(required),'guardians':', '.join(p.name for p in contact_map.get(c.id,[]) if p.pickup_authorized and p.adult_verified)})
     sections.append(section('roster','Children and current screening',[('child','Child'),('reference','Reference'),('group','Age group'),('classroom','Assigned classroom'),('status','Current status'),('roster','Roster'),('programme_date','Last programme day'),('session','Custody session'),('screening','Screening'),('bands','Bands recorded'),('guardians','Authorized collectors')],roster))
     attendance={}
     for m in moves:

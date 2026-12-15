@@ -40,7 +40,7 @@ async def targets(event,audience,db,child_id=None):
  result={}
  if audience=='uploaded':return result
  if audience=='parent':
-  rows=(await db.execute(select(JuniorContact,JuniorChild).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event.id,*([JuniorChild.id==child_id] if child_id else [])).order_by(JuniorContact.id))).all()
+  rows=(await db.execute(select(JuniorContact,JuniorChild).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event.id,JuniorChild.retired_at.is_(None),*([JuniorChild.id==child_id] if child_id else [])).order_by(JuniorContact.id))).all()
   for contact,child in rows:
    guardian=await shared.refresh_contact(event,child,contact,db)
    if not guardian:continue

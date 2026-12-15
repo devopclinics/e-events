@@ -186,7 +186,7 @@ async def classrooms_put(event_id: str, body: ClassroomIn, db=Depends(get_db), a
     classrooms=list(dict.fromkeys(x.strip() for x in body.classrooms if x.strip()))
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')
-    existing=set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.classroom!=''))).all())
+    existing=set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.classroom!=''))).all())
     from ..junior_models import JuniorVolunteerProfile,JuniorVolunteerShift
     profiles=(await db.scalars(select(JuniorVolunteerProfile).where(JuniorVolunteerProfile.event_id==event_id))).all()
     shifts=(await db.scalars(select(JuniorVolunteerShift).where(JuniorVolunteerShift.event_id==event_id,JuniorVolunteerShift.enabled.is_(True),JuniorVolunteerShift.checked_out_at.is_(None)))).all()
@@ -221,7 +221,7 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     classrooms = list(dict.fromkeys(x.strip() for x in (body.classrooms if 'classrooms' in body.model_fields_set else (config.classrooms if config else [])) if x.strip()))
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')
-    existing = set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.classroom!=''))).all())
+    existing = set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.classroom!=''))).all())
     if not existing.issubset(set(classrooms)):
         raise HTTPException(409,'Reassign children before removing their classroom')
     if body.notifications_enabled and is_practice(event):raise HTTPException(409,'Guardian sending is disabled in practice events')
@@ -314,6 +314,8 @@ async def create_child(event,config,body,actor,db,*,rows=None):
         raise HTTPException(409,'A child with this name exists. Review the roster before confirming a different child.')
     if body.guest_id and any(c.guest_id==body.guest_id for c in rows):
         raise HTTPException(409,'This junior is already in Junior Platform. Open their existing record.')
+    if body.guest_id and await db.scalar(select(JuniorChild.id).where(JuniorChild.guest_id==body.guest_id,JuniorChild.retired_at.is_not(None))):
+        raise HTTPException(409,'This is a retained historical child record. Add a fresh identity for a different child.')
     guest=await shared.resolve_person(event,db,guest_id=body.guest_id,name=body.name,junior=True,
         confirm_same_name=body.confirm_same_name,confirm_junior=body.confirm_junior)
     child=JuniorChild(id=guest.id,guest_id=guest.id,event_id=event.id,name=shared.person_name(guest),reference=ref,age_group=body.age_group.strip() or 'Pending confirmation',classroom=body.classroom.strip())
@@ -393,6 +395,7 @@ async def resolve_badge(event_id: str, body: ResolveIn, db=Depends(get_db), acto
         if not shared.is_junior(event,guest):raise HTTPException(409,'This guest is not marked as a junior. Ask intake to review their Guest List record.')
         await shared.roster(event,db)
         child=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
+    if not child or child.retired_at:raise HTTPException(409,'This badge belongs to a retained historical child record. Ask an administrator to review the current child.')
     await db.commit()
     return {'child_id':child.id,'guest_id':child.guest_id}
 
@@ -850,7 +853,7 @@ async def outing_add(event_id: str, body: OutingIn, db=Depends(get_db), actor=De
     if not body.permission_verified:raise HTTPException(400,'Verify outing permission for every selected child')
     if not body.name.strip():raise HTTPException(400,'Outing name required')
     ids=set(body.child_ids)
-    rows=(await db.scalars(select(JuniorChild.id).where(JuniorChild.event_id==event_id,JuniorChild.id.in_(ids)))).all()
+    rows=(await db.scalars(select(JuniorChild.id).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.id.in_(ids)))).all()
     if set(rows)!=ids:raise HTTPException(400,'All children must belong to this event')
     outing=JuniorOuting(event_id=event_id,name=body.name.strip(),outing_date=body.outing_date.isoformat())
     db.add(outing)
@@ -955,3 +958,6 @@ router.include_router(broadcasts_router)
 
 from .junior_reports import router as reports_router
 router.include_router(reports_router)
+
+from .junior_participant_source import router as participant_source_router
+router.include_router(participant_source_router)

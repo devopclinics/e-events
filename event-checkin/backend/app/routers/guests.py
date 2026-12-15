@@ -1682,12 +1682,14 @@ async def list_guests(event_id: str, db: AsyncSession = Depends(get_db), _: User
         from ..services.event_forms import is_junior
         profiles=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id))).all()
         from ..services.junior_days import view as junior_day_view
-        states={p.guest_id:junior_day_view(p,event)['location'] for p in profiles if p.guest_id}
+        states={p.guest_id:('retired' if p.retired_at else junior_day_view(p,event)['location']) for p in profiles if p.guest_id}
+        retired_ids={p.id for p in profiles if p.retired_at}
         links={}
         for child_id,entries in (event.guardian_authorizations or {}).items():
+            if child_id in retired_ids:continue
             for entry in entries or []:
                 links.setdefault(entry.get('guardian_guest_id'),set()).add(child_id)
-        rows=(await db.execute(select(JuniorContact.guardian_guest_id,JuniorChild.guest_id).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event_id))).all()
+        rows=(await db.execute(select(JuniorContact.guardian_guest_id,JuniorChild.guest_id).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None)))).all()
         for guardian_id,child_id in rows:
             if guardian_id and child_id:links.setdefault(guardian_id,set()).add(child_id)
         by_id={g.id:' '.join(x for x in (g.first_name,g.last_name) if x) for g in guests}

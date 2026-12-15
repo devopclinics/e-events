@@ -1,8 +1,9 @@
+import {sendVerificationEmail} from '../auth/sendVerificationEmail'
 import { juniorSigninMeUrl } from '../utils/juniorSigninMeUrl.mjs'
 import FestioLogo from '../components/branding/FestioLogo'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth'
+import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth'
 import { auth } from '../firebase'
 import { googleSignIn } from '../auth/googleSignIn'
 import { oidcSignIn } from '../auth/oidcSignIn'
@@ -165,7 +166,7 @@ export default function LoginPage() {
     try {
       if(kind==='verify') {
         if(!auth.currentUser)throw new Error('Sign in with your assigned email and password first.')
-        await sendEmailVerification(auth.currentUser);setNotice('Verification email sent. Open it, then sign in again using the same email to open your assigned event.')
+        const delivery=await sendVerificationEmail(auth.currentUser,requestedReturn);setNotice(delivery.already_verified?'Your email is already verified. Sign in again using the same email.':'Verification email sent from Festio. Open it, then sign in again using the same email to open your assigned event.')
       } else {
         if(!form.email.trim())throw new Error('Enter your email above first.')
         await sendPasswordResetEmail(auth,form.email.trim());setNotice('If this email has an account, password reset instructions have been requested. Check your inbox.')

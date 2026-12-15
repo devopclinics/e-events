@@ -1,7 +1,8 @@
+import {sendVerificationEmail} from '../auth/sendVerificationEmail'
 import FestioLogo from '../components/branding/FestioLogo'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { createUserWithEmailAndPassword, updateProfile, sendEmailVerification, signOut } from 'firebase/auth'
+import { createUserWithEmailAndPassword, updateProfile, signOut } from 'firebase/auth'
 import { auth } from '../firebase'
 import { googleSignIn } from '../auth/googleSignIn'
 import { useAuth } from '../context/AuthContext'
@@ -95,8 +96,10 @@ export default function RegisterPage() {
       const cred = await createUserWithEmailAndPassword(auth, form.email, form.password)
       rememberSignupConsent(cred.user.uid, cred.user.email, marketingEmail)
       await updateProfile(cred.user, { displayName: form.name })
+      let verificationSent=false
       try {
-        await sendEmailVerification(cred.user)
+        await sendVerificationEmail(cred.user,requestedReturn)
+        verificationSent=true
         setVerificationNotice("We sent an email verification link. Verify your email, then sign in again to receive the setup emails you selected. You can start your event now.")
       } catch {
         setVerificationNotice("Your account is ready. Email verification could not be sent; contact support if you need help verifying your address. Setup emails stay paused until verification.")
@@ -110,7 +113,7 @@ export default function RegisterPage() {
       if (!response.ok) {
         const detail=await response.json().catch(()=>({}));
         if(response.status===403&&/verify your email/i.test(detail.detail||'')){
-          await signOut(auth);setVerificationNotice('Your account was created. Open the verification email, then sign in using the same assigned email to access Festio Juniors.');return
+          await signOut(auth);setVerificationNotice(verificationSent?'Your account was created. Open the verification email, then sign in using the same assigned email to access Festio Juniors.':'Your account was created, but the verification email could not be sent. Sign in and choose Resend verification email to try again.');return
         }
         throw new Error(detail.detail||'Account sync failed')
       }
@@ -138,7 +141,7 @@ export default function RegisterPage() {
       if (!response.ok) {
         const detail=await response.json().catch(()=>({}));
         if(response.status===403&&/verify your email/i.test(detail.detail||'')){
-          await signOut(auth);setVerificationNotice('Your account was created. Open the verification email, then sign in using the same assigned email to access Festio Juniors.');return
+          await signOut(auth);setVerificationNotice(verificationSent?'Your account was created. Open the verification email, then sign in using the same assigned email to access Festio Juniors.':'Your account was created, but the verification email could not be sent. Sign in and choose Resend verification email to try again.');return
         }
         throw new Error(detail.detail||'Account sync failed')
       }

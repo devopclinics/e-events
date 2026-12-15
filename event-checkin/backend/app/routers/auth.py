@@ -370,3 +370,7 @@ async def update_role(
     user.role = role
     await db.commit()
     return {"ok": True}
+
+# Verification is available before the user's email can authorize DB account linking.
+from .auth_verification import router as verification_router
+router.include_router(verification_router)

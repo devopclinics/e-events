@@ -1,3 +1,4 @@
+import VerifyEmailPage from './pages/VerifyEmailPage'
 import FestioLogo from './components/branding/FestioLogo'
 import { Component, lazy, Suspense, useState, useEffect } from 'react'
 import { Routes, Route, NavLink, useNavigate, Navigate, useParams } from 'react-router-dom'
@@ -550,6 +551,7 @@ function AppRoutes() {
           session; otherwise their initial API reads receive 401 and bounce a
           valid user back through /login to the legacy admin. */}
       <Route path="/admin-redesign" element={<ProtectedRoute><AdminRedesignPage /></ProtectedRoute>} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/juniors/welcome" element={<JuniorStaffWelcomePage />} />
       <Route path="/juniors" element={<ProtectedRoute><JuniorPlatformPage standalone /></ProtectedRoute>} />
       <Route path="/junior-platform" element={<ProtectedRoute><JuniorPlatformPage /></ProtectedRoute>} />

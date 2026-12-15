@@ -69,3 +69,13 @@ test('real protected route renders Academy for restricted staff and still denies
   await act(async()=>tree.unmount())
  }
 })
+
+test('Juniors trailing-slash links use JP access rather than general event settings',()=>{
+ const jpStaff={my_feature_permissions:{}}
+ for(const path of ['/junior-platform','/junior-platform/','/junior-platform//','/juniors','/juniors/']){
+  assert.equal(staffRouteFeature(path,'?tab=programme'),null)
+  assert.equal(canSeeStaffFeature(jpStaff,staffRouteFeature(path,'?tab=programme')),true)
+ }
+ assert.equal(canSeeStaffFeature(jpStaff,staffRouteFeature('/setup-redesign')),false)
+ assert.equal(canSeeStaffFeature(jpStaff,staffRouteFeature('/team-redesign')),false)
+})

@@ -46,7 +46,7 @@ function harness({initialSelection='A',path='/setup-redesign',search='?event=B&v
   const source=readFileSync(new URL('../src/components/ProtectedRoute.jsx',import.meta.url),'utf8')
   const code=transformSync(source,{loader:'jsx',format:'cjs',jsx:'automatic'}).code
   const module={exports:{}}
-  runInNewContext(code,{module,exports:module.exports,require:name=>{assert.ok(name in modules,name);return modules[name]},URLSearchParams})
+  runInNewContext(code,{module,exports:module.exports,window:{addEventListener(){},removeEventListener(){}},require:name=>{assert.ok(name in modules,name);return modules[name]},URLSearchParams})
   const render=()=>{cursor=0;const result=module.exports.default({children:'event-tasks',paidOnly});for(const fn of pending.splice(0))fn();return result}
   return {user,render,resolve:(events,index=0)=>requests[index](events),selections,switchEvent:setCurrent,
     navigate(to){const url=new URL(to,'https://festio.events');location.pathname=url.pathname;location.search=url.search},
@@ -203,4 +203,18 @@ test('saved return authorization cannot be restored for a different authenticate
   h.resolve([],2);await Promise.resolve();await Promise.resolve();assert.equal(h.render().props.role,'alert')
   h.resolve([{id:'B'}],1);await Promise.resolve();await Promise.resolve();assert.equal(h.render().props.role,'alert')
   assert.equal(h.selected,'A')
+})
+
+test('JP staff with no general settings grant can open the trailing-slash workspace',async()=>{
+ const h=harness({initialSelection:'B',path:'/junior-platform/',search:'?event=B&tab=programme'})
+ h.user.role='official'
+ assert.notEqual(h.render(),'event-tasks')
+ for(let index=0;index<h.requestCount;index++)h.resolve([{id:'B',org_id:'org',my_feature_permissions:{}}],index)
+ await Promise.resolve();await Promise.resolve()
+ assert.equal(h.render(),'event-tasks')
+ h.navigate('/setup-redesign?event=B')
+ h.render()
+ for(let index=2;index<h.requestCount;index++)h.resolve([{id:'B',org_id:'org',my_feature_permissions:{}}],index)
+ await Promise.resolve();await Promise.resolve()
+ const denied=h.render();assert.equal(denied.props.role,'alert')
 })

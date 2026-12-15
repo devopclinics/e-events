@@ -33,7 +33,7 @@ const FILTER_CHIPS = [
   { key: 'notsent', label: 'Not sent' },
   { key: 'admitted', label: 'Admitted' },
   { key: 'notadmitted', label: 'Not admitted' },
-  { key: 'noqr', label: 'No QR' },
+  { key: 'noqr', label: 'QR not generated yet' },
 ]
 
 // Real guests/households/RSVP questions are fetched in the page component
@@ -443,7 +443,7 @@ export function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onAppro
                   </td>
                   <td className="rd-rowlink">{g.email}<br />{g.phone || '—'}</td>
                   <td className="rd-rowlink">{g.group}</td>
-                  <td>{g.qr ? <span className="rd-status-chip ok"><Icon name="check" size={11} /> Ready</span> : <span className="rd-status-chip warn">No QR</span>}</td>
+                  <td>{g.qr ? <span className="rd-status-chip ok"><Icon name="check" size={11} /> Ready</span> : <span className="rd-status-chip warn">QR not generated yet</span>}</td>
                   <td className="rd-rowlink">{g.invited}</td>
                   <td>
                     <div className="gr-channel-row">

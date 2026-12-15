@@ -189,11 +189,12 @@ function RowMenu({ g, eventId, notify, onView, onEdit, onRemove, onSendInvite, o
   )
 }
 
-function ExportMenu({ notify, filteredCount, totalCount, eventId, filteredIds }) {
+function ExportMenu({ notify, filteredCount, totalCount, eventId, filteredIds, defaultFiltered=false }) {
   const [open, setOpen] = useState(false)
   const [format, setFormat] = useState('xlsx')
   const [sections, setSections] = useState(() => new Set(['guests']))
-  const [onlyFiltered, setOnlyFiltered] = useState(false)
+  const [onlyFiltered, setOnlyFiltered] = useState(defaultFiltered)
+  useEffect(()=>setOnlyFiltered(defaultFiltered),[defaultFiltered])
 
   function toggleSection(key) {
     setSections((prev) => {
@@ -239,9 +240,13 @@ function ExportMenu({ notify, filteredCount, totalCount, eventId, filteredIds })
   )
 }
 
-function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onApproveRsvp, onRejectRsvp, onApproveAll, onSendSelected, eventId, guests, guestsLoading, guestsError, onRetryGuests, households, householdsLoading, tableGroups, onAddHousehold, onEditHousehold, onDeleteHousehold, onBulkAssignHousehold, onBulkAssignTableGroup, rsvpQuestions, stats }) {
+export function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onApproveRsvp, onRejectRsvp, onApproveAll, onSendSelected, eventId, guests, guestsLoading, guestsError, onRetryGuests, households, householdsLoading, tableGroups, onAddHousehold, onEditHousehold, onDeleteHousehold, onBulkAssignHousehold, onBulkAssignTableGroup, rsvpQuestions, stats }) {
   const [query, setQuery] = useState('')
   const [activeChips, setActiveChips] = useState(() => new Set())
+  const [registrationParams,setRegistrationParams]=useSearchParams()
+  const allowedRegistrationStatuses=['confirmed','invited','pending','declined']
+  const registrationStatus=allowedRegistrationStatuses.includes(registrationParams.get('rsvp'))?registrationParams.get('rsvp'):'all'
+  const registrationCounts=guests.reduce((counts,guest)=>{const key=guest.rsvp.toLowerCase();counts[key]=(counts[key]||0)+1;return counts},{})
   const [selected, setSelected] = useState(() => new Set())
   const [role, setRole] = useState('All roles')
   const [household, setHousehold] = useState('All households')
@@ -277,13 +282,13 @@ function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onApproveRsvp,
   }
 
   const filtered = useMemo(() => {
-    return guests.filter((g) => matchesFilter(g, activeChips))
+    return guests.filter((g)=>registrationStatus==='all'||g.rsvp.toLowerCase()===registrationStatus).filter((g) => matchesFilter(g, activeChips))
       .filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
       .filter((g) => role === 'All roles' || g.role === role)
       .filter((g) => household === 'All households' || g.household === household)
       .filter((g) => tableGroup === 'All table groups' || g.group === tableGroup)
       .filter((g) => submitter === 'All submitters' || (submitter === 'Self-submitted' ? !g.submitter : `Guest of ${g.submitter}` === submitter))
-  }, [guests, query, activeChips, role, household, tableGroup, submitter])
+  }, [guests, query, activeChips, role, household, tableGroup, submitter, registrationStatus])
 
   const pendingApprovalGuests = guests.filter((g) => g.pendingApproval)
   const fullPageSelected = selected.size > 0 && selected.size === filtered.length
@@ -298,7 +303,7 @@ function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onApproveRsvp,
         {stats.map((s) => <StatTile key={s.key} s={s} />)}
       </div>
 
-      {pendingApprovalGuests.length > 0 && (
+      {pendingApprovalGuests.length > 0 && ['all','pending'].includes(registrationStatus) && (
         <div className="gr-approval-section">
           <div className="gr-approval-section-head">
             <div>
@@ -355,6 +360,7 @@ function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onApproveRsvp,
         </select>
       </div>
 
+      <section className="gr-registration-filter" aria-label="Registration status"><div><h3>Registration status</h3><p>Registered means RSVP confirmed. An invitation or delivered message does not complete registration.</p></div><div className="gr-registration-pills">{[['all','All guests',guests.length],['confirmed','Registered / Confirmed',registrationCounts.confirmed||0],['invited','Invited · not registered',registrationCounts.invited||0],['pending','Awaiting approval',registrationCounts.pending||0],['declined','Declined',registrationCounts.declined||0]].map(([status,label,count])=><button type="button" key={status} aria-pressed={registrationStatus===status} onClick={()=>{const next=new URLSearchParams(registrationParams);if(status==='all')next.delete('rsvp');else next.set('rsvp',status);setRegistrationParams(next);setSelected(new Set());setPage(1)}}>{label}<span>{count}</span></button>)}</div><p role="status" className="gr-registration-result">{registrationStatus==='confirmed'?`${filtered.length} registered attendees shown`:`${filtered.length} guests shown`}</p></section>
       <div className="gr-chip-row">
         {FILTER_CHIPS.map((c) => (
           <button
@@ -478,7 +484,7 @@ function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onApproveRsvp,
               )}
             </span>
             <div className="gr-footer-actions">
-              <ExportMenu notify={notify} filteredCount={filtered.length} totalCount={guests.length} eventId={eventId} filteredIds={filtered.map((g) => g.id)} />
+              <ExportMenu notify={notify} filteredCount={filtered.length} totalCount={guests.length} eventId={eventId} filteredIds={filtered.map((g) => g.id)} defaultFiltered={registrationStatus!=='all'} />
             </div>
           </div>
         </div>

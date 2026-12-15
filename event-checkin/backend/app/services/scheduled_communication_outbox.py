@@ -52,6 +52,14 @@ async def process_claimed(communication_id: str) -> None:
             communication.last_error = "Parent event no longer exists"
             await db.commit()
             return
+        if communication.source_sync_invitation and (
+            not event.source_auto_invite_sms or not event.source_sync_enabled
+            or not event.source_url or event.status != 'active' or event.invite_mode != 'closed'
+        ):
+            communication.status = 'paused'
+            communication.last_error = 'Automatic source invitations or source sync is paused'
+            await db.commit()
+            return
         try:
             targeted, sent, failed = await send_scheduled_communication(event, communication, db)
         except Exception as exc:

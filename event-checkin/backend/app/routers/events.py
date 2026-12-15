@@ -1125,6 +1125,14 @@ async def update_event_source(
         event.source_sync_interval_seconds = max(15, min(body.source_sync_interval_seconds, 3600))
     if body.source_sync_enabled is not None:
         event.source_sync_enabled = body.source_sync_enabled
+    if body.source_auto_invite_sms is not None:
+        if body.source_auto_invite_sms:
+            assert_feature_allowed(event, "source_sync")
+            if not event.source_url or event.invite_mode != "closed":
+                raise HTTPException(409, "Connect a source and enable invitation-only registration first")
+            if not event.notify_sms:
+                raise HTTPException(409, "Enable SMS in Messaging settings before automatic invitations")
+        event.source_auto_invite_sms = body.source_auto_invite_sms
     await db.commit()
     await db.refresh(event)
     return await _event_balance_out(event, db)

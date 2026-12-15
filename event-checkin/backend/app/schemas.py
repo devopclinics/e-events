@@ -189,6 +189,7 @@ class EventUpdate(BaseModel):
 
 
 class EventSourceUpdate(BaseModel):
+    source_auto_invite_sms: Optional[bool] = None
     source_url: Optional[str] = None
     source_sync_interval_seconds: Optional[int] = None
     source_sync_enabled: Optional[bool] = None
@@ -309,6 +310,7 @@ class EventOut(BaseModel):
     updated_at: Optional[datetime] = None
     source_url: Optional[str] = None
     source_sync_interval_seconds: int = 60
+    source_auto_invite_sms: bool = False
     source_sync_enabled: bool = True
     source_last_sync_at: Optional[datetime] = None
     source_last_error: Optional[str] = None

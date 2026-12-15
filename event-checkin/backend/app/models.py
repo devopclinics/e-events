@@ -736,6 +736,7 @@ class Event(Base):
     # Master on/off switch for the poll. When False the poller skips this event
     # entirely (so an organizer can pause a noisy/finished sync without clearing
     # the source URL). Defaults True so existing events keep syncing unchanged.
+    source_auto_invite_sms: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     source_sync_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     source_sync_interval_seconds: Mapped[int] = mapped_column(Integer, default=60)
     source_last_sync_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -2694,6 +2695,7 @@ class ScheduledCommunication(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     event_id: Mapped[str] = mapped_column(String(36), ForeignKey("events.id"), index=True)
     name: Mapped[str] = mapped_column(String(160))
+    source_sync_invitation: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     communication_type: Mapped[str] = mapped_column(String(40), index=True)
 
     # absolute = a local wall-clock date/time; relative = offset from an event

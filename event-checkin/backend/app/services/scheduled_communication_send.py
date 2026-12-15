@@ -71,6 +71,16 @@ async def _send_invitation(
     from ..channels import channels_for_flow
     from ..entitlements import can_use_paid_channels
 
+    if communication.source_sync_invitation:
+        from .guest_delivery import contact_reason
+        from services import messaging
+        reason = contact_reason(event, guest, 'sms')
+        if reason:
+            raise RuntimeError(reason)
+        if communication.channels != ['sms'] or communication.audience_mode != 'frozen':
+            raise RuntimeError('Automatic source invitations must remain SMS-only with frozen recipients')
+        if not messaging._channel_ready('sms', guest.phone):
+            raise RuntimeError('SMS provider is unavailable or this recipient is blocked')
     tasks = BackgroundTasks()
     template_key = "rsvp_reminder" if communication.communication_type == "rsvp_reminder" else "rsvp_invitation"
     flow = "reminder" if communication.communication_type == "rsvp_reminder" else "invite"
@@ -92,13 +102,15 @@ async def _send_invitation(
             db,
             await load_overrides(event.id, db),
             template_key,
+            selected_channel="sms" if communication.source_sync_invitation else None,
         )
     finally:
         event.channel_policy = original_policy
-    if not guest.qr_generated_at:
+    if not guest.qr_generated_at and not communication.source_sync_invitation:
         guest.qr_generated_at = datetime.utcnow()
-    guest.invite_sent_at = datetime.utcnow()
-    guest.invite_status = "sent" if dispatched else "failed"
+    if dispatched or not communication.source_sync_invitation:
+        guest.invite_sent_at = datetime.utcnow()
+        guest.invite_status = "sent" if dispatched else "failed"
     # The existing invite dispatch reserves credits in this transaction, while
     # guest-facing email metering uses its own session. Commit before executing
     # Starlette's queued tasks to avoid holding the organization credit lock.
@@ -162,6 +174,31 @@ async def send_scheduled_communication(
             db.add(row)
             existing[guest.id] = row
             await db.flush()
+        if communication.source_sync_invitation:
+            # A committed in-progress attempt may already have reached the
+            # provider. Never replay it automatically after a worker crash.
+            if row.status in ('sending', 'uncertain'):
+                row.status = 'uncertain'
+                row.error = 'An earlier attempt may have reached the provider. Review delivery history before retrying.'
+                failed += 1
+                await db.commit()
+                continue
+            if row.status == 'skipped':
+                continue
+            event = await db.scalar(select(Event).where(Event.id == communication.event_id).with_for_update().execution_options(populate_existing=True))
+            if not event or not event.source_auto_invite_sms or not event.source_sync_enabled or not event.source_url or event.status != 'active' or event.invite_mode != 'closed':
+                row.status = 'skipped'
+                row.error = 'Automatic source invitations are paused'
+                await db.commit()
+                continue
+            guest = await db.scalar(select(Guest).where(Guest.id == guest.id).with_for_update().execution_options(populate_existing=True))
+            if guest.invite_sent_at or guest.rsvp_status != 'invited':
+                row.status = 'skipped'
+                row.error = 'Already invited or already responded; no automatic resend'
+                await db.commit()
+                continue
+            row.status = 'sending'
+            communication.claimed_at = datetime.utcnow()
         try:
             if communication.communication_type in {"invitation", "rsvp_reminder"}:
                 channels = await _send_invitation(db, event, communication, guest)
@@ -177,7 +214,7 @@ async def send_scheduled_communication(
                 failed += 1
         except Exception as exc:
             logger.exception("scheduled communication failed communication=%s guest=%s", communication.id, guest.id)
-            row.status = "failed"
+            row.status = "uncertain" if communication.source_sync_invitation and guest.invite_sent_at else "failed"
             row.error = str(exc)[:2000]
             failed += 1
         await db.commit()

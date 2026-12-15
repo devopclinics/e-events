@@ -357,7 +357,7 @@ def _norm_header(h: str) -> str:
     return re.sub(r"[\s\-]+", "_", (h or "").strip().lower())
 
 
-async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: bool = False):
+async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: bool = False, source_sync: bool | str = False):
     text = text.replace('\r\n', '\n').replace('\r', '\n')
     reader = csv.DictReader(io.StringIO(text))
     fields = {_norm_header(f) for f in (reader.fieldnames or [])}
@@ -373,7 +373,8 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
     # Add-on columns (matching the downloadable template) are honored only when
     # the event has the feature enabled — extra columns are otherwise ignored.
     # Serialize source imports with RSVP corrections and approved cleanup.
-    event = await db.scalar(select(Event).where(Event.id == event_id).with_for_update())
+    event = await db.scalar(select(Event).where(Event.id == event_id).with_for_update().execution_options(populate_existing=True))
+    source_sync = bool(source_sync is True or (isinstance(source_sync, str) and event and event.source_url and source_sync.strip() == event.source_url.strip()))
     want_ticket = bool(event and event.venue_access_enabled) and "ticket_type" in fields
     want_shipping = bool(event and event.logistics_enabled) and "ship_address1" in fields
     want_tags = bool(event and event.venue_access_enabled) and "tags" in fields
@@ -458,6 +459,10 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
             select(func.count(Guest.id)).where(Guest.event_id == event_id)
         ) or 0
 
+    source_new_guests = []
+    source_existing_phones = []
+    if source_sync and event and event.source_auto_invite_sms:
+        source_existing_phones = list((await db.scalars(select(Guest.phone).where(Guest.event_id == event_id))).all())
     real_added = 0
     added = skipped = invalid_phones = backfilled_phones = 0
     tickets_assigned = addresses_added = sample_rows = over_cap = 0
@@ -553,6 +558,8 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
             **ship,
         )
         db.add(g)
+        if source_sync:
+            source_new_guests.append(g)
         added += 1
         if g.is_test is False:
             real_added += 1
@@ -588,6 +595,11 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
                 guest.assigned_table_group_id = gid
                 groups_assigned += 1
 
+    if source_sync and event and event.source_auto_invite_sms and source_new_guests:
+        from ..services.source_invitations import queue_new_contacts
+        await db.flush()
+        await queue_new_contacts(db, event, source_new_guests, source_existing_phones)
+        await db.flush()
     if dry_run:
         await db.rollback()
     else:
@@ -1538,7 +1550,7 @@ async def import_from_source_url(url: str, event_id: str, db: AsyncSession) -> d
                     row[phone_key] = "+" + digits
                 writer.writerow(row)
             text = output.getvalue()
-    return await _process_csv(text, event_id, db)
+    return await _process_csv(text, event_id, db, source_sync=url)
 
 
 @router.post("/{event_id}/guests/import-url")

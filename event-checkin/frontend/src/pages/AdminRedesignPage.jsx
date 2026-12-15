@@ -295,6 +295,15 @@ export default function AdminRedesignPage() {
     } catch (e) { notify(e.message || 'Sync could not be updated', true) }
   }
 
+  async function toggleSourceInvitations(enabled) {
+    if (!event?.id) return
+    try {
+      const updated = await api.updateSource(event.id, { source_auto_invite_sms: enabled })
+      setEvent(updated)
+      notify(enabled ? 'New synced contacts will receive one SMS invitation. Existing guests are excluded.' : 'Automatic SMS invitations paused')
+    } catch (error) { notify(error.message || 'Automatic invitations could not be updated', true) }
+  }
+
   async function syncSourceNow() {
     if (!event?.id) return
     setSyncBusy(true)
@@ -618,6 +627,10 @@ export default function AdminRedesignPage() {
                   <span style={{ fontSize: 12, fontWeight: 600 }}>Sync on</span>
                   <label className="rd-switch"><input type="checkbox" checked={event?.source_sync_enabled !== false} onChange={(e) => toggleSourceSync(e.target.checked)}/><span className="track"/><span className="knob"/></label>
                 </div>
+                {event?.invite_mode === 'closed' && <div className="rd-toggle-row" style={{alignItems:'center',gap:12}}>
+                  <span style={{fontSize:12}}><strong>Invite new contacts by SMS</strong><br/>Future synced contacts only. Existing guests are not resent. Uses your saved invitation and SMS credits. Review outcomes in Messaging → Scheduled messages.</span>
+                  <label className="rd-switch"><input type="checkbox" aria-label="Automatically invite new synced contacts by SMS" checked={event?.source_auto_invite_sms === true} onChange={e => toggleSourceInvitations(e.target.checked)}/><span className="track"/><span className="knob"/></label>
+                </div>}
                 <div className="rd-row2">
                   <button className="rr-btn secondary" style={{ flex: 1, justifyContent: 'center', height: 34 }}
                     disabled={sourceUrl.trim() === (event?.source_url || '') && Number(sourceInterval) === (event?.source_sync_interval_seconds || 60)}

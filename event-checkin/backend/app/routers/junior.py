@@ -411,6 +411,58 @@ async def roster_import(event_id: str, body: ImportIn, db=Depends(get_db), actor
     return result
 
 
+def family_links(event, children, contacts):
+    """Group by the saved guardian ID, never a shared surname or phone."""
+    by_child={child.id:child for child in children}
+    groups={}
+    for contact in contacts:
+        child=by_child.get(contact.child_id)
+        if not child or not contact.guardian_guest_id:continue
+        group=groups.setdefault(contact.guardian_guest_id,{'name':contact.name,'phone':contact.phone or '', 'email':contact.email or '', 'children':{}})
+        group['children'][child.id]=(child,contact)
+    return groups
+
+
+async def family_context(event_id,actor,db):
+    event,config,role,_=await access(event_id,actor,db,write=False,permission='checkin')
+    rows=await shared.roster(event,db)
+    contacts=(await db.scalars(select(JuniorContact).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event_id))).all()
+    guardians=(await db.scalars(select(Guest).where(Guest.event_id==event_id))).all()
+    valid_ids={guest.id for guest in guardians if not shared.is_junior(event,guest)}
+    return event,config,role,family_links(event,rows,[contact for contact in contacts if contact.guardian_guest_id in valid_ids])
+
+
+@router.get('/families')
+async def family_search(event_id:str,q:str=Query(min_length=2,max_length=120),db=Depends(get_db),actor=Depends(require_event_member)):
+    event,_,_,groups=await family_context(event_id,actor,db)
+    import re
+    term=q.strip().casefold();digits=re.sub(r'\D','',term)
+    if len(term)<2:raise HTTPException(400,'Enter at least two characters')
+    results=[]
+    for gid,group in groups.items():
+        if term not in (group['name']+' '+group['email']).casefold() and not (len(digits)>=4 and digits in re.sub(r'\D','',group['phone'])):continue
+        phone=group['phone'];email=group['email']
+        results.append({'id':gid,'name':group['name'],'phone_hint':'••• '+phone[-4:] if phone else '', 'email_hint':email[:1]+'•••@'+email.split('@')[-1] if '@' in email else '', 'child_count':len(group['children'])})
+    await db.commit()
+    return {'guardians':sorted(results,key=lambda row:row['name'].casefold())[:20]}
+
+
+@router.get('/families/{guardian_id}')
+async def family_detail(event_id:str,guardian_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,_,role,groups=await family_context(event_id,actor,db)
+    group=groups.get(guardian_id)
+    if not group:raise HTTPException(404,'No currently linked children found for this guardian')
+    from ..services import junior_screening
+    children=[]
+    for child,contact in group['children'].values():
+        row=output_child(child,role)
+        row['family_contact']={'id':contact.id,'name':contact.name,'relationship':contact.relationship}
+        row['screening_profile']=await junior_screening.profile(event,child,db,restricted=can(role,'support'))
+        children.append(row)
+    await db.commit()
+    return {'guardian':{'id':guardian_id,'name':group['name'],'phone_hint':'••• '+group['phone'][-4:] if group['phone'] else ''},'children':sorted(children,key=lambda row:row['name'].casefold())}
+
+
 @router.get('/children')
 async def children(event_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
     event,_,role,_=await access(event_id,actor,db,write=False)

@@ -471,8 +471,10 @@ async def children(event_id: str, db=Depends(get_db), actor=Depends(require_even
     event,_,role,_=await access(event_id,actor,db,write=False)
     if not can(role,'view_children'):raise HTTPException(403,'Permission to view children is required')
     rows=await shared.roster(event,db)
+    from ..services.junior_outing_source import child_qualifications
+    qualifications=await child_qualifications(event,db)
     await db.commit()
-    return [output_child(c,role) for c in rows]
+    return [{**output_child(c,role),**({'outing_qualification':qualifications[c.id]} if c.id in qualifications else {})} for c in rows]
 
 
 async def movement_history_rows(event_id, role, db, history, session_id=None):
@@ -493,10 +495,13 @@ async def movement_history_rows(event_id, role, db, history, session_id=None):
 
 @router.get('/children/{child_id}')
 async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
-    _,_,role,_=await access(event_id,actor,db,write=False)
+    event,_,role,_=await access(event_id,actor,db,write=False)
     if not can(role,'view_children'):raise HTTPException(403,'Permission to view children is required')
     child=await child_for(event_id,child_id,db)
     result=output_child(child,role)
+    from ..services.junior_outing_source import child_qualifications
+    qualification=(await child_qualifications(event,db)).get(child.id)
+    if qualification:result['outing_qualification']=qualification
     from ..services.junior_screening import profile as screening_profile
     result['screening_profile']=await screening_profile(await db.get(Event,event_id),child,db,restricted=can(role,'support'))
     import base64, io, qrcode
@@ -966,3 +971,14 @@ router.include_router(participant_source_router)
 
 from .junior_outing_source import router as outing_source_router
 router.include_router(outing_source_router)
+
+
+@router.get('/children/{child_id}/outing-qualification')
+async def child_outing_qualification(event_id:str,child_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,_,role,_=await access(event_id,actor,db,write=False)
+    if not can(role,'view_children'):raise HTTPException(403,'Permission to view children is required')
+    child=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.id==child_id,JuniorChild.retired_at.is_(None)))
+    guest=await db.get(Guest,child.guest_id) if child and child.guest_id else None
+    if not child or not guest or not shared.is_junior(event,guest):raise HTTPException(404,'Active child not found')
+    from ..services.junior_outing_source import child_qualifications
+    return {'qualification':(await child_qualifications(event,db)).get(child_id)}

@@ -1,6 +1,6 @@
 """Reviewed, event-scoped outing eligibility. No custody or messaging writes."""
 import asyncio,csv,io,re,logging
-from datetime import datetime,timedelta
+from datetime import datetime,timedelta,timezone
 from fastapi import HTTPException
 from sqlalchemy import select
 from ..database import AsyncSessionLocal
@@ -116,3 +116,41 @@ async def run():
         try:await tick()
         except Exception:logger.exception('Outing source polling failed')
         await asyncio.sleep(15)
+
+
+async def child_qualifications(event,db):
+    """Minimal staff-facing status; no source names, URLs, contacts or raw payments."""
+    source=await db.get(Source,event.id)
+    if not source or not source.data.get('url'):return {}
+    data=source.data;report=await preview(event,source,db,'new')
+    children=list((await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event.id,JuniorChild.retired_at.is_(None)))).all())
+    target=data.get('outing_id');outing=await db.scalar(select(JuniorOuting).where(JuniorOuting.id==target,JuniorOuting.event_id==event.id)) if target else None
+    members={m.child_id:m for m in (await db.scalars(select(JuniorOutingMember).where(JuniorOutingMember.outing_id==target))).all()} if outing else {}
+    try:checked=datetime.fromisoformat(data['last_checked_at']) if data.get('last_checked_at') else datetime.min
+    except (ValueError,TypeError):checked=datetime.min
+    if checked.tzinfo:checked=checked.astimezone(timezone.utc).replace(tzinfo=None)
+    fresh=bool(data.get('enabled') and data.get('paid_authorizes') and not data.get('last_error') and checked>=datetime.utcnow()-timedelta(seconds=180))
+    common={'last_checked_at':data.get('last_checked_at'),'outing_id':outing.id if outing else None,'outing_name':outing.name if outing else None,'outing_date':outing.outing_date if outing else None}
+    result={c.id:{**common,'state':'not_listed' if fresh else 'unavailable','label':'Not on outing list' if fresh else 'Outing · refresh needed','reason':'No matching entry in the current outing sheet.' if fresh else 'The outing source is paused, unavailable or out of date. Ask an administrator to refresh it.','paid':False,'roster_authorized':False} for c in children}
+    reasons={'pending':('payment_pending','Outing · payment pending','Payment is pending.'),'review':('payment_review','Outing · payment review','Payment information needs review.'),
+        'identity_review':('identity_review','Outing · identity review','Participant ID and child name need matching. Ask an administrator to review the participant roster.'),
+        'unmatched':('identity_review','Outing · identity review','No unique active child matches this Participant ID.'),
+        'outside_group':('outside_group','Outing · age-group review','This child is outside the configured outing age groups.')}
+    for item in report['items']:
+        child_id=item.get('child_id')
+        if child_id not in result:continue
+        member=members.get(child_id);paid=item['kind']=='eligible' and fresh
+        authorized=bool(paid and fresh and outing and not outing.closed and member and member.source_managed and member.source_authorized and normal(member.source_reference)==normal(item['reference']))
+        if not fresh:
+            state,label,reason='unavailable','Outing · refresh needed','The outing source is paused, unavailable or out of date. Ask an administrator to refresh it.'
+        elif item['kind']!='eligible':state,label,reason=reasons[item['kind']]
+        elif outing and outing.closed:state,label,reason='closed','Outing closed','This outing is closed; its history is retained.'
+        elif authorized:state,label,reason='authorized','Outing authorized','Paid and approved on the outing roster. Staff must still confirm physical departure and return.'
+        elif member and member.source_managed and not member.source_authorized:
+            state,label,reason='roster_hold','Paid · hold needs review','Payment now matches. An administrator must apply the reviewed outing roster to release the saved hold.'
+        else:state,label,reason='paid_ready','Paid · awaiting roster approval','Paid and matched in the sheet. An administrator must select the outing and apply its reviewed roster.'
+        result[child_id]={**common,'state':state,'label':label,'reason':reason,'paid':paid,'roster_authorized':authorized}
+    for child_id,member in members.items():
+        if child_id in result and member.source_managed and result[child_id]['state']=='not_listed':
+            result[child_id].update(state='roster_hold',label='Outing · roster review',reason='This previously imported child is missing from the current outing sheet. Review before departure.')
+    return result

@@ -136,3 +136,64 @@ async def test_manual_roster_entries_are_never_deleted(ctx,monkeypatch):
  response,_=await apply(ctx,root,data,outing_id=trip);assert response.status_code==200,response.text
  async with _Session() as db:
   manual=await db.get(JuniorOutingMember,(trip,other['id']));assert manual and not manual.source_managed and not manual.departed_at
+
+@pytest.mark.asyncio
+async def test_child_search_shows_paid_preview_then_actual_roster_authorization(ctx,monkeypatch):
+ root,c,state,data=await prepare(ctx,monkeypatch)
+ async def status():
+  listing=(await ctx.client.get(root+'/children')).json();found=next(x for x in listing if x['id']==c['id'])
+  detail=(await ctx.client.get(root+'/children/'+c['id'])).json()
+  live=(await ctx.client.get(root+'/children/'+c['id']+'/outing-qualification')).json()
+  assert found['outing_qualification']==detail['outing_qualification']==live['qualification']
+  return found['outing_qualification']
+ q=await status();assert q['state']=='paid_ready' and q['paid'] and not q['roster_authorized']
+ assert set(q)=={'state','label','reason','paid','roster_authorized','last_checked_at','outing_id','outing_name','outing_date'}
+ result=(await apply(ctx,root,data))[0].json();trip=result['outing_id']
+ q=await status();assert q['state']=='authorized' and q['roster_authorized'] and q['outing_id']==trip
+ state['rows']=[row(status='Pending')];await ctx.client.post(root+'/outing-source/refresh')
+ q=await status();assert q['state']=='payment_pending' and not q['roster_authorized'] and not q['paid']
+ data=(await ctx.client.get(root+'/outing-source')).json();await apply(ctx,root,data,outing_id=trip)
+ state['rows']=[row()];await ctx.client.post(root+'/outing-source/refresh')
+ q=await status();assert q['state']=='roster_hold' and q['paid'] and not q['roster_authorized']
+ await ctx.client.patch(root+'/outing-source',json={'enabled':False})
+ q=await status();assert q['state']=='unavailable' and not q['roster_authorized'] and not q['paid']
+
+@pytest.mark.asyncio
+async def test_child_search_keeps_identity_mismatch_private_and_respects_permissions(ctx,monkeypatch):
+ root,c,state,data=await prepare(ctx,monkeypatch,[row(first='Different child')])
+ scanner,_=await invite(ctx,root,permissions=['checkin']);ctx.login(scanner)
+ response=await ctx.client.get(root+'/children/'+c['id']);assert response.status_code==200
+ q=response.json()['outing_qualification'];assert q['state']=='identity_review' and not q['paid']
+ assert 'Different child' not in str(q) and 'docs.google' not in str(q) and 'snapshot' not in q
+ ctx.login(ctx.ids['user_a']);inventory,_=await invite(ctx,root,permissions=['inventory']);ctx.login(inventory)
+ assert (await ctx.client.get(root+'/children')).status_code==403
+ assert (await ctx.client.get(root+'/children/'+c['id'])).status_code==403
+ ctx.login(ctx.ids['user_b']);assert (await ctx.client.get(root+'/children/'+c['id'])).status_code==404
+
+@pytest.mark.asyncio
+async def test_child_search_no_source_no_badge_and_no_outing_records_created(ctx,monkeypatch):
+ root=await setup(ctx);c=await child(ctx,root)
+ assert 'outing_qualification' not in (await ctx.client.get(root+'/children/'+c['id'])).json()
+ other=await child(ctx,root,name='Not listed Child')
+ async with _Session() as db:ch=await db.get(JuniorChild,c['id']);ch.reference='FD-1234';ch.age_group='Group D';await db.commit()
+ async def fetch(url):return service.parse_csv(csv_rows([row()]))
+ monkeypatch.setattr(service,'fetch',fetch)
+ await ctx.client.post(root+'/outing-source/connection',json={'url':URL,'paid_authorizes':True})
+ detail=(await ctx.client.get(root+'/children/'+other['id'])).json();assert detail['outing_qualification']['state']=='not_listed'
+ async with _Session() as db:
+  assert await db.scalar(select(func.count(JuniorOuting.id)))==0
+  assert await db.scalar(select(func.count(JuniorNotification.id)))==0
+
+
+@pytest.mark.asyncio
+async def test_child_status_refresh_handles_missing_outing_and_bad_timestamp_without_writes(ctx,monkeypatch):
+ from app.junior_models import JuniorOutingSource
+ root,c,state,data=await prepare(ctx,monkeypatch)
+ async with _Session() as db:
+  source=await db.get(JuniorOutingSource,ctx.ids['event_a']);source.data={**source.data,'outing_id':str(uuid.uuid4()),'last_checked_at':'invalid'};await db.commit()
+ response=await ctx.client.get(root+'/children/'+c['id']+'/outing-qualification');assert response.status_code==200,response.text
+ assert response.json()['qualification']['state']=='unavailable'
+ async with _Session() as db:
+  assert await db.scalar(select(func.count(JuniorOuting.id)))==0
+  assert await db.scalar(select(func.count(JuniorMovement.id)))==1
+ ctx.login(ctx.ids['user_b']);assert (await ctx.client.get(root+'/children/'+c['id']+'/outing-qualification')).status_code==404

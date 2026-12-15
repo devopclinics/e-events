@@ -1,3 +1,4 @@
+from ..services.guest_identity import guest_token_matches
 from ..services.session_access import session_seating_mode, seating_at_admission, prepare_session_seating
 import html as html_escape
 import json
@@ -50,7 +51,7 @@ def _template_email_for_event(overrides: dict, event: Event | None, default_key:
 
 
 async def _guest_by_token(qr_token: str, db: AsyncSession) -> tuple[Guest, Event]:
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Guest ticket not found")
     event = await db.get(Event, guest.event_id)
@@ -546,7 +547,7 @@ async def queue_admission_email(background_tasks: BackgroundTasks, event: Event,
 @router.get("/{qr_token}/ticket", response_model=TicketView)
 async def view_ticket(qr_token: str, db: AsyncSession = Depends(get_db)):
     """Public — guest views their digital ticket."""
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         return TicketView(status="invalid")
     if guest.rsvp_status == "declined":
@@ -786,7 +787,7 @@ async def send_consent_copy(
 @router.get("/{qr_token}/qr.png")
 async def ticket_qr_image(qr_token: str, db: AsyncSession = Depends(get_db)):
     """Public — QR image for the guest's own ticket page."""
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         return Response(status_code=404)
     event = await db.get(Event, guest.event_id)
@@ -799,7 +800,7 @@ async def ticket_qr_image(qr_token: str, db: AsyncSession = Depends(get_db)):
 @router.get("/{qr_token}/checkout-qr.png")
 async def ticket_checkout_qr_image(qr_token: str, db: AsyncSession = Depends(get_db)):
     """Public — distinct QR payload for normal-event checkout/exit scans."""
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         return Response(status_code=404)
     event = await db.get(Event, guest.event_id)
@@ -821,7 +822,7 @@ async def ticket_card_image(
     import asyncio as _asyncio
     from services.ticket_card import generate_ticket_card
 
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         return Response(status_code=404)
     event = await db.get(Event, guest.event_id)
@@ -981,7 +982,7 @@ async def scan_qr(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_official),
 ):
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         return ScanResult(status="invalid", message="Invalid QR code. This ticket was not found.")
     event = await db.get(Event, guest.event_id)
@@ -1014,7 +1015,7 @@ async def record_daily_attendance(
     actions explicit on day one, and prevents a daily scan from silently
     granting access to an unadmitted pass.
     """
-    guest = await db.scalar(select(Guest).where(Guest.qr_token == qr_token))
+    guest = await db.scalar(select(Guest).where(guest_token_matches("qr_token", qr_token)))
     if not guest:
         return DailyAttendanceResult(status="invalid", message="Invalid QR code. This ticket was not found.")
     event = await db.get(Event, guest.event_id)
@@ -1091,7 +1092,7 @@ async def scan_qr_checkout(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_official),
 ):
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         return ScanResult(status="invalid", message="Invalid QR code. This ticket was not found.")
     event = await db.get(Event, guest.event_id)
@@ -1494,7 +1495,7 @@ async def scan_qr_zone(
     """Venue Access scan: log a directional, per-zone movement. Completely
     separate from the legacy `scan_qr` flow above (which is unchanged). Only
     usable on events with `venue_access_enabled`."""
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Invalid QR code — this ticket was not found.")
     event = await db.get(Event, guest.event_id)
@@ -1701,7 +1702,7 @@ async def update_preferences(qr_token: str, body: dict, db: AsyncSession = Depen
     """Public — guest updates their own notification preferences.
     Body: {sms_consent?: bool, whatsapp_consent?: bool}
     No auth: the QR token itself is the credential."""
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Invalid ticket")
     if "sms_consent" in body:
@@ -1716,7 +1717,7 @@ async def update_preferences(qr_token: str, body: dict, db: AsyncSession = Depen
 async def pair_with_partner(qr_token: str, body: PairRequest, db: AsyncSession = Depends(get_db)):
     """Public — guest links themselves to another guest in the same event so
     they get seated together at scan time."""
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Invalid ticket")
     event = await db.get(Event, guest.event_id)
@@ -1751,7 +1752,7 @@ async def pair_with_partner(qr_token: str, body: PairRequest, db: AsyncSession =
 
 @router.delete("/{qr_token}/pair")
 async def unpair(qr_token: str, db: AsyncSession = Depends(get_db)):
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Invalid ticket")
     if not guest.partner_guest_id:
@@ -1771,7 +1772,7 @@ async def submit_menu(qr_token: str, body: GuestMenuSubmit, db: AsyncSession = D
     Body shape: {single: {cat_id: item_id}, multi: {cat_id: [item_ids]}, combo: {cat_id: combo_id}}
     Per-category validation runs against the category's selection_type.
     """
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", qr_token)))).scalar_one_or_none()
     if not guest:
         raise HTTPException(status_code=404, detail="Invalid ticket")
     return await save_guest_menu(guest, body, db)

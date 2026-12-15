@@ -3,6 +3,7 @@
 This is an additional authorization boundary, never a replacement for tenant,
 paid-feature, scanner-section or Guest Services checks.
 """
+from .services.guest_identity import guest_token_matches
 from fastapi import Depends, HTTPException, Request
 from fastapi.routing import APIRoute
 from fastapi.dependencies.utils import get_dependant
@@ -48,7 +49,7 @@ async def enforce_staff_features(request: Request, user: User = Depends(get_curr
     if user.is_platform_superadmin: return
     event_id = request.path_params.get('event_id') or request.query_params.get('event_id')
     if not event_id and request.path_params.get('qr_token'):
-        guest = await db.scalar(select(Guest).where(Guest.qr_token == request.path_params['qr_token']))
+        guest = await db.scalar(select(Guest).where(guest_token_matches("qr_token", request.path_params['qr_token'])))
         if not guest: raise HTTPException(404, 'Pass not found')
         event_id = guest.event_id
     if not event_id: return  # organization routes retain their own guards

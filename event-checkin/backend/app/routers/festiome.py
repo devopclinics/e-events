@@ -1,4 +1,5 @@
 """GuestHub's narrow, failure-contained contract with FestioMe."""
+from ..services.guest_identity import guest_token_matches
 
 from datetime import datetime
 from typing import Literal
@@ -311,7 +312,7 @@ async def exchange_guest_pass(
     are rejected.
     """
     guest = await db.scalar(
-        select(Guest).where(Guest.event_id == event_id, Guest.qr_token == data.pass_token).limit(1)
+        select(Guest).where(Guest.event_id == event_id, guest_token_matches("qr_token", data.pass_token)).limit(1)
     )
     if not guest:
         raise HTTPException(404, "Eligible guest pass not found")

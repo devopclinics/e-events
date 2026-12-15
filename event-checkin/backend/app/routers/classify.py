@@ -5,6 +5,7 @@ auto-detects the zone and evaluates the guest's tags. Completely separate from
 the legacy check-in (scan_qr) and the manual zone scan (scan_qr_zone): this
 module adds new tables + endpoints and does not modify either existing flow.
 """
+from ..services.guest_identity import guest_token_matches
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import select, delete, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -274,7 +275,7 @@ async def gate_scan(event_id: str, gid: str, body: GateScanRequest,
     gate = await db.get(Gate, gid)
     if not gate or gate.event_id != event_id or not gate.is_active:
         raise HTTPException(404, "Gate not found")
-    guest = (await db.execute(select(Guest).where(Guest.qr_token == body.qr_token))).scalar_one_or_none()
+    guest = (await db.execute(select(Guest).where(guest_token_matches("qr_token", body.qr_token)))).scalar_one_or_none()
     if not guest or guest.event_id != event_id:
         return GateScanResult(status="invalid", message="Invalid QR for this event.")
 

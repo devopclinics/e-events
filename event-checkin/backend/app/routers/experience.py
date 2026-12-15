@@ -1,3 +1,4 @@
+from ..services.guest_identity import guest_token_matches
 import csv
 import html
 import io
@@ -653,7 +654,7 @@ async def _guest_by_token(event_id: str, token: str, db: AsyncSession) -> Guest:
         select(Guest)
         .where(
             Guest.event_id == event_id,
-            or_(Guest.invite_token == token, Guest.qr_token == token),
+            or_(guest_token_matches("invite_token", token), guest_token_matches("qr_token", token)),
         )
         .limit(1)
     )

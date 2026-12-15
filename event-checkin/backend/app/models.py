@@ -3458,3 +3458,19 @@ class OrganizationInvoice(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     issued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class GuestIdentityAlias(Base):
+    """Approved duplicate identities; keep old links and source rows on one guest.
+
+    Contact/source keys and retired bearer tokens are hashed, never exposed by
+    guest serializers. Only explicit reconciliation creates these aliases.
+    """
+    __tablename__ = "guest_identity_aliases"
+    retired_guest_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    guest_id: Mapped[str] = mapped_column(ForeignKey("guests.id", ondelete="CASCADE"), index=True)
+    event_id: Mapped[str] = mapped_column(ForeignKey("events.id", ondelete="CASCADE"), index=True)
+    source_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    invite_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    qr_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

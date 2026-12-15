@@ -8,6 +8,7 @@ scoped tokens and owns the stable public join-code mapping/QR; a separate
 durable outbox asynchronously replicates published Experience program metadata
 without making guest, RSVP, or organizer requests wait for Live.
 """
+from ..services.guest_identity import guest_token_matches
 import secrets
 import re
 from datetime import datetime, timedelta, timezone
@@ -119,7 +120,7 @@ async def live_guest_token(
     guest = await db.scalar(
         select(Guest).where(
             Guest.event_id == event_id,
-            or_(Guest.invite_token == data.pass_token, Guest.qr_token == data.pass_token),
+            or_(guest_token_matches("invite_token", data.pass_token), guest_token_matches("qr_token", data.pass_token)),
         ).limit(1)
     )
     if not guest:

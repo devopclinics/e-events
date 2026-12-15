@@ -1,3 +1,4 @@
+from ..services.guest_identity import imported_guest_alias
 from ..auth import require_guest_export_access
 import csv
 import html
@@ -370,7 +371,8 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
 
     # Add-on columns (matching the downloadable template) are honored only when
     # the event has the feature enabled — extra columns are otherwise ignored.
-    event = await db.get(Event, event_id)
+    # Serialize source imports with RSVP corrections and approved cleanup.
+    event = await db.scalar(select(Event).where(Event.id == event_id).with_for_update())
     want_ticket = bool(event and event.venue_access_enabled) and "ticket_type" in fields
     want_shipping = bool(event and event.logistics_enabled) and "ship_address1" in fields
     want_tags = bool(event and event.venue_access_enabled) and "tags" in fields
@@ -506,6 +508,8 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
                 func.lower(Guest.last_name) == last.lower(),
             )
         )).scalars().first()
+        if existing is None:
+            existing = await imported_guest_alias(db, event_id, first, last, normalized_phone)
         if existing:
             # Backfill missing fields on re-import — useful when the source spreadsheet
             # now has an email/phone that was blank on the first import.

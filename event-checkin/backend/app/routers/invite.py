@@ -8,6 +8,7 @@ Endpoints:
   GET  /api/invite/token/{invite_token}    — personalised (closed-mode) page
   POST /api/invite/token/{invite_token}/rsvp — invited guest confirms / declines
 """
+from ..services.guest_identity import guest_token_matches
 import logging
 import re
 import uuid
@@ -1127,7 +1128,7 @@ async def submit_rsvp_by_link(
 async def _get_guest_by_token(invite_token: str, db: AsyncSession) -> tuple[Guest, Event]:
     guest = (await db.execute(
         select(Guest)
-        .where((Guest.invite_token == invite_token) | (Guest.qr_token == invite_token))
+        .where((guest_token_matches("invite_token", invite_token)) | (guest_token_matches("qr_token", invite_token)))
         .limit(1)
     )).scalar_one_or_none()
     if not guest:
@@ -1424,6 +1425,9 @@ async def submit_invite_token_rsvp(
         await _require_questions_answered(event.id, data.answers, db)
 
     # Identity: name/phone may be corrected; email is never editable here.
+    if event.source_url:
+        from ..services.guest_identity import remember_source_identity
+        await remember_source_identity(db, guest)
     if data.first_name and data.first_name.strip():
         guest.first_name = data.first_name.strip()
     if data.last_name and data.last_name.strip():

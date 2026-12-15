@@ -12,6 +12,7 @@ paths here — real browsers still get the SPA. Each page also carries a
 client-side redirect to the canonical SPA URL so a human who somehow lands on
 it is bounced straight into the app.
 """
+from ..services.guest_identity import guest_token_matches
 import html as _html
 from urllib.parse import urljoin
 
@@ -197,7 +198,7 @@ async def _get_event_by_guest_token(token: str, db: AsyncSession) -> Event:
     post-event thank-you/feedback message links here specifically after the
     event has ended, so a preview card still needs to render for it."""
     guest = (await db.execute(
-        select(Guest).where((Guest.invite_token == token) | (Guest.qr_token == token)).limit(1)
+        select(Guest).where((guest_token_matches("invite_token", token)) | (guest_token_matches("qr_token", token))).limit(1)
     )).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Invite not found")

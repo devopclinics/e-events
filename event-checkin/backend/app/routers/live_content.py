@@ -1,4 +1,5 @@
 """Certificates and presenter materials shared by Experience, Festio Live, and GuestHub."""
+from ..services.guest_identity import guest_token_matches
 import base64
 import hashlib
 import html
@@ -453,7 +454,7 @@ async def certificate_preview(event_id: str, body: TemplateSave, db=Depends(get_
 
 @router.get("/{event_id}/guest-content/{token}")
 async def guest_content(event_id: str, token: str, db: AsyncSession = Depends(get_db)):
-    guest = await db.scalar(select(Guest).where(Guest.event_id == event_id, or_(Guest.invite_token == token, Guest.qr_token == token)))
+    guest = await db.scalar(select(Guest).where(Guest.event_id == event_id, or_(guest_token_matches("invite_token", token), guest_token_matches("qr_token", token))))
     if not guest:
         raise HTTPException(404, "Guest access not found")
     certificates = (await db.execute(select(EventCertificate).where(

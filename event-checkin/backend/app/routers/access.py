@@ -4,6 +4,7 @@ This module is self-contained and OFF by default (`Event.venue_access_enabled`).
 It NEVER touches the legacy check-in flow (`scanner.scan_qr`). The new zone-scan
 endpoint lives in scanner.py and reuses the helpers here.
 """
+from ..services.guest_identity import guest_token_matches
 import json
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -124,7 +125,7 @@ async def verify_guardian_handoff(
     guardian = (
         await db.scalar(select(Guest).where(
             Guest.event_id == event.id,
-            Guest.id == selected_id if selected_id else Guest.qr_token == token,
+            Guest.id == selected_id if selected_id else guest_token_matches("qr_token", token),
         )) if selected_id or token else None
     )
     match = next((entry for entry in entries if guardian and entry.get("guardian_guest_id") == guardian.id), None)

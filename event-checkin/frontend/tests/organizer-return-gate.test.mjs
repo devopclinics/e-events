@@ -218,3 +218,12 @@ test('JP staff with no general settings grant can open the trailing-slash worksp
  await Promise.resolve();await Promise.resolve()
  const denied=h.render();assert.equal(denied.props.role,'alert')
 })
+
+test('confirmed guest-list filter survives a sign-in return',()=>{
+ const destination=authenticatedOrganizerReturn('/guests-redesign?event=B&view=confirmed',[{id:'B',org_id:'org'}])
+ assert.ok(destination)
+ const url=new URL(destination,'https://festio.events')
+ assert.equal(url.pathname,'/guests-redesign')
+ assert.equal(url.searchParams.get('event'),'B')
+ assert.equal(url.searchParams.get('view'),'confirmed')
+})

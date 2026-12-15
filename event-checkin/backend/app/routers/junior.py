@@ -803,6 +803,8 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         member=await db.get(JuniorOutingMember,(body.outing_id,child_id))
         if not outing or outing.closed or not member:raise HTTPException(409,'Child must be on an open, permission-verified outing roster')
         if a=='outing_depart':
+            from ..services.junior_outing_source import require_departure
+            await require_departure(event,child,outing,member,db)
             today=days.day(event)
             if outing.outing_date!=today:raise HTTPException(409,'Outing departure is only available on its scheduled date')
             if before!='classroom' or member.departed_at:raise HTTPException(409,'Child must be in class and not already departed')
@@ -875,7 +877,7 @@ async def outings(event_id: str, db=Depends(get_db), actor=Depends(require_event
         result.append({'id':outing.id,'name':outing.name,'date':outing.outing_date,'closed':outing.closed,'expected':len(members),
             'departed':sum(bool(m.departed_at) for m,_ in members),'returned':sum(bool(m.returned_at) for m,_ in members),
             'outstanding':[{'id':m.child_id,'name':name} for m,name in members if m.departed_at and not m.returned_at],
-            'members':[{'id':m.child_id,'name':name,'departed_at':m.departed_at,'returned_at':m.returned_at} for m,name in members]})
+            'members':[{'id':m.child_id,'name':name,'departed_at':m.departed_at,'returned_at':m.returned_at,'source_managed':m.source_managed,'source_authorized':m.source_authorized} for m,name in members]})
     await db.commit()
     return result
 
@@ -961,3 +963,6 @@ router.include_router(reports_router)
 
 from .junior_participant_source import router as participant_source_router
 router.include_router(participant_source_router)
+
+from .junior_outing_source import router as outing_source_router
+router.include_router(outing_source_router)

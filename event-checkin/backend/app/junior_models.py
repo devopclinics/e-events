@@ -110,6 +110,9 @@ class JuniorOutingMember(Base):
     outing_id: Mapped[str] = mapped_column(ForeignKey('junior_outings.id', ondelete='CASCADE'), primary_key=True)
     child_id: Mapped[str] = mapped_column(ForeignKey('junior_children.id', ondelete='CASCADE'), primary_key=True)
     permission_verified_by: Mapped[str] = mapped_column(String(36))
+    source_managed: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
+    source_authorized: Mapped[bool] = mapped_column(Boolean, default=True, server_default='true')
+    source_reference: Mapped[str | None] = mapped_column(String(80), nullable=True)
     departed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     returned_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -333,3 +336,10 @@ class JuniorParticipantSource(Base):
     last_request_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     last_request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class JuniorOutingSource(Base):
+    """Private outing payment source. Refreshes prepare reviews, never movements."""
+    __tablename__ = 'junior_outing_sources'
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)

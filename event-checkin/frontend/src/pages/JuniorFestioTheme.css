@@ -1,0 +1,36 @@
+/* Juniors uses the main Festio light/dark palette; operational status colours remain independent. */
+.juniors-app,.admin-redesign:has(.jp-workspace){
+ --ink:#211a13;--muted:#6b5f52;--faint:#6f6559;--line:#e9e1d3;--line-soft:#f1ebe0;
+ --page-bg:#faf6ee;--surface:#fffdf9;--surface-2:#f6f0e4;--surface-3:#efe6d4;
+ --teal:#95522a;--teal-dark:#954f21;--teal-soft:#f7e9da;--teal-ink:#fff;
+ --success:#3f7554;--success-soft:#e6f0e6;--warning:#996008;--warning-soft:#fbf0da;--danger:#b2493a;--danger-soft:#fbeae6;
+ --shadow:0 1px 0 #3c280a08,0 10px 26px -18px #3c280a38;
+ font-family:"Segoe UI",Inter,ui-sans-serif,-apple-system,sans-serif;background:var(--page-bg);color:var(--ink);
+}
+.dark .juniors-app,.dark .admin-redesign:has(.jp-workspace){
+ --ink:#f3ece0;--muted:#a99d8b;--faint:#6f6656;--line:#362d20;--line-soft:#2a2319;
+ --page-bg:#16130d;--surface:#1d1810;--surface-2:#251f15;--surface-3:#2f271a;
+ --teal:#e0904f;--teal-dark:#c97a3d;--teal-soft:#33261a;--teal-ink:#1d1408;
+ --success:#6cbf8a;--success-soft:#1c2c1f;--warning:#f5a524;--warning-soft:#392b12;--danger:#ea7d6a;--danger-soft:#3a1c17;
+ --shadow:0 1px 0 #0006,0 12px 32px -18px #000b;
+}
+.jp-workspace.jp-compact-workspace,.jp-dialog{--jp-accent:var(--teal,#95522a);--jp-accent-soft:var(--teal-soft,#f7e9da);font-family:inherit}
+.jp-workspace .jp-vol-hub.jp-team-compact,.jp-workspace .jp-schedule,.jp-workspace .jp-calendar{font-family:inherit}
+.jp-workspace .jp-calendar{--jpc-green:var(--teal);--jpc-ink:var(--ink);--jpc-muted:var(--muted);--jpc-line:var(--line)}
+.jp-workspace.jp-compact-workspace .jp-panel,.jp-workspace.jp-compact-workspace .jp-overview-card,.jp-workspace.jp-compact-workspace .jp-task-card,.jp-workspace.jp-compact-workspace .jp-classroom-count{background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.jp-workspace.jp-compact-workspace .jp-home-welcome{padding:18px 20px;margin-bottom:16px;border:1px solid var(--line);border-left:3px solid var(--teal);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);color:var(--ink)}
+.jp-workspace.jp-compact-workspace .jp-home-welcome .jp-eyebrow{color:var(--teal)}
+.jp-workspace.jp-compact-workspace .jp-home-welcome h2{color:var(--ink)!important}
+.jp-workspace.jp-compact-workspace .jp-task-icon,.jp-workspace.jp-compact-workspace .jp-metric-icon{background:var(--teal-soft);color:var(--teal)}
+.jp-workspace.jp-compact-workspace .jp-workspace-nav>button[aria-current=page],.jp-workspace .jp-mobile-nav button[aria-current=page],.jp-workspace .jp-schedule-tabs button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:var(--teal-ink)}
+.jp-workspace .jp-primary,.jp-workspace .jp-calendar .jpc-primary{background:var(--teal);border-color:var(--teal);color:var(--teal-ink)}
+.jp-workspace .jp-primary:hover:not(:disabled),.jp-workspace .jp-calendar .jpc-primary:hover:not(:disabled){background:var(--teal-dark);border-color:var(--teal-dark);color:var(--teal-ink)}
+.jp-workspace .jp-vol-hub.jp-team-compact>.jp-team-hero .jp-vol-tabs button[aria-pressed=true]{background:var(--teal)!important;border-color:var(--teal)!important;color:var(--teal-ink)!important}
+.jp-workspace .jp-staff-card.is-selected,.jp-workspace .jp-position-choice.is-selected,.jp-workspace .jp-room-choice.is-selected{background:var(--teal-soft);border-color:var(--teal)}
+.jp-workspace .jp-team-toolbar,.jp-workspace .jpc-view-switch{background:var(--surface-2);border-color:var(--line)}
+.jp-workspace button:focus-visible,.jp-workspace a:focus-visible,.jp-workspace input:focus-visible,.jp-workspace select:focus-visible,.jp-workspace textarea:focus-visible{outline-color:var(--teal)}
+.dark .jp-workspace.jp-compact-workspace,.dark .jp-dialog{--ink:#f3ece0;--muted:#a99d8b;--line:#362d20;--surface:#1d1810;--surface-2:#251f15;--surface-3:#2f271a;--jp-accent:#e0904f;--jp-accent-soft:#33261a}
+@media(max-width:760px){.jp-workspace.jp-compact-workspace .jp-home-welcome{padding:16px}.jp-workspace .jp-shift-summary{background:var(--surface);border-color:var(--line);color:var(--ink)}}
+.jp-workspace.jp-compact-workspace .jp-home .jp-home-welcome{padding:18px 20px;margin-bottom:16px;border:1px solid var(--line);border-left:3px solid var(--teal);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);color:var(--ink)}
+.jp-workspace .jp-home .jp-primary.jp-home-primary{background:var(--teal)!important;border-color:var(--teal)!important;color:var(--teal-ink)!important}
+@media(max-width:760px){.jp-workspace.jp-compact-workspace .jp-home .jp-home-welcome{padding:16px}}

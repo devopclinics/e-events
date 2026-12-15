@@ -35,6 +35,7 @@ import './JuniorPlatformPage.css'
 import './JuniorsExperience.css'
 import './JuniorWorkspaceDesign.css'
 import './JuniorWorkspaceCompact.css'
+import './JuniorFestioTheme.css'
 
 const label = value => (value || '').replaceAll('_', ' ')
 const stamp = (value, tz) => value ? new Date(value.endsWith('Z') ? value : `${value}Z`).toLocaleString([], { timeZone: tz || 'UTC' }) : '—'

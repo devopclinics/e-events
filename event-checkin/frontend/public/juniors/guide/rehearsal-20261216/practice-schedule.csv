@@ -1,0 +1,2 @@
+row_id,date,start,end,timezone,task,classroom,staff,required_staff,required_leads,required_support,duty_role
+demo-today-reception,2026-12-16,18:00,19:00,America/Chicago,DEMO TODAY Reception,,REPLACE_WITH_YOUR_ASSIGNED_EMAIL,1,0,0,task

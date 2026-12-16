@@ -477,10 +477,27 @@ async def family_detail(event_id:str,guardian_id:str,db=Depends(get_db),actor=De
 
 
 @router.get('/children')
-async def children(event_id: str, db=Depends(get_db), actor=Depends(require_event_member)):
+async def children(event_id: str, db=Depends(get_db), actor=Depends(require_event_member), guardian_phone: str|None=Query(default=None,max_length=80)):
     event,_,role,_=await access(event_id,actor,db,write=False)
     if not can(role,'view_children'):raise HTTPException(403,'Permission to view children is required')
-    rows=await shared.roster(event,db)
+    wanted=None
+    if guardian_phone is not None:
+        import re
+        if not any(can(role,p) for p in ('checkin','children','messages')):raise HTTPException(403,'Guardian phone lookup requires handoff or guardian-contact access')
+        if not re.fullmatch(r'[+\d\s().-]+',guardian_phone):raise HTTPException(422,'Enter a phone number')
+        wanted=re.sub(r'\D','',guardian_phone)
+        if wanted.startswith('00'):wanted=wanted[2:]
+        if len(wanted)<3:raise HTTPException(422,'Enter at least three phone digits')
+    if wanted is None:
+        rows=await shared.roster(event,db)
+    else:
+        # A typed lookup must not synchronize every child and guardian on each keypress.
+        statement=select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None))
+        if db.info.get('junior_allowed_rooms') is not None:statement=statement.where(JuniorChild.classroom.in_(db.info['junior_allowed_rooms']))
+        rows=list((await db.scalars(statement)).all())
+        contacts=(await db.execute(select(JuniorContact.child_id,JuniorContact.phone).where(JuniorContact.child_id.in_([c.id for c in rows])))).all() if rows else []
+        matching={child_id for child_id,phone in contacts if phone and wanted in re.sub(r'\D','',phone)}
+        rows=[c for c in rows if c.id in matching and await shared.refresh_child(event,c,db)]
     from ..services.junior_outing_source import child_qualifications
     qualifications=await child_qualifications(event,db)
     await db.commit()

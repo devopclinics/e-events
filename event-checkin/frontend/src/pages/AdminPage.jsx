@@ -1,3 +1,4 @@
+import {matchesContact} from '../utils/contactSearch.mjs'
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, PUBLIC_BASE_URL, publicBaseUrl } from '../api'
@@ -10825,7 +10826,7 @@ export default function AdminPage() {
               const search = textKey(guestSearch).replace(/\s+/g, ' ')
               const guestName = textKey(`${g.first_name || ''} ${g.last_name || ''}`).replace(/\s+/g, ' ')
               const reverseName = textKey(`${g.last_name || ''} ${g.first_name || ''}`).replace(/\s+/g, ' ')
-              if (search && !guestName.includes(search) && !reverseName.includes(search)) return false
+              if (search && !guestName.includes(search) && !reverseName.includes(search) && !matchesContact({email:g.email,phone:g.phone},guestSearch)) return false
               if (guestFilter.invited === 'sent'   && g.invite_status !== 'sent')   return false
               if (guestFilter.invited === 'failed' && g.invite_status !== 'failed') return false
               if (guestFilter.invited === 'unsent' && g.invite_sent_at)             return false
@@ -10942,8 +10943,8 @@ export default function AdminPage() {
                       type="search"
                       value={guestSearch}
                       onChange={(e) => { setGuestSearch(e.target.value); setPage(0) }}
-                      placeholder="Search guests by name"
-                      aria-label="Search guests by name"
+                      placeholder="Search guests by name, email or phone"
+                      aria-label="Search guests"
                       className="min-h-9 w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 placeholder-slate-400 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20 dark:border-slate-600 dark:bg-slate-700 dark:text-white"
                     />
                   </div>

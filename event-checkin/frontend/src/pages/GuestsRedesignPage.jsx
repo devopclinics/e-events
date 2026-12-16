@@ -1,3 +1,4 @@
+import {matchesContact} from '../utils/contactSearch.mjs'
 import { invitationPreviewUrl } from '../lib/invitationPreview.mjs'
 import InvitationSendReview from '../components/invitations/InvitationSendReview'
 import GuestGroupPassSettings from '../components/GuestGroupPassSettings'
@@ -283,7 +284,7 @@ export function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onAppro
 
   const filtered = useMemo(() => {
     return guests.filter((g)=>registrationStatus==='all'||g.rsvp.toLowerCase()===registrationStatus).filter((g) => matchesFilter(g, activeChips))
-      .filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()))
+      .filter((g) => matchesContact(g,query))
       .filter((g) => role === 'All roles' || g.role === role)
       .filter((g) => household === 'All households' || g.household === household)
       .filter((g) => tableGroup === 'All table groups' || g.group === tableGroup)
@@ -341,7 +342,7 @@ export function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onAppro
       <div className="rd-attn-toolbar gr-toolbar">
         <div className="rd-search">
           <Icon name="search" size={14} />
-          <input placeholder="Search guests by name…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input placeholder="Search guests by name, email or phone…" aria-label="Search guests" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
       </div>
 

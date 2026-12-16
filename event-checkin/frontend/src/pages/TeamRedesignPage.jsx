@@ -1,3 +1,4 @@
+import StaffAccessProfile from '../components/StaffAccessProfile'
 import StaffAccessGuide from '../components/StaffAccessGuide'
 import { STAFF_FEATURES } from '../lib/staffFeatures'
 import { useEffect, useState } from 'react'
@@ -260,6 +261,10 @@ function TaskTable({ tasks, showEvent, onOpen, onStatusChange, onEdit, onDelete,
 }
 
 function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageTeam = canManageAccess }) {
+  const [profiles,setProfiles] = useState([])
+  const [profilesError,setProfilesError] = useState('')
+  const [accessBusy,setAccessBusy] = useState(false)
+  const [inviteProfile,setInviteProfile] = useState('team_member')
   const [members, setMembers] = useState(null)
   const [membersError, setMembersError] = useState('')
   const [orgMembers, setOrgMembers] = useState(null)
@@ -303,6 +308,8 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, canManageTeam])
 
+  useEffect(()=>{let alive=true;setProfiles([]);setProfilesError('');if(canManageAccess&&eventId&&api.listStaffAccessProfiles)api.listStaffAccessProfiles(eventId).then(rows=>{if(alive)setProfiles(rows)}).catch(()=>{if(alive)setProfilesError('Event roles could not be loaded. Retry opening this editor. Existing access is unchanged.')});return()=>{alive=false}},[eventId,canManageAccess])
+
   const assignedIds = new Set((members || []).map((m) => m.user.id))
   const unassigned = (orgMembers || []).map((om) => om.user).filter((u) => !assignedIds.has(u.id))
 
@@ -310,10 +317,11 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
     if (!assignUserId) return
     setAssigning(true); setAssignError('')
     try {
-      await api.assignMember(eventId, assignUserId)
+      const assigned = await api.assignMember(eventId, assignUserId)
       await loadMembers()
       setAssignUserId('')
-      notify('Member assigned.')
+      if(canManageAccess&&assigned?.id){setEditingMemberId(assigned.id);setInvitePanelOpen(false)}
+      notify('Member assigned. Choose their event role in Edit access.')
     } catch (e) {
       setAssignError(e.message)
     } finally {
@@ -334,24 +342,25 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
     })
   }
 
-  async function inviteAndAssign(email, role) {
-    const orgMember = await api.inviteOrgMember(eventId, { email, role: 'staff' })
-    if (!assignedIds.has(orgMember.user.id)) await api.assignMember(eventId, orgMember.user.id)
-    if (role === 'manager') await api.updateMemberPermissions(eventId, orgMember.user.id, { event_role: 'manager' })
+  async function inviteAndAssign(email, role, accessProfile) {
+    const orgMember = await api.inviteOrgMember(eventId, { email, role: 'staff', ...(accessProfile ? {access_profile:accessProfile} : {}) })
+    if (!accessProfile && !assignedIds.has(orgMember.user.id)) await api.assignMember(eventId, orgMember.user.id)
+    if (!accessProfile && role === 'manager') await api.updateMemberPermissions(eventId, orgMember.user.id, { event_role: 'manager' })
     await Promise.all([loadMembers(), loadOrgMembers()])
     return orgMember
   }
 
   async function sendInvite() {
     if (!inviteEmail.trim()) { notify('Enter an email to send an invite'); return }
-    setConfirmInvite({ email: inviteEmail.trim(), role: inviteRole })
+    if(canManageAccess&&!profiles.length){notify('Wait for event roles to load before inviting.',true);return}
+    setConfirmInvite({ email: inviteEmail.trim(), role: inviteRole, accessProfile:canManageAccess?inviteProfile:null })
   }
 
   async function confirmInviteAnyway() {
     if (inviting) return
     setInviting(true)
     try {
-      const result = await inviteAndAssign(confirmInvite.email, confirmInvite.role)
+      const result = await inviteAndAssign(confirmInvite.email, confirmInvite.role, confirmInvite.accessProfile)
       const accepted = result.invite_email_status === 'accepted'
       notify(accepted ? `${confirmInvite.email} added. Invitation email accepted for sending; inbox delivery is not yet confirmed.` : `${confirmInvite.email} added, but the invitation email could not be sent. Use Send invitation email on their team card to retry.`, !accepted)
       setConfirmInvite(null)
@@ -361,6 +370,8 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
   }
 
   async function updatePermissions(member, patch, message) {
+    if(accessBusy)return false
+    setAccessBusy(true)
     try {
       // member.updated_at reflects the row this click was made from, so a
       // second admin's concurrent edit to the same member is rejected
@@ -368,14 +379,16 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
       await api.updateMemberPermissions(eventId, member.user.id, patch, member.updated_at)
       await loadMembers()
       notify(message)
+      return true
     } catch (e) {
-      if (e.status === 409) {
+      if (e.status === 409 && /changed by another|permissions were changed/i.test(e.message || '')) {
         await loadMembers()
         notify('Changed by another operator — refreshed with the latest permissions.', true)
       } else {
         notify(e.message || 'Permissions could not be updated', true)
       }
-    }
+      return false
+    } finally {setAccessBusy(false)}
   }
 
   async function updateSections(member, ids) {
@@ -431,7 +444,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
               <div className="rd-panel-body">
                 {confirmInvite ? <div className="tm-noaccount-confirm"><p><b>{confirmInvite.email}</b> will receive a team invitation. They can sign in with this email, or create an account using it.</p><div className="rd-row2"><button className="rr-btn secondary" onClick={() => setConfirmInvite(null)}>Cancel</button><button className="rr-btn primary" disabled={inviting} onClick={confirmInviteAnyway}>{inviting ? 'Sending…' : 'Send invitation'}</button></div></div> : <>
                   <label className="rd-field-label">Email address</label><input className="rd-field" type="email" placeholder="name@example.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)}/>
-                  <label className="rd-field-label">Role</label><select className="rr-select" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}><option value="staff">Staff</option><option value="manager">Event manager</option></select>
+                  {canManageAccess ? <><label className="rd-field-label">Event role</label><select className="rr-select" value={inviteProfile} disabled={!profiles.length} onChange={e=>setInviteProfile(e.target.value)}>{profiles.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select><p className="tm-invite-note">{profiles.find(p=>p.id===inviteProfile)?.description}</p><p className="tm-invite-note">Existing teammates keep their current permissions. Change them using Edit access.</p>{profilesError&&<p role="alert">{profilesError}</p>}</> : <p>New teammates start without feature access. Ask an organization administrator to choose their event role.</p>}
                   <button className="rr-btn primary" style={{ width: '100%', justifyContent: 'center', marginTop: 8 }} onClick={sendInvite}><Icon name="send" size={13}/> Send invite</button>
                 </>}
               </div>
@@ -454,6 +467,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
               <div className="tm-member-grid">
                 {filteredMembers.map((member) => {
                   const eventRole = member.event_role || 'staff'
+                  const accessProfile = profiles.find(p=>p.event_role===eventRole&&p.access_level===(member.access_level||'edit')&&member.feature_permissions!=null&&JSON.stringify(Object.entries(p.feature_permissions).sort())===JSON.stringify(Object.entries(member.feature_permissions).sort()))
                   const guestAccess = guestAccessOf(member)
                   const sections = member.section_group_ids || []
                   const enabledPerms = PERMS.filter((permission) => permOn(member, permission.key))
@@ -461,14 +475,15 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
                     <div className="tm-member-card-head">
                       <span className="tm-member-avatar">{initialsOf(member.user.name)}</span>
                       <div><h3>{member.user.name}</h3><span>{member.user.email}</span></div>
-                      <span className={`tm-role ${eventRole}`}>{eventRole === 'manager' ? 'Manager' : 'Staff'}</span>
+                      <span className={`tm-role ${eventRole}`}>{accessProfile?.label || (member.feature_permissions != null ? 'Custom access' : eventRole === 'manager' ? 'Manager' : 'Staff')}</span>
                     </div>
                     <div className="tm-member-access">
                       <span><Icon name="users" size={11}/> Guests: <b>{guestAccess === 'none' ? 'No access' : guestAccess === 'view' ? 'View' : 'Manage'}</b></span>
                       <span><Icon name="grid" size={11}/> Scanner: <b>{member.feature_permissions != null && !member.feature_permissions.scanner ? 'No access' : sections.length ? `${sections.length} section${sections.length === 1 ? '' : 's'}` : 'All sections'}</b></span>
                     </div>
                     <div className="tm-member-capabilities">
-                      {member.feature_permissions != null ? Object.entries(member.feature_permissions).map(([key,level])=><span key={key}>{STAFF_FEATURES.find(([id])=>id===key)?.[1]||key} · {level}</span>) : enabledPerms.map((permission) => <span key={permission.key}><Icon name={permission.icon} size={10}/>{permission.label}</span>)}
+                      {member.feature_permissions != null ? Object.entries(member.feature_permissions).slice(0,3).map(([key,level])=><span key={key}>{STAFF_FEATURES.find(([id])=>id===key)?.[1]||key} · {level}</span>) : enabledPerms.map((permission) => <span key={permission.key}><Icon name={permission.icon} size={10}/>{permission.label}</span>)}
+                      {member.feature_permissions != null && Object.keys(member.feature_permissions).length > 3 && <span>+{Object.keys(member.feature_permissions).length-3} more tools · Edit access to review</span>}
                       {member.feature_permissions != null && !Object.keys(member.feature_permissions).length ? <span className="muted">No features enabled</span> : member.feature_permissions == null && !enabledPerms.length && <span className="muted">Existing role permissions</span>}
                     </div>
                     <div className="tm-member-card-actions">
@@ -495,10 +510,13 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
                 return <aside className="rr-panel tm-member-editor">
                   <div className="tm-member-editor-head"><div><span className="tm-member-avatar">{initialsOf(editingMember.user.name)}</span><div><h3>{editingMember.user.name}</h3><p>Event access settings</p></div></div><button className="rr-link-btn" onClick={() => setEditingMemberId('')}>Close ✕</button></div>
                   <div className="tm-member-editor-body">
+                    <StaffAccessProfile key={editingMember.id} member={editingMember} organizationRole={orgRoles[editingMember.user.id]} profiles={profiles} error={profilesError} busy={accessBusy} onSave={(patch,message)=>updatePermissions(editingMember,patch,message)}/>
+                    <details className="tm-access-custom"><summary>Customize access</summary><p>Advanced controls. Each change saves immediately. Custom permissions override the role defaults.</p><fieldset disabled={accessBusy} style={{border:0,padding:0,minWidth:0}}>
+
                     <div className="tm-editor-section"><strong>Feature access · least privilege</strong><button type="button" className="rr-link-btn" aria-controls="staff-access-guide" onClick={() => {const guide=document.getElementById('staff-access-guide');if(guide){guide.open=true;guide.scrollIntoView({behavior:'smooth',block:'start'})}}}>How to set up staff access</button>
                       <p>Organization owners and administrators retain full organization access. Assign an organization Staff role to limit this person.</p>
                       {editingMember.feature_permissions == null ? <><p>This person uses existing role permissions. Start a restricted policy to deny every tool, then allow only the features they need.</p><button className="rr-btn secondary" onClick={() => updatePermissions(editingMember, {feature_permissions: {}}, 'Restricted policy enabled. Select the required features below.')}>Start with no features</button></> : <>
-                        <p>Unselected features are blocked in navigation and on the server. View allows reading; Manage permits changes. Paid tools still require event access. A view-only manager cannot make changes, even when a feature is set to Manage. Team and settings also require an event manager role.</p>
+                        <p>Unselected features are blocked in navigation and on the server. View allows reading; Manage permits changes. Paid tools still require event access. A view-only manager cannot make changes, even when a feature is set to Manage. Permission grants remain limited to organization administrators.</p>
                         <div className="tm-perm-row"><button className="tm-perm-chip" onClick={() => updatePermissions(editingMember,{feature_permissions:{scanner:'manage'}},'Check-in only access saved')}>Check-in only</button><button className="tm-perm-chip" onClick={() => updatePermissions(editingMember,{feature_permissions:{guests:'manage',scanner:'manage'}},'Guest desk access saved')}>Guest desk</button><button className="tm-perm-chip" onClick={() => updatePermissions(editingMember,{feature_permissions:{seating:'manage',guests:'view'}},'Seating and read-only guest access saved')}>Seating + guest view</button><button className="tm-perm-chip" onClick={() => updatePermissions(editingMember,{feature_permissions:{}},'All feature access removed')}>Remove all features</button></div>
                         <p>Presets replace the selected features. Seating includes guest-list viewing so the person can assign guests to tables. Connected-service sessions can remain active until their short-lived token expires.</p>
                         <div className="tm-feature-grid">{STAFF_FEATURES.map(([key,label]) => <label key={key}><span>{label}</span><select className="rr-select" aria-label={`${label} access for ${editingMember.user.name}`} value={editingMember.feature_permissions[key] || 'none'} onChange={e => {const policy={...editingMember.feature_permissions}; if(e.target.value==='none') delete policy[key]; else policy[key]=e.target.value; updatePermissions(editingMember, {feature_permissions:policy}, `${label} access updated`)}}><option value="none">No access</option>{!['live','ticketing'].includes(key)&&<option value="view">View</option>}<option value="manage">Manage</option></select></label>)}</div>
@@ -516,6 +534,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
                     {editingMember.feature_permissions == null && <div className="tm-editor-section"><strong>Operational permissions</strong><div className="tm-editor-options">{PERMS.map((permission) => { const on = permOn(editingMember, permission.key); return <button key={permission.key} className={on ? 'on' : ''} onClick={() => updatePermissions(editingMember, { [permission.key === 'seats' ? 'can_reassign_seats' : permission.key === 'menu' ? 'can_manage_menu' : 'can_view_dashboard']: !on }, `${permission.label} ${on ? 'revoked' : 'granted'} for ${editingMember.user.name}`)}><Icon name={permission.icon} size={13}/><span>{permission.label}<small>{on ? 'Allowed' : 'Not allowed'}</small></span><i>{on ? '✓' : '+'}</i></button> })}</div></div>}
                     </>}
                     {groups.length > 0 && <div className="tm-editor-section"><strong>Scanner sections</strong><p>Choose where this person can scan. All sections is the default.</p><div className="tm-perm-row"><button className={`tm-perm-chip ${sections.length === 0 ? 'on' : ''}`} onClick={() => updateSections(editingMember, [])}>All sections</button>{groups.map((group) => <button key={group.id} className={`tm-perm-chip ${sections.includes(group.id) ? 'on' : ''}`} onClick={() => updateSections(editingMember, sections.includes(group.id) ? sections.filter((id) => id !== group.id) : [...sections, group.id])}>{group.name}</button>)}</div></div>}
+                    </fieldset></details>
                   </div>
                 </aside>
               })()}
@@ -864,7 +883,7 @@ export default function TeamRedesignPage() {
         {showFeature('tasks') && <button className={tab === 'mytasks' ? 'active' : ''} onClick={() => goTab('mytasks')}><Icon name="clock" size={13} /> My Tasks</button>}
       </div>
 
-      {tab === 'team' && <TeamTab eventId={currentEventId} canManageTeam={['org_admin','platform_admin'].includes(event?.my_access_role) || (event?.my_access_role === 'event_manager' && event?.my_access_level === 'edit')} canManageAccess={['org_admin','platform_admin'].includes(event?.my_access_role)} notify={notify} onRequestDelete={setDeleteTarget} />}
+      {tab === 'team' && <TeamTab eventId={currentEventId} canManageTeam={['org_admin','platform_admin'].includes(event?.my_access_role) || (event?.my_access_role === 'event_manager' && event?.my_access_level === 'edit' && (event?.my_feature_permissions == null || event.my_feature_permissions.team === 'manage'))} canManageAccess={['org_admin','platform_admin'].includes(event?.my_access_role)} notify={notify} onRequestDelete={setDeleteTarget} />}
       {tab === 'tasks' && <TasksTab eventId={currentEventId} notify={notify} onRequestDelete={setDeleteTarget} />}
       {tab === 'mytasks' && <MyTasksTab notify={notify} />}
 

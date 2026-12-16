@@ -105,3 +105,24 @@ async def delegated_feature_access(event_id, request, user, db):
     level = eu.feature_permissions.get(feature)
     if eu.event_role == 'manager' and eu.access_level == 'view' and request.method not in ('GET','HEAD','OPTIONS'): return False
     return level == 'manage' or (level == 'view' and request.method in ('GET','HEAD','OPTIONS'))
+
+
+# Presentation roles expand to the same explicit policy enforced on API routes.
+# They never change organization membership or platform privileges.
+def access_profiles():
+    operations = ('overview','guests','export','scanner','seating','menu','planner',
+        'conference','live','access','logistics','registry','speakers','partners',
+        'reminders','festiome','guestservices','tasks','messages','ticketing','donations')
+    return [
+        dict(id='event_admin', label='Event Admin', description='Manage this event and its team. Organization access and permission grants stay with organization administrators.', event_role='manager', access_level='edit', feature_permissions={key:'manage' for key in sorted(FEATURES)}),
+        dict(id='event_manager', label='Event Manager', description='Manage event operations, guests and schedules. No event settings, team administration or design tools.', event_role='manager', access_level='edit', feature_permissions={key:'manage' for key in operations}),
+        dict(id='team_member', label='Team Member', description='View assigned tasks and the event team. Add specific tools with Customize access.', event_role='staff', access_level='edit', feature_permissions={'tasks':'view','team':'view'}),
+        dict(id='checkin_staff', label='Check-in Staff', description='Scan passes and check guests in. Scanner section restrictions still apply.', event_role='staff', access_level='edit', feature_permissions={'scanner':'manage'}),
+        dict(id='viewer', label='Viewer', description='Read event information and reports without making changes. Messaging, exports and connected management tools are excluded.', event_role='manager', access_level='view', feature_permissions={key:'view' for key in ('overview','guests','team','tasks','conference','speakers','website','planner')}),
+    ]
+
+def access_profile_patch(profile_id):
+    profile = next((row for row in access_profiles() if row['id'] == profile_id), None)
+    if profile is None:
+        raise HTTPException(422, 'Choose a valid event access role')
+    return {key:profile[key] for key in ('event_role','access_level','feature_permissions')}

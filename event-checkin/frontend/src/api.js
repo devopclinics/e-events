@@ -941,6 +941,7 @@ export const api = {
     req('PATCH', `/events/${eventId}/menu-categories/${categoryId}/guests/${guestId}/served`),
   unmarkCategoryServed: (eventId, categoryId, guestId) =>
     req('DELETE', `/events/${eventId}/menu-categories/${categoryId}/guests/${guestId}/served`),
+  listStaffAccessProfiles: (eventId) => req('GET', `/events/${eventId}/members/access-profiles`),
   updateMemberPermissions: (eventId, userId, body, ifUnmodifiedSince) =>
     req('PATCH', `/events/${eventId}/members/${userId}/permissions`, ifUnmodifiedSince ? { ...body, if_unmodified_since: ifUnmodifiedSince } : body),
   setMemberSections: (eventId, userId, ids) =>

@@ -14,7 +14,7 @@ function setup(role='org_admin'){
  const writes=[]
  const api={listMembers:async()=>[structuredClone(member)],listOrgMembers:async()=>[],listTableGroups:async()=>[],updateMemberPermissions:async(event,user,patch,version)=>{writes.push({event,user,patch,version});member={...member,...patch,updated_at:'2026-11-06T10:01:00'}}}
  const shell={__esModule:true,default:({children})=>React.createElement('main',{},children),Icon:()=>null,ConfirmDialog:()=>null}
- const modules={'../components/StaffAccessGuide':{__esModule:true,default:()=>null},react:React,'react-router-dom':{useSearchParams:()=>[new URLSearchParams('tab=team'),()=>{}]},'../api':{api},'./redesign/RedesignShell':shell,'../lib/staffFeatures':{STAFF_FEATURES},'./redesign/RedesignPrimitives':{LoadingSkeleton:()=>null,EmptyState:()=>null,ErrorRetryState:()=>null},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['event']},'../hooks/useEventDetails':{useEventDetails:()=>({event:{name:'Test Event',my_access_role:role,my_access_level:'edit'},loading:false})},'../hooks/useEventResources':{useTasks:()=>({data:[],loading:false})}}
+ const modules={'../components/StaffAccessProfile':{__esModule:true,default:()=>null},'../components/StaffAccessGuide':{__esModule:true,default:()=>null},react:React,'react-router-dom':{useSearchParams:()=>[new URLSearchParams('tab=team'),()=>{}]},'../api':{api},'./redesign/RedesignShell':shell,'../lib/staffFeatures':{STAFF_FEATURES},'./redesign/RedesignPrimitives':{LoadingSkeleton:()=>null,EmptyState:()=>null,ErrorRetryState:()=>null},'../hooks/useCurrentEvent':{useCurrentEvent:()=>['event']},'../hooks/useEventDetails':{useEventDetails:()=>({event:{name:'Test Event',my_access_role:role,my_access_level:'edit'},loading:false})},'../hooks/useEventResources':{useTasks:()=>({data:[],loading:false})}}
  const source=readFileSync(new URL('../src/pages/TeamRedesignPage.jsx',import.meta.url),'utf8')
  const code=transformSync(source,{loader:'jsx',jsx:'automatic',format:'cjs'}).code,module={exports:{}}
  runInNewContext(code,{module,exports:module.exports,window:{setTimeout(){}},require:n=>n.endsWith('.css')?{}:modules[n]??require(n),URLSearchParams})
@@ -42,7 +42,7 @@ test('navigation and deep links distinguish guest exports, messaging and event s
 })
 test('event manager invitation does not grant an organization administrator role',()=>{
  const source=readFileSync(new URL('../src/pages/TeamRedesignPage.jsx',import.meta.url),'utf8')
- assert.ok(source.includes("api.inviteOrgMember(eventId, { email, role: 'staff' })"))
+ assert.ok(source.includes("api.inviteOrgMember(eventId, { email, role: 'staff',"))
  assert.ok(!source.includes("role === 'manager' ? 'admin'"))
 })
 
@@ -68,6 +68,10 @@ test('real protected route renders Academy for restricted staff and still denies
   if(!allowed)assert.match(text(tree.toJSON()),/not included in your staff access/)
   await act(async()=>tree.unmount())
  }
+ event.my_access_role='event_manager';event.my_feature_permissions.settings='manage'
+ let adminTree;await act(async()=>{adminTree=create(React.createElement(MemoryRouter,{initialEntries:['/setup-redesign']},React.createElement(Guard,{setupOnly:true},React.createElement('p',null,'Event setup guide'))))})
+ assert.match(text(adminTree.toJSON()),/Event setup guide/)
+ await act(async()=>adminTree.unmount())
 })
 
 test('Juniors trailing-slash links use JP access rather than general event settings',()=>{

@@ -7,9 +7,9 @@ export default function StaffAccessGuide({canManageAccess,onOpenDirectory,onAddT
    <ol>
     <li><strong>Choose the correct organization role.</strong> Open Organization directory below and set the person’s role to <b>Staff</b>. Organization owners and admins retain full access; event feature restrictions do not limit them.</li>
     <li><strong>Add the person to this event.</strong> Use Add teammate to invite them by email, or assign someone who already belongs to your organization. New event assignments start with no features enabled.</li>
-    <li><strong>Open Edit access on their card.</strong> Under Feature access, choose a preset or select each tool individually. For an existing teammate, Start with no features replaces their previous role-based access with a restricted policy.</li>
-    <li><strong>Grant only the access they need.</strong> No access hides and blocks a feature. View allows reading; Manage permits changes. Festio Live and ticketing offer management access only. Team and event settings also require the Event manager role.</li>
-    <li><strong>Check the saved result.</strong> Each selection saves immediately after the server confirms it. A preset replaces the selected features. If a save fails, follow the error and try again; ask the teammate to refresh after changes.</li>
+    <li><strong>Choose an event role.</strong> Open Edit access, then choose Event Admin, Event Manager, Team Member, Check-in Staff or Viewer. Existing access is kept until you save.</li>
+    <li><strong>Preview their access.</strong> Review the enabled tools and the permission changes before selecting Save event role. Roles apply only to this event.</li>
+    <li><strong>Customize only when needed.</strong> Expand Customize access to change individual features or scanner sections. These advanced controls save immediately. Organization access and Juniors permissions remain separate.</li>
    </ol>
    {canManageAccess && <div className="staff-access-guide-actions"><button type="button" className="rr-btn secondary" onClick={onOpenDirectory}>Open organization directory</button><button type="button" className="rr-btn secondary" onClick={onAddTeammate}>Add teammate</button></div>}
    <h3>Start with their responsibility</h3>

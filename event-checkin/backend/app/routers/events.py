@@ -1066,6 +1066,11 @@ async def invite_org_member(
     inviter_role = await _org_role(inviter, event.org_id, db)
     if body.role != "staff" and not inviter.is_platform_superadmin and inviter_role not in ("owner", "admin"):
         raise HTTPException(403, "Only organization administrators can grant organization-wide access")
+    if body.access_profile is not None:
+        if not inviter.is_platform_superadmin and inviter_role not in ('owner','admin'):
+            raise HTTPException(403, 'Only organization administrators can choose event access roles')
+        from ..staff_permissions import access_profile_patch
+        access_profile_patch(body.access_profile)  # validate before creating an account
     email = body.email.lower().strip()
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if not user:
@@ -1081,6 +1086,15 @@ async def invite_org_member(
     effective_role = membership.role if membership else body.role
     if not membership:
         db.add(Membership(org_id=event.org_id, user_id=user.id, role=effective_role))
+    if body.access_profile is not None:
+        # Apply only to new assignments. Reinviting never overwrites saved access.
+        eu = await db.scalar(select(EventUser).where(EventUser.event_id == event_id, EventUser.user_id == user.id))
+        if eu is None:
+            eu = EventUser(event_id=event_id, user_id=user.id, feature_permissions={})
+            db.add(eu)
+            await db.flush()
+            from .seating import update_member_permissions
+            await update_member_permissions(event_id, user.id, {'access_profile':body.access_profile}, db, inviter)
     await db.commit()
     await db.refresh(user)
     status = await _email_team_invitation(event, user, effective_role, inviter, db)

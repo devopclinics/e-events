@@ -537,7 +537,7 @@ export default function RedesignShell({ topActive, withEventSidebar = false, eve
   // gates on (AdminPage.jsx). Falls back to all-hidden while no event is
   // selected/loaded, matching how the real app behaves with no current event.
   const flags = {
-    setupGuide: ['admin', 'event_manager'].includes(user?.role),
+    setupGuide: ['admin', 'event_manager'].includes(user?.role) || (event?.my_access_role === 'event_manager' && canSeeStaffFeature(event,'settings')),
     venueAccess: !!event?.venue_access_enabled,
     seating: !!event?.seating_enabled,
     orders: !!event?.menu_enabled,

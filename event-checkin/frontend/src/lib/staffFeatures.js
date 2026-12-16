@@ -32,12 +32,12 @@ export function canSeeStaffFeature(event, feature) {
 }
 
 // Event grants do not confer organization or platform administration.
-const EVENT_NAV_IDS = new Set(['setup','design','guesthub','website','live','planner','ticketing','guestservices','mytasks','festiome','checkin','orders'])
+const EVENT_NAV_IDS = new Set(['setup','guide','design','guesthub','website','live','planner','ticketing','guestservices','mytasks','festiome','checkin','orders'])
 export function canSeeStaffNavigation(link, context) {
   const [path, search = ''] = (link.to || '').split('?')
   const feature = staffRouteFeature(path, search)
   if (!canSeeStaffFeature(context.event, feature)) return false
-  const delegated = context.event?.my_feature_permissions != null && EVENT_NAV_IDS.has(link.id)
+  const delegated = context.event?.my_feature_permissions != null && EVENT_NAV_IDS.has(link.id) && (link.id !== 'guide' || context.event?.my_access_role === 'event_manager')
   const user = delegated ? {...context.user, role: 'admin'} : context.user
   return !link.gate || !!link.gate({...context, user})
 }

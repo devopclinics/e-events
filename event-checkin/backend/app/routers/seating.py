@@ -685,6 +685,12 @@ async def mark_meal_served(
 
 # ── Member seat permission ────────────────────────────────────────────────────
 
+@router.get("/{event_id}/members/access-profiles")
+async def list_access_profiles(event_id: str, _: User = Depends(require_event_org_admin)):
+    from ..staff_permissions import access_profiles
+    return access_profiles()
+
+
 @router.patch("/{event_id}/members/{user_id}/permissions")
 async def update_member_permissions(
     event_id: str,
@@ -699,6 +705,17 @@ async def update_member_permissions(
     from ..models import StaffAccessAudit
     audit_fields = ("event_role", "access_level", "feature_permissions", "can_view_guests", "can_manage_guests", "can_manage_menu", "can_reassign_seats", "can_view_dashboard", "can_view_planner", "can_manage_planner_tasks", "can_manage_planner_budget", "can_manage_planner_vendors", "can_manage_planner_documents", "can_manage_planner_runsheet")
     previous_access = {key: getattr(eu, key) for key in audit_fields}
+    if "access_profile" in body:
+        from ..staff_permissions import access_profile_patch
+        if any(key in body for key in audit_fields):
+            raise HTTPException(422, "Choose a role or customize permissions in a separate save")
+        if eu.guest_service_scoped:
+            raise HTTPException(409, "Use Guest Services assignment permissions for scoped staff")
+        patch = access_profile_patch(body["access_profile"])
+        event = await db.get(Event, event_id)
+        if event.junior_program_enabled and patch['event_role'] == 'manager' and eu.event_role != 'manager':
+            raise HTTPException(409, 'This event uses Juniors permissions. Configure its team access in Festio Juniors before assigning a manager role.')
+        body = {**body, **patch}
     if eu.feature_permissions is not None:
         from ..auth import _org_role
         event = await db.get(Event, event_id)

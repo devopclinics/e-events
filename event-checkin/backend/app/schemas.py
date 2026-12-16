@@ -390,6 +390,7 @@ class AssignUserRequest(BaseModel):
 
 
 class OrgMemberInvite(BaseModel):
+    access_profile: Optional[str] = None
     email: EmailStr
     name: Optional[str] = None
     role: Literal["admin", "staff"] = "staff"

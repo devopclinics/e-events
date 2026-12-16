@@ -119,7 +119,7 @@ export default function ProtectedRoute({
   },[user,currentEventId,featureKey,location.pathname])
   const featureEvent=featureState.key===featureKey?featureState.event:null
   const feature=staffRouteFeature(location.pathname,location.search)
-  const delegated=featureEvent?.my_feature_permissions != null && canSeeStaffFeature(featureEvent,feature) && !['settings','team','export'].includes(feature)
+  const delegated=featureEvent?.my_feature_permissions != null && canSeeStaffFeature(featureEvent,feature) && (!['settings','team','export'].includes(feature) || (setupOnly && feature === 'settings' && featureEvent.my_access_role === 'event_manager'))
   const ready=!loading&&user&&!eventQuery.conflict&&(!requestedEvent||(
     eventReturn.key===returnKey&&eventReturn.status==='verified'&&currentEventId===requestedEvent))&&
     (!paidOnly||(paidState.key===paidKey&&paidState.status==='ok'))&&

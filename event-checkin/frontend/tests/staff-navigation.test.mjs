@@ -23,3 +23,9 @@ test('non-role gates and legacy visibility remain enforced',()=>{
 })
 
 test('redesign suffix does not imply Design Studio access',()=>{ for(const [path,feature] of [['/admin-redesign','overview'],['/ticketing-redesign','ticketing'],['/billing-redesign','settings'],['/design-studio-redesign','design']]) assert.equal(staffRouteFeature(path),feature) })
+
+test('setup guide follows event manager assignment rather than global account role',()=>{
+ const guide={id:'guide',to:'/setup-redesign?view=guide',gate:({user})=>['admin','event_manager'].includes(user.role)}
+ assert.equal(canSeeStaffNavigation(guide,{user,event:{my_access_role:'event_manager',my_feature_permissions:{settings:'manage'}}}),true)
+ assert.equal(canSeeStaffNavigation(guide,{user,event:{my_access_role:'official',my_feature_permissions:{settings:'manage'}}}),false)
+})

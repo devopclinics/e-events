@@ -22,11 +22,22 @@ export function staffRouteFeature(path, search='') {
   if (/communications/.test(path)) return tab === 'settings' ? 'settings' : 'messages'
   if (/guests/.test(path)) return tab === 'invite' ? 'messages' : 'guests'
   if (/team/.test(path)) return ['tasks','mytasks'].includes(tab) ? 'tasks' : 'team'
-  const routes = [['seating','seating'],['menu','menu'],['logistics','logistics'],['registry','registry'],['speakers','speakers'],['partners','partners'],['reminders','reminders'],['scanner','scanner'], ['checkin','access'], ['floor','seating'], ['kitchen','menu'], ['planner','planner'], ['conference','conference'], ['live','live'], ['festiome','festiome'], ['guest-services','guestservices'], ['experience','experience'], ['design','design'], ['website','website'], ['ticket','ticketing'], ['donation','donations'], ['setup','settings'], ['admin','overview'], ['billing','settings']]
+  const routes = [['seating','seating'],['menu','menu'],['logistics','logistics'],['registry','registry'],['speakers','speakers'],['partners','partners'],['reminders','reminders'],['scanner','scanner'], ['checkin','access'], ['floor','seating'], ['kitchen','menu'], ['planner','planner'], ['conference','conference'], ['live','live'], ['festiome','festiome'], ['guest-services','guestservices'], ['experience','experience'], ['website','website'], ['design-studio','design'], ['ticket','ticketing'], ['donation','donations'], ['setup','settings'], ['admin','overview'], ['billing','settings']]
   return routes.find(([part]) => path.includes(part))?.[1] || 'settings'
 }
 export function canSeeStaffFeature(event, feature) {
   if (feature == null) return true
   const policy=event?.my_feature_permissions
   return policy == null || ['view','manage'].includes(policy[feature])
+}
+
+// Event grants do not confer organization or platform administration.
+const EVENT_NAV_IDS = new Set(['setup','design','guesthub','website','live','planner','ticketing','guestservices','mytasks','festiome','checkin','orders'])
+export function canSeeStaffNavigation(link, context) {
+  const [path, search = ''] = (link.to || '').split('?')
+  const feature = staffRouteFeature(path, search)
+  if (!canSeeStaffFeature(context.event, feature)) return false
+  const delegated = context.event?.my_feature_permissions != null && EVENT_NAV_IDS.has(link.id)
+  const user = delegated ? {...context.user, role: 'admin'} : context.user
+  return !link.gate || !!link.gate({...context, user})
 }

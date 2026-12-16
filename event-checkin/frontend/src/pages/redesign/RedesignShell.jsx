@@ -1,4 +1,4 @@
-import { canSeeStaffFeature, staffRouteFeature } from '../../lib/staffFeatures'
+import { canSeeStaffFeature, staffRouteFeature, canSeeStaffNavigation } from '../../lib/staffFeatures'
 import FestioLogo from '../../components/branding/FestioLogo'
 import {guideHref,readGuideResume,SETUP_STAGES} from '../guideNavigation.mjs'
 import { useEffect, useRef, useState } from 'react'
@@ -556,7 +556,7 @@ export default function RedesignShell({ topActive, withEventSidebar = false, eve
   const eventName = event?.name || (currentEventId ? 'Loading…' : 'No event selected')
   const resume=readGuideResume(currentEventId,user?.id)
   const setupHref=guideHref(currentEventId,user?.id)
-  const visibleTopLinks = TOP_LINKS.filter((l) => canSeeStaffFeature(event, staffRouteFeature(l.to?.split('?')[0] || '', l.to?.split('?')[1] || '')) && (!l.gate || l.gate({ user: event?.my_feature_permissions != null ? {...user,role:'event_manager'} : user, event, ticketingMaster })))
+  const visibleTopLinks = TOP_LINKS.filter((link) => canSeeStaffNavigation(link, { user, event, ticketingMaster }))
 
   const searchableSidebar = SIDEBAR_NAV.flatMap(([icon, label, to, id, count, gate, discoverable]) => {
     if (!to || !canSeeStaffFeature(event, staffRouteFeature(to.split('?')[0], to.split('?')[1] || ''))) return []

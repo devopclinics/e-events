@@ -160,7 +160,7 @@
 .er-ops-rail-title > i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 4px var(--success-soft); }
 .er-ops-rail-stat { display: grid; grid-template-columns: 29px minmax(0, 1fr); gap: 8px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line-soft); }
 .er-ops-rail-stat > span, .er-ops-metric-icon {
-  width: 29px; height: 29px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--er-teal);
+  width: 29px; height: 29px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--er-teal, #087b7a);
 }
 .er-ops-rail-stat small { display: block; color: var(--muted); font-size: 8px; font-style: normal; font-weight: 800; letter-spacing: .035em; text-transform: uppercase; }
 .er-ops-rail-stat strong { display: block; margin-top: 2px; color: var(--ink); font-size: 18px; line-height: 1; font-variant-numeric: tabular-nums; }

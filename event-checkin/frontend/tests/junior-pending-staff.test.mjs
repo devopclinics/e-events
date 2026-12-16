@@ -1,3 +1,4 @@
+import * as staffSearch from '../src/utils/juniorStaffSearch.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import React from 'react'
@@ -7,7 +8,7 @@ import {createRequire} from 'node:module'
 import {runInNewContext} from 'node:vm'
 import {transformSync} from 'esbuild'
 const require=createRequire(import.meta.url),module={exports:{}}
-runInNewContext(transformSync(readFileSync('src/components/JuniorPendingStaff.jsx','utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module,exports:module.exports,crypto:globalThis.crypto,require:n=>n==='react'?React:require(n)})
+runInNewContext(transformSync(readFileSync('src/components/JuniorPendingStaff.jsx','utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module,exports:module.exports,crypto:globalThis.crypto,require:n=>n==='react'?React:n==='../utils/juniorStaffSearch.mjs'?staffSearch:require(n)})
 const Component=module.exports.default,text=n=>typeof n==='string'?n:Array.isArray(n)?n.map(text).join(''):n?.children?text(n.children):''
 const button=(t,label)=>t.root.findAllByType('button').find(b=>text(b.children)===label)
 const input=(t,label)=>t.root.findByProps({'aria-label':label})

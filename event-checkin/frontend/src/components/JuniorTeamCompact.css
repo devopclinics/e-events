@@ -41,3 +41,5 @@
 
 .jp-workspace:has(.jp-vol-hub.jp-team-compact)>.jp-heading,.jp-workspace:has(.jp-vol-hub.jp-team-compact)>.jp-environment{display:none}
 .jp-workspace .jp-vol-hub.jp-team-compact:not(.is-planning) .jp-team-section-heading h2{font-size:clamp(22px,2.5vw,24px)!important;line-height:28px;margin:2px 0!important}.jp-workspace .jp-vol-hub.jp-team-compact:not(.is-planning) .jp-team-section-heading p{font-size:11px;line-height:15px;margin:0}
+
+.jp-workspace .jp-vol-hub .jp-shared-phone{font-size:11px;padding:4px 8px;min-height:28px;width:fit-content;border:1px solid #e4c995;border-radius:7px;background:#fff6df;color:#805716}.jp-workspace .jp-vol-hub .jp-shared-phone-summary{font-size:11px;margin:4px 0;color:var(--muted,#6b5f52)}

@@ -7,6 +7,10 @@ from test_staff_feature_access import staff
 
 def test_profiles_valid_and_viewer_readonly():
     assert len(access_profiles())==5
+    manager=access_profile_patch('event_manager')
+    assert manager['feature_permissions']['team']=='view'
+    assert manager['feature_permissions']['tasks']=='manage'
+    assert 'settings' not in manager['feature_permissions']
     for row in access_profiles(): validate_policy(row['feature_permissions'])
     p=access_profile_patch('viewer')
     assert p['access_level']=='view' and set(p['feature_permissions'].values())=={'view'}
@@ -71,3 +75,12 @@ async def test_profile_save_rejects_stale_version_and_other_org(ctx):
     ctx.login(ctx.ids['user_b'])
     r=await ctx.client.get(f"/api/events/{ctx.ids['event_a']}/members/access-profiles")
     assert r.status_code in (403,404),r.text
+
+@pytest.mark.asyncio
+async def test_manager_can_assign_tasks_without_managing_team(ctx):
+    p=access_profile_patch('event_manager')
+    await staff(ctx,p['feature_permissions'],role=p['event_role'])
+    base=f"/api/events/{ctx.ids['event_a']}"
+    r=await ctx.client.get(base+'/members');assert r.status_code==200,r.text
+    r=await ctx.client.post(base+'/tasks',json={'title':'Prepare welcome desk'});assert r.status_code==201,r.text
+    r=await ctx.client.post(base+'/members',json={'user_id':ctx.ids['user_a'].id});assert r.status_code==403,r.text

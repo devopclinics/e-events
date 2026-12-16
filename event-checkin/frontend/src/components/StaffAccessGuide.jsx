@@ -6,7 +6,7 @@ export default function StaffAccessGuide({canManageAccess,onOpenDirectory,onAddT
    {!canManageAccess && <p className="staff-access-guide-note">An organization owner or administrator must configure staff permissions. Ask them to follow these steps.</p>}
    <ol>
     <li><strong>Choose the correct organization role.</strong> Open Organization directory below and set the person’s role to <b>Staff</b>. Organization owners and admins retain full access; event feature restrictions do not limit them.</li>
-    <li><strong>Add the person to this event.</strong> Use Add teammate to invite them by email, or assign someone who already belongs to your organization. New event assignments start with no features enabled.</li>
+    <li><strong>Add the person to this event.</strong> Use Add teammate to invite them by email, or assign someone who already belongs to your organization. Choose their event role when inviting them. After assigning an existing account, choose its role in Edit access.</li>
     <li><strong>Choose an event role.</strong> Open Edit access, then choose Event Admin, Event Manager, Team Member, Check-in Staff or Viewer. Existing access is kept until you save.</li>
     <li><strong>Preview their access.</strong> Review the enabled tools and the permission changes before selecting Save event role. Roles apply only to this event.</li>
     <li><strong>Customize only when needed.</strong> Expand Customize access to change individual features or scanner sections. These advanced controls save immediately. Organization access and Juniors permissions remain separate.</li>

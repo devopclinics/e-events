@@ -105,6 +105,13 @@ async def refresh_contact(event,child,contact,db):
 
 
 async def roster(event,db):
+    if db.info.get('junior_allowed_rooms') is not None:
+        scoped=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event.id,JuniorChild.classroom.in_(db.info['junior_allowed_rooms']),JuniorChild.retired_at.is_(None)))).all()
+        result=[]
+        for child in scoped:
+            if await refresh_child(event,child,db):result.append(child)
+        await db.flush()
+        return sorted(result,key=lambda c:c.name.casefold())
     # Creating an empty operational extension has no attendance/admission or messaging side effects.
     await db.scalar(select(Event).where(Event.id==event.id).with_for_update().execution_options(populate_existing=True))
     guests=list((await db.scalars(select(Guest).where(Guest.event_id==event.id))).all())
@@ -132,7 +139,8 @@ async def roster(event,db):
     for child in children:
         if await refresh_child(event,child,db):result.append(child)
     await db.flush()
-    return sorted(result,key=lambda c:c.name.casefold())
+    from .junior_scope import filter_children
+    return sorted(filter_children(result,db),key=lambda c:c.name.casefold())
 
 
 def set_authorization(event,child,guardian_id,relationship,authorized):

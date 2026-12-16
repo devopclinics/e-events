@@ -19,7 +19,8 @@ from ..services.junior_practice import is_practice
 from ..junior_models import (JuniorAudit, JuniorConfig, JuniorChild, JuniorContact, JuniorMovement,
     JuniorOuting, JuniorOutingMember, JuniorNotification, JuniorInventory, JuniorInventoryEntry)
 
-router = APIRouter(prefix='/{event_id}/junior')
+from ..services.junior_scope import enforce as enforce_scope,visible as scope_visible,filter_children
+router = APIRouter(prefix='/{event_id}/junior', dependencies=[Depends(enforce_scope)])
 Relationship = Literal['parent', 'chaperone', 'adult_sibling']
 
 
@@ -33,6 +34,8 @@ async def access(event_id, actor, db, *, roles=None, enabled=True, write=True, p
     admin = org_role in ('owner', 'admin') or bool(eu and eu.event_role == 'manager' and not eu.guest_service_scoped)
     role = permissions.principal((config.staff or {}).get(actor.id) if config and eu else None,admin)
     admin = bool(role and role.admin)
+    grant=(config.staff or {}).get(actor.id) if config else None
+    if not admin and isinstance(grant,dict) and grant.get('read_only') and write:raise HTTPException(403,'Your Juniors access is read-only')
     if permission is None and roles:
         permission = 'children' if roles==['intake','supervisor'] else 'inventory' if roles==['inventory','supervisor'] else 'volunteers' if roles==['supervisor'] else 'view_children' if 'inventory' not in roles else None
     if not role or (permission and not can(role,permission)):
@@ -67,6 +70,7 @@ async def child_for(event_id, child_id, db, lock=False):
         child=await db.scalar(row)
     if not child:
         raise HTTPException(404, 'Child not found')
+    if not scope_visible(child,db):raise HTTPException(404,'Child not found in your assigned classrooms')
     if not await shared.refresh_child(event,child,db):raise HTTPException(409,'This child is no longer linked to an active junior in Guest List')
     await shared.refresh_contacts(event,child,db)
     return child
@@ -153,6 +157,8 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
         role, admin = None, False
     membership=await db.scalar(select(EventUser).where(EventUser.event_id==event_id,EventUser.user_id==actor.id))
     readonly=bool(membership and membership.access_level=='view' and not actor.is_platform_superadmin and await _org_role(actor,event.org_id,db) not in ('owner','admin'))
+    grant=(config.staff or {}).get(actor.id) if config else None
+    readonly=readonly or bool(not admin and isinstance(grant,dict) and grant.get('read_only'))
     event_admin=actor.is_platform_superadmin or await _org_role(actor,event.org_id,db) in ('owner','admin') or bool(membership and membership.event_role=='manager' and not membership.guest_service_scoped)
     guest_access=event_admin or bool(membership and not membership.guest_service_scoped and (membership.can_view_guests or membership.can_manage_guests) and (membership.feature_permissions is None or membership.feature_permissions.get('guests') in ('view','manage')))
     practice=None
@@ -160,7 +166,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
         candidates=(await db.scalars(select(Event).where(Event.org_id==event.org_id,Event.is_test.is_(True),Event.junior_program_enabled.is_(True),Event.cancelled.is_(False)))).all()
         practice=next((e.id for e in candidates if is_practice(e) and e.setup_preferences.get('junior_practice_source')==event_id),None)
     return {'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
-        'classrooms':config.classrooms if config else [],
+        'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'staff':config.staff if config and admin else {},
         'notifications_enabled':bool(config and config.notifications_enabled),'today':days.day(event),
         'dropoff_start_date':config.dropoff_start_date if config else None,'programme_configured':bool(programme.settings(event).get('workflow_id')),'sessions_required':bool(programme.settings(event).get('sessions_required')),
@@ -392,9 +398,13 @@ async def resolve_badge(event_id: str, body: ResolveIn, db=Depends(get_db), acto
         if '://' in token:token=urlsplit(token).path.rstrip('/').split('/')[-1]
         guest=await db.scalar(select(Guest).where(Guest.event_id==event_id,or_(Guest.qr_token==token,Guest.invite_token==token)))
         if not guest:raise HTTPException(404,'Badge not found in this event’s Guest List')
+        if db.info.get('junior_allowed_rooms') is not None:
+            linked=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
+            if not linked or not scope_visible(linked,db):raise HTTPException(404,'Child not found in your assigned classrooms')
         if not shared.is_junior(event,guest):raise HTTPException(409,'This guest is not marked as a junior. Ask intake to review their Guest List record.')
         await shared.roster(event,db)
         child=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
+    if child and not scope_visible(child,db):raise HTTPException(404,'Child not found in your assigned classrooms')
     if not child or child.retired_at:raise HTTPException(409,'This badge belongs to a retained historical child record. Ask an administrator to review the current child.')
     await db.commit()
     return {'child_id':child.id,'guest_id':child.guest_id}
@@ -670,7 +680,7 @@ class ActionIn(BaseModel):
 @router.post('/children/{child_id}/actions')
 async def action(event_id: str, child_id: str, body: ActionIn, background_tasks: BackgroundTasks, db=Depends(get_db), actor=Depends(require_event_member)):
     event,config,role,_=await access(event_id,actor,db,roles=['scanner','intake','support','supervisor'])
-    if not can(role,'support' if body.action in ('clear_allergy','clear_accommodation') else 'checkin'):raise HTTPException(403,'Permission for this child movement is required')
+    if not can(role,permissions.action_permission(body.action)):raise HTTPException(403,'Permission for this child movement is required')
     if body.new_collector:
         if body.action!='release':raise HTTPException(400,'New collector details are only used for final pickup')
         if not can(role,'children'):raise HTTPException(403,'Add/correct children and guardians permission is required to authorize a new collector')

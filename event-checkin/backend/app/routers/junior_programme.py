@@ -88,6 +88,11 @@ async def programme(event_id:str,on:date|None=None,group:str|None=None,db=Depend
         end=datetime.fromisoformat(x['ends_at']) if x['ends_at'] else None
         x['state']='now' if start and end and start<=now<end else 'ended' if end and end<=now else 'upcoming'
     children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None)))).all() if can(role,'view_children') else []
+    from ..services.junior_scope import filter_children
+    children=filter_children(children,db)
+    if db.info.get('junior_allowed_rooms') is not None:
+        room_names=[c for c in room_names if c in db.info['junior_allowed_rooms']]
+        room_counts={k:v for k,v in room_counts.items() if k in room_names};room_away={k:v for k,v in room_away.items() if k in room_names}
     totals={};group_counts={g['key']:{} for g in groups};unmapped=0;away=[];session_counts={s['id']:{} for s in sessions}
     for c in children:
         state=days.view(c,event);key=service.group_for(c,groups);location=state['location']

@@ -22,7 +22,7 @@ class PersonIn(BaseModel):
     email:EmailStr
     phone:str|None=Field(default=None,pattern=r'^\+[1-9]\d{7,14}$')
     role:Role='scanner'
-    permissions:list[Permission]|None=Field(default=None,max_length=9)
+    permissions:list[Permission]|None=Field(default=None,max_length=15)
     classrooms:list[str]=Field(default_factory=list,max_length=30)
     @model_validator(mode='after')
     def permission_role(self):
@@ -105,7 +105,7 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
     for eu,u in rows:
         if u.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):continue
         p=profiles.get(eu.id)
-        people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'staff_type':p.staff_type if p else 'volunteer','classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'read_only':eu.access_level=='view','invitation':invitations.get(eu.id)})
+        people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'staff_type':p.staff_type if p else 'volunteer','classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'event_read_only':eu.access_level=='view','read_only':eu.access_level=='view' or bool(isinstance((cfg.staff or {}).get(u.id),dict) and (cfg.staff or {})[u.id].get('read_only')),'access_scope':((cfg.staff or {}).get(u.id) or {}).get('scope','all') if isinstance((cfg.staff or {}).get(u.id),dict) else 'all','access_source':'Platform administrator' if u.is_platform_superadmin else 'Organization '+org_roles[u.id] if org_roles.get(u.id) in ('owner','admin') else 'Event manager' if eu.event_role=='manager' and not eu.guest_service_scoped else 'Juniors team access','access_profile':((cfg.staff or {}).get(u.id) or {}).get('profile') if isinstance((cfg.staff or {}).get(u.id),dict) else None,'invitation':invitations.get(eu.id)})
     from ..services.junior_pending_staff import people as pending_people
     from ..services.junior_pods import team_key
     import re
@@ -114,7 +114,7 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
         keys={team_key(room) for room in p['classrooms']};keys.discard(None)
         if any(s.event_user_id==p['event_user_id'] and not s.plan.get('classroom') and (s.plan.get('duty_role')=='floater' or re.search(r'floater|childcare|gala',s.station,re.I)) for s in duties):keys.add('floaters')
         p['team_keys']=sorted(keys) or ['unassigned']
-    return {'people':people,'pending_people':pending_people(event),'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG}
+    return {'people':people,'pending_people':pending_people(event),'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG,'access_profiles':permissions.profiles()}
 
 class ProfileEditIn(BaseModel):
     staff_type:Literal['teacher','volunteer']|None=None
@@ -198,21 +198,33 @@ async def bulk_assign(event_id:str,body:AssignIn,db=Depends(get_db),actor=Depend
 
 class AccessIn(Selection):
     role:Literal['admin','volunteer']
-    permissions:list[Permission]=Field(default_factory=lambda:['checkin'],max_length=9)
+    permissions:list[Permission]=Field(default_factory=lambda:['checkin'],max_length=15)
     expected_versions:dict[str,int]
-    notify_email:bool=True
+    notify_email:bool=False
+    profile:str|None=None
+    permission_schema:Literal[1,2]=1
+    scope:Literal['all','assigned']='all'
+    read_only:bool=False
 
 @router.post('/access')
 async def set_access(event_id:str,body:AccessIn,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
     key,fingerprint,previous=await service.prior(db,event,actor,'volunteer_access_updated',body)
     if previous:return previous
-    value=permissions.entry(body.role,body.permissions);result={'updated':0,'messages':[]}
+    if body.profile and body.profile not in {p['id'] for p in permissions.profiles()}:raise HTTPException(422,'Choose a valid Juniors access role')
+    if body.profile:
+        preset=next(p for p in permissions.profiles() if p['id']==body.profile)
+        body.role=preset['role'];body.permissions=preset['permissions'];body.read_only=preset['read_only']
+    if 'export_reports' in body.permissions and 'reports' not in body.permissions and body.role!='admin':raise HTTPException(422,'Enable View reports before allowing report downloads')
+    if body.role=='admin' and (body.scope!='all' or body.read_only):raise HTTPException(422,'JP Admin requires all classrooms and editing access')
+    if body.scope=='assigned' and set(body.permissions)-{'roster','checkin','dropoff','pickup','movements','attention','support'}:raise HTTPException(422,'Assigned-classroom access supports roster, handoffs, attention and support only. Use all classrooms for event-wide tools.')
+    value={**permissions.entry(body.role,body.permissions),'scope':body.scope,'read_only':body.read_only,'profile':body.profile,'schema':2 if body.profile or body.permission_schema==2 else 1};result={'updated':0,'messages':[]}
     org_roles=dict((await db.execute(select(Membership.user_id,Membership.role).where(Membership.org_id==event.org_id))).all())
     for eu,user in await selected(db,event,body.event_user_ids):
         inherited=user.is_platform_superadmin or org_roles.get(user.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)
         if inherited and body.role!='admin':raise HTTPException(409,'Event owners and managers keep their inherited Admin access')
         p=await db.get(Profile,eu.id)
+        if body.scope=='assigned' and (not p or not p.classrooms):raise HTTPException(409,'Assign classrooms to every selected person before limiting classroom access')
         if body.expected_versions.get(eu.id)!=(p.version if p else 0):raise HTTPException(409,'Volunteer access changed. Refresh before saving permissions.')
         active=await db.scalar(select(Shift.id).where(Shift.event_id==event_id,Shift.event_user_id==eu.id,Shift.checked_in_at.is_not(None),Shift.checked_out_at.is_(None)))
         if active and permissions.signature((cfg.staff or {}).get(user.id),inherited)!=permissions.signature(value,inherited):raise HTTPException(409,'Finish the active shift handover before changing permissions')
@@ -282,6 +294,11 @@ async def mine(event_id:str,db=Depends(get_db),actor=Depends(require_event_membe
     shifts=(await db.scalars(select(Shift).join(EventUser,EventUser.id==Shift.event_user_id).where(Shift.event_id==event_id,EventUser.user_id==actor.id).order_by(Shift.starts_at))).all()
     handovers=(await db.scalars(select(Handover).where(Handover.event_id==event_id,(Handover.from_user_id==actor.id)|(Handover.to_user_id==actor.id)).order_by(Handover.created_at.desc()).limit(100))).all()
     candidates=(await db.execute(select(Shift,User).join(EventUser,EventUser.id==Shift.event_user_id).join(User,User.id==EventUser.user_id).where(Shift.event_id==event_id,Shift.enabled.is_(True),((Shift.ends_at>datetime.utcnow())|((Shift.checked_in_at.is_not(None))&(Shift.checked_out_at.is_(None)))),User.id!=actor.id))).all()
+    if db.info.get('junior_allowed_rooms') is not None:
+        allowed_rooms=db.info['junior_allowed_rooms']
+        shifts=[s for s in shifts if (s.plan or {}).get('classroom') in allowed_rooms]
+        handovers=[h for h in handovers if h.classroom in allowed_rooms]
+        candidates=[(s,u) for s,u in candidates if (s.plan or {}).get('classroom') in allowed_rooms]
     from ..services import junior_pods
     own_shifts=[];published_people=await junior_pods.published(event,db)
     for s in shifts:

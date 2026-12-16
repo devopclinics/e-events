@@ -11,7 +11,7 @@ router=APIRouter(prefix='/reports')
 async def permitted(event_id,actor,db):
     from .junior import access
     result=await access(event_id,actor,db,write=False,enabled=False)
-    if not(can(result[2],'reconcile') and can(result[2],'view_children')):raise HTTPException(403,'Juniors Admin or reconciliation access is required for detailed reports')
+    if not can(result[2],'reports'):raise HTTPException(403,'View reports permission is required')
     return result
 
 @router.get('')
@@ -23,3 +23,9 @@ async def report(event_id:str,on:date|None=None,db=Depends(get_db),actor=Depends
             await reader.execute(text('SET TRANSACTION READ ONLY'))
         event,cfg,role,_=await permitted(event_id,actor,reader)
         return await junior_reports.build(event,cfg,role,reader,on)
+
+@router.get('/export')
+async def export_report(event_id:str,on:date|None=None,db=Depends(get_db),actor=Depends(require_event_member)):
+    _,_,role,_=await permitted(event_id,actor,db)
+    if not can(role,'export_reports'):raise HTTPException(403,'Download and share reports permission is required')
+    return await report(event_id,on,db,actor)

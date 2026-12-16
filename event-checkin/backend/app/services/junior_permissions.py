@@ -47,7 +47,7 @@ def signature(value,owner=False):
 
 def info(value,owner=False):
     p=principal(value,owner)
-    return {'role':'admin' if p and p.admin else 'volunteer','permissions':sorted(p.permissions) if p else []}
+    return {'role':'admin' if p and p.admin else 'volunteer','permissions':sorted(p.permissions) if p else [],'permission_schema':value.get('schema',1) if isinstance(value,dict) else 1}
 
 
 def profiles():

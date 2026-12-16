@@ -99,3 +99,12 @@ async def test_older_client_reconciliation_access_keeps_legacy_reporting(ctx):
     ctx.login(user);assert (await ctx.client.get(root+'/reports')).status_code==200
     r=await save(ctx,root,eid,permissions=['reconcile']);assert r.status_code==200,r.text
     ctx.login(user);assert (await ctx.client.get(root+'/reports')).status_code==403
+
+@pytest.mark.asyncio
+async def test_old_client_cannot_clear_new_scope_or_readonly_protection(ctx):
+    root=await setup(ctx);user,eid=await invite(ctx,root)
+    r=await save(ctx,root,eid,'viewer');assert r.status_code==200,r.text
+    ctx.login(ctx.ids['user_a'])
+    p=next(p for p in (await ctx.client.get(root+'/team')).json()['people'] if p['event_user_id']==eid)
+    r=await ctx.client.post(root+'/team/access',json={'request_id':str(uuid.uuid4()),'event_user_ids':[eid],'role':'volunteer','permissions':['checkin'],'expected_versions':{eid:p['version']},'notify_email':False});assert r.status_code==409,r.text
+    ctx.login(user);assert (await ctx.client.get(root+'/config')).json()['read_only']

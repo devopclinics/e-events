@@ -218,11 +218,13 @@ async def set_access(event_id:str,body:AccessIn,db=Depends(get_db),actor=Depends
     if 'export_reports' in body.permissions and 'reports' not in body.permissions and body.role!='admin':raise HTTPException(422,'Enable View reports before allowing report downloads')
     if body.role=='admin' and (body.scope!='all' or body.read_only):raise HTTPException(422,'JP Admin requires all classrooms and editing access')
     if body.scope=='assigned' and set(body.permissions)-{'roster','checkin','dropoff','pickup','movements','attention','support'}:raise HTTPException(422,'Assigned-classroom access supports roster, handoffs, attention and support only. Use all classrooms for event-wide tools.')
-    value={**permissions.entry(body.role,body.permissions),'scope':body.scope,'read_only':body.read_only,'profile':body.profile,'schema':2 if body.profile or body.permission_schema==2 else 1};result={'updated':0,'messages':[]}
+    value={**permissions.entry(body.role,body.permissions),'scope':body.scope,'read_only':body.read_only,'profile':body.profile,'schema':2 if body.profile or body.permission_schema==2 or body.scope=='assigned' or body.read_only else 1};result={'updated':0,'messages':[]}
     org_roles=dict((await db.execute(select(Membership.user_id,Membership.role).where(Membership.org_id==event.org_id))).all())
     for eu,user in await selected(db,event,body.event_user_ids):
         inherited=user.is_platform_superadmin or org_roles.get(user.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)
         if inherited and body.role!='admin':raise HTTPException(409,'Event owners and managers keep their inherited Admin access')
+        saved_grant=(cfg.staff or {}).get(user.id)
+        if isinstance(saved_grant,dict) and saved_grant.get('schema')==2 and body.permission_schema!=2 and not body.profile:raise HTTPException(409,'This access uses the reviewed permission model. Refresh Festio before editing it.')
         p=await db.get(Profile,eu.id)
         if body.scope=='assigned' and (not p or not p.classrooms):raise HTTPException(409,'Assign classrooms to every selected person before limiting classroom access')
         if body.expected_versions.get(eu.id)!=(p.version if p else 0):raise HTTPException(409,'Volunteer access changed. Refresh before saving permissions.')

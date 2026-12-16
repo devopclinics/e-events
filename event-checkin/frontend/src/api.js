@@ -562,6 +562,7 @@ async function downloadFile(path, filename, { withAuth = true } = {}) {
 
 export const api = {
   phoneListMessaging: (eventId, path, method = "GET", body) => req(method, `/messaging/events/${encodeURIComponent(eventId)}/phone-lists${path}`, body, 20000),
+  teamGroups: (eventId, path = '', method = 'GET', body, domain = 'junior') => req(method, `/events/${encodeURIComponent(eventId)}/team-groups${path}${method === 'GET' ? `?domain=${encodeURIComponent(domain)}` : ''}`, body, 20000),
   junior: (eventId, path, method = 'GET', body) => req(method, `/events/${encodeURIComponent(eventId)}/junior${path}`, body, 20000),
   webSupportList: () => req('GET','/platform/support/chat/management'),
   webSupportThread: id => req('GET',`/platform/support/chat/management/${encodeURIComponent(id)}`),

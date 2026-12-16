@@ -196,6 +196,11 @@ async def classrooms_put(event_id: str, body: ClassroomIn, db=Depends(get_db), a
     from ..junior_models import JuniorVolunteerProfile,JuniorVolunteerShift
     profiles=(await db.scalars(select(JuniorVolunteerProfile).where(JuniorVolunteerProfile.event_id==event_id))).all()
     shifts=(await db.scalars(select(JuniorVolunteerShift).where(JuniorVolunteerShift.event_id==event_id,JuniorVolunteerShift.enabled.is_(True),JuniorVolunteerShift.checked_out_at.is_(None)))).all()
+    from ..models import EventTeamGroup,EventTeamGroupMember
+    groups=(await db.scalars(select(EventTeamGroup).where(EventTeamGroup.event_id==event_id,EventTeamGroup.domain=='junior',EventTeamGroup.kind=='classroom',EventTeamGroup.archived.is_(False)))).all()
+    existing.update(c for group in groups for c in (group.definition or {}).get('classrooms',[]))
+    memberships=(await db.scalars(select(EventTeamGroupMember).where(EventTeamGroupMember.event_id==event_id,EventTeamGroupMember.domain=='junior',EventTeamGroupMember.kind=='classroom'))).all()
+    existing.update(c for member in memberships for c in (member.baseline or {}).get('classrooms',[]))
     existing.update(c for profile in profiles for c in (profile.classrooms or []))
     existing.update(shift.plan['classroom'] for shift in shifts if shift.plan.get('classroom'))
     if existing & (set(before)-set(classrooms)):
@@ -221,6 +226,12 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
         raise HTTPException(400,'Drop-off start date must be within the event dates')
     staff=body.model_dump(mode='json')['staff'] if 'staff' in body.model_fields_set else (config.staff or {}) if config else {}
     if config and 'staff' in body.model_fields_set and any(isinstance(v,dict) and not isinstance(staff.get(k),dict) for k,v in (config.staff or {}).items()):raise HTTPException(409,'Refresh the app and manage Admin/Volunteer permissions in Volunteers')
+    if config and 'staff' in body.model_fields_set:
+        from ..models import EventTeamGroupMember
+        grouped=(await db.scalars(select(EventTeamGroupMember).where(EventTeamGroupMember.event_id==event_id,EventTeamGroupMember.domain=='junior',EventTeamGroupMember.kind=='access'))).all()
+        for member in grouped:
+            eu=await db.get(EventUser,member.event_user_id)
+            if eu and staff.get(eu.user_id)!=(config.staff or {}).get(eu.user_id):raise HTTPException(409,'Edit inherited access through Groups & assignments in Team')
     assigned = set((await db.scalars(select(EventUser.user_id).where(EventUser.event_id == event_id))).all())
     if not set(body.staff).issubset(assigned):
         raise HTTPException(400,'Junior staff must already be assigned to this event')
@@ -228,6 +239,11 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')
     existing = set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.classroom!=''))).all())
+    from ..models import EventTeamGroup,EventTeamGroupMember
+    group_definitions=(await db.scalars(select(EventTeamGroup).where(EventTeamGroup.event_id==event_id,EventTeamGroup.domain=='junior',EventTeamGroup.kind=='classroom',EventTeamGroup.archived.is_(False)))).all()
+    existing.update(c for group in group_definitions for c in (group.definition or {}).get('classrooms',[]))
+    group_members=(await db.scalars(select(EventTeamGroupMember).where(EventTeamGroupMember.event_id==event_id,EventTeamGroupMember.domain=='junior',EventTeamGroupMember.kind=='classroom'))).all()
+    existing.update(c for member in group_members for c in (member.baseline or {}).get('classrooms',[]))
     if not existing.issubset(set(classrooms)):
         raise HTTPException(409,'Reassign children before removing their classroom')
     if body.notifications_enabled and is_practice(event):raise HTTPException(409,'Guardian sending is disabled in practice events')

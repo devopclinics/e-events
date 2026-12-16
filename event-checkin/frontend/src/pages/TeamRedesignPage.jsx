@@ -1,3 +1,4 @@
+import TeamGroupsPanel from '../components/TeamGroupsPanel'
 import StaffAccessProfile from '../components/StaffAccessProfile'
 import StaffAccessGuide from '../components/StaffAccessGuide'
 import { STAFF_FEATURES } from '../lib/staffFeatures'
@@ -420,6 +421,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
         <ErrorRetryState message={membersError} onRetry={loadMembers} />
       ) : (
         <>
+          {canManageAccess&&<TeamGroupsPanel eventId={eventId} domain="event" people={(members||[]).map(m=>({event_user_id:m.id,name:m.user.name,email:m.user.email,phone:m.user.phone}))} onUpdated={loadMembers}/>}
           <StaffAccessGuide canManageAccess={canManageAccess} onOpenDirectory={() => {setOrgDirectoryOpen(true); requestAnimationFrame(() => document.getElementById('team-organization-directory')?.scrollIntoView({behavior:'smooth',block:'start'}))}} onAddTeammate={() => setInvitePanelOpen(true)} />
           <div className="tm-directory-summary">
             <div><Icon name="team" size={15}/><strong>{members.length}</strong><span>Event team</span></div>
@@ -474,7 +476,7 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
                   return <article className={`rr-panel tm-member-card ${editingMember?.id === member.id ? 'active' : ''}`} key={member.id}>
                     <div className="tm-member-card-head">
                       <span className="tm-member-avatar">{initialsOf(member.user.name)}</span>
-                      <div><h3>{member.user.name}</h3><span>{member.user.email}</span></div>
+                      <div><h3>{member.user.name}</h3><span>{member.user.email}</span>{member.team_groups?.length>0&&<small className="fg-roster-groups">{member.team_groups.map(g=>`${g.name} · ${g.kind}`).join(' / ')}</small>}</div>
                       <span className={`tm-role ${eventRole}`}>{accessProfile?.label || (member.feature_permissions != null ? 'Custom access' : eventRole === 'manager' ? 'Manager' : 'Staff')}</span>
                     </div>
                     <div className="tm-member-access">
@@ -510,8 +512,8 @@ function TeamTab({ eventId, notify, onRequestDelete, canManageAccess, canManageT
                 return <aside className="rr-panel tm-member-editor">
                   <div className="tm-member-editor-head"><div><span className="tm-member-avatar">{initialsOf(editingMember.user.name)}</span><div><h3>{editingMember.user.name}</h3><p>Event access settings</p></div></div><button className="rr-link-btn" onClick={() => setEditingMemberId('')}>Close ✕</button></div>
                   <div className="tm-member-editor-body">
-                    <StaffAccessProfile key={editingMember.id} member={editingMember} organizationRole={orgRoles[editingMember.user.id]} profiles={profiles} error={profilesError} busy={accessBusy} onSave={(patch,message)=>updatePermissions(editingMember,patch,message)}/>
-                    <details className="tm-access-custom"><summary>Customize access</summary><p>Advanced controls. Each change saves immediately. Custom permissions override the role defaults.</p><fieldset disabled={accessBusy} style={{border:0,padding:0,minWidth:0}}>
+                    {editingMember.team_groups?.some(g=>g.kind==='access')&&<p className="rr-panel">Access is inherited from a group. Edit it through Groups & assignments, or remove membership before setting custom access.</p>}<StaffAccessProfile key={editingMember.id} member={editingMember} organizationRole={orgRoles[editingMember.user.id]} profiles={profiles} error={profilesError} busy={accessBusy||editingMember.team_groups?.some(g=>g.kind==='access')} onSave={(patch,message)=>updatePermissions(editingMember,patch,message)}/>
+                    <details className="tm-access-custom"><summary>Customize access</summary><p>Advanced controls. Each change saves immediately. Custom permissions override the role defaults.</p><fieldset disabled={accessBusy||editingMember.team_groups?.some(g=>g.kind==='access')} style={{border:0,padding:0,minWidth:0}}>
 
                     <div className="tm-editor-section"><strong>Feature access · least privilege</strong><button type="button" className="rr-link-btn" aria-controls="staff-access-guide" onClick={() => {const guide=document.getElementById('staff-access-guide');if(guide){guide.open=true;guide.scrollIntoView({behavior:'smooth',block:'start'})}}}>How to set up staff access</button>
                       <p>Organization owners and administrators retain full organization access. Assign an organization Staff role to limit this person.</p>

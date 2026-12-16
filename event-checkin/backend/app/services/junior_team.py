@@ -89,6 +89,9 @@ async def provision(db,event,name,email,phone,role,classrooms,cfg,permissions=No
     active=(await db.scalars(select(Shift).where(Shift.event_id==event.id,Shift.event_user_id==eu.id,Shift.checked_in_at.is_not(None),Shift.checked_out_at.is_(None)))).all()
     if active and (access_policy.signature((cfg.staff or {}).get(user.id,role),inherited)!=access_policy.signature(grant,inherited) or any(s.plan.get('classroom') and s.plan['classroom'] not in classrooms for s in active)):raise HTTPException(409,'Complete the active shift handover before changing its role or removing its classroom')
     profile=await db.get(Profile,eu.id)
+    from ..routers.team_groups import require_custom
+    if (cfg.staff or {}).get(user.id)!=grant:await require_custom(db,event.id,[eu.id],'junior','access')
+    if profile and profile.classrooms!=classrooms:await require_custom(db,event.id,[eu.id],'junior','classroom')
     if not profile:profile=Profile(event_user_id=eu.id,event_id=event.id,name=name,phone=phone,classrooms=classrooms);db.add(profile)
     else:
         if profile.phone!=phone:profile.messaging_permissions={}

@@ -898,6 +898,8 @@ async def list_members(
         .order_by(EventUser.assigned_at)
     )
     rows = result.all()
+    from ..models import EventTeamGroup,EventTeamGroupMember
+    group_rows=(await db.execute(select(EventTeamGroupMember.event_user_id,EventTeamGroup.name,EventTeamGroup.kind).join(EventTeamGroup,EventTeamGroup.id==EventTeamGroupMember.group_id).where(EventTeamGroup.event_id==event_id,EventTeamGroup.domain=='event',EventTeamGroup.archived.is_(False)))).all()
     # Batch-load each member's allowed sections (empty list = all sections).
     sections_by_eu: dict[str, list[str]] = {}
     for eu_id, tg_id in await db.execute(
@@ -908,6 +910,7 @@ async def list_members(
     return [
         EventMemberOut(
             id=eu.id,
+            team_groups=[{'name':name,'kind':kind} for eid,name,kind in group_rows if eid==eu.id],
             feature_permissions=eu.feature_permissions,
             user=UserOut.model_validate(u),
             assigned_at=eu.assigned_at,

@@ -295,6 +295,8 @@ app.include_router(inbound_email_automations_router.router, prefix="/api/events"
 app.include_router(guest_sheets.router, prefix="/api", tags=["shared-guest-sheet"])
 app.include_router(guests.router,      prefix="/api/events", tags=["guests"])
 app.include_router(guest_services.router, prefix="/api/events", tags=["guest-services"])
+from .routers import team_groups
+app.include_router(team_groups.router, prefix='/api/events', tags=['team-groups'])
 app.include_router(tasks.router,       prefix="/api/events", tags=["tasks"])
 app.include_router(tasks.mine_router,  prefix="/api",        tags=["tasks"])
 app.include_router(seating.router,     prefix="/api/events", tags=["seating"])

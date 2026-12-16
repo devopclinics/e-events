@@ -3477,3 +3477,33 @@ class GuestIdentityAlias(Base):
     invite_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     qr_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class EventTeamGroup(Base):
+    """Event-local reusable access, classroom or task definition; no org grants."""
+    __tablename__ = 'event_team_groups'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    domain: Mapped[str] = mapped_column(String(12))
+    kind: Mapped[str] = mapped_column(String(12))
+    name: Mapped[str] = mapped_column(String(100))
+    definition: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    last_preview_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_request: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default='false')
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class EventTeamGroupMember(Base):
+    __tablename__ = 'event_team_group_members'
+    __table_args__ = (UniqueConstraint('event_id','event_user_id','domain','kind',name='uq_team_group_assignment'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    group_id: Mapped[str] = mapped_column(ForeignKey('event_team_groups.id', ondelete='CASCADE'), index=True)
+    event_user_id: Mapped[str] = mapped_column(ForeignKey('event_users.id', ondelete='CASCADE'), index=True)
+    domain: Mapped[str] = mapped_column(String(12))
+    kind: Mapped[str] = mapped_column(String(12))
+    baseline: Mapped[dict] = mapped_column(JSON, default=dict)
+    applied: Mapped[dict] = mapped_column(JSON, default=dict)
+    task_ids: Mapped[list] = mapped_column(JSON, default=list)

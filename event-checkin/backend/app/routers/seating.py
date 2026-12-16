@@ -702,6 +702,8 @@ async def update_member_permissions(
     eu = await db.scalar(select(EventUser).where(EventUser.event_id == event_id, EventUser.user_id == user_id).with_for_update())
     if not eu:
         raise HTTPException(404, "Member not found")
+    from .team_groups import require_custom
+    await require_custom(db,event_id,[eu.id],'event','access')
     from ..models import StaffAccessAudit
     audit_fields = ("event_role", "access_level", "feature_permissions", "can_view_guests", "can_manage_guests", "can_manage_menu", "can_reassign_seats", "can_view_dashboard", "can_view_planner", "can_manage_planner_tasks", "can_manage_planner_budget", "can_manage_planner_vendors", "can_manage_planner_documents", "can_manage_planner_runsheet")
     previous_access = {key: getattr(eu, key) for key in audit_fields}

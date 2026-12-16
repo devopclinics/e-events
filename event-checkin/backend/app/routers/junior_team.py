@@ -106,6 +106,9 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
         if u.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):continue
         p=profiles.get(eu.id)
         people.append({'event_user_id':eu.id,'user_id':u.id,'name':p.name if p else u.name,'email':u.email,'phone':p.phone if p else None,'staff_type':p.staff_type if p else 'volunteer','classrooms':p.classrooms if p else [],**permissions.info((cfg.staff or {}).get(u.id),u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'inherited_admin':bool(u.is_platform_superadmin or org_roles.get(u.id) in ('owner','admin') or (eu.event_role=='manager' and not eu.guest_service_scoped)),'version':p.version if p else 0,'account_status':'linked' if u.firebase_uid else 'awaiting_sign_in','active':u.is_active,'event_read_only':eu.access_level=='view','read_only':eu.access_level=='view' or bool(isinstance((cfg.staff or {}).get(u.id),dict) and (cfg.staff or {})[u.id].get('read_only')),'access_scope':((cfg.staff or {}).get(u.id) or {}).get('scope','all') if isinstance((cfg.staff or {}).get(u.id),dict) else 'all','access_source':'Platform administrator' if u.is_platform_superadmin else 'Organization '+org_roles[u.id] if org_roles.get(u.id) in ('owner','admin') else 'Event manager' if eu.event_role=='manager' and not eu.guest_service_scoped else 'Juniors team access','access_profile':((cfg.staff or {}).get(u.id) or {}).get('profile') if isinstance((cfg.staff or {}).get(u.id),dict) else None,'invitation':invitations.get(eu.id)})
+    from ..models import EventTeamGroup,EventTeamGroupMember
+    group_rows=(await db.execute(select(EventTeamGroupMember.event_user_id,EventTeamGroup.name,EventTeamGroup.kind).join(EventTeamGroup,EventTeamGroup.id==EventTeamGroupMember.group_id).where(EventTeamGroup.event_id==event_id,EventTeamGroup.domain=='junior',EventTeamGroup.archived.is_(False)))).all()
+    for person in people:person['groups']=[{'name':name,'kind':kind} for eid,name,kind in group_rows if eid==person['event_user_id']]
     from ..services.junior_pending_staff import people as pending_people
     from ..services.junior_pods import team_key
     import re
@@ -182,6 +185,9 @@ async def bulk_assign(event_id:str,body:AssignIn,db=Depends(get_db),actor=Depend
     key,fingerprint,previous=await service.prior(db,event,actor,'volunteer_classes_assigned',body)
     if previous:return previous
     people=await selected(db,event,body.event_user_ids);result={'updated':len(people),'messages':[]}
+    from .team_groups import require_custom
+    await require_custom(db,event_id,body.event_user_ids,'junior','classroom')
+    if body.role:await require_custom(db,event_id,body.event_user_ids,'junior','access')
     for eu,user in people:
         p=await db.get(Profile,eu.id)
         active=(await db.scalars(select(Shift).where(Shift.event_id==event_id,Shift.event_user_id==eu.id,Shift.checked_in_at.is_not(None),Shift.checked_out_at.is_(None)))).all()
@@ -209,6 +215,8 @@ class AccessIn(Selection):
 @router.post('/access')
 async def set_access(event_id:str,body:AccessIn,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
+    from .team_groups import require_custom
+    await require_custom(db,event_id,body.event_user_ids,'junior','access')
     key,fingerprint,previous=await service.prior(db,event,actor,'volunteer_access_updated',body)
     if previous:return previous
     if body.profile and body.profile not in {p['id'] for p in permissions.profiles()}:raise HTTPException(422,'Choose a valid Juniors access role')

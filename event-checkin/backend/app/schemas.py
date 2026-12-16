@@ -362,6 +362,7 @@ class EventOut(BaseModel):
 
 
 class EventMemberOut(BaseModel):
+    team_groups: list[dict] = Field(default_factory=list)
     feature_permissions: dict[str, str] | None = None
     id: str
     user: UserOut

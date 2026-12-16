@@ -42,7 +42,7 @@ async def og_quick_invitation(token: str, db: AsyncSession = Depends(get_db)):
     return response
 
 # Default social card shipped with the frontend (frontend/public/media/).
-_DEFAULT_IMAGE = "/media/og-image.png"
+_DEFAULT_IMAGE = "/media/festio-share-card.png"
 _SITE_NAME = "Festio"
 
 

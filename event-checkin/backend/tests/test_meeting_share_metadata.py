@@ -28,7 +28,7 @@ def check_card(response, title):
     tags = Metadata(response.text).tags
     assert tags["og:title"] == title
     assert tags["twitter:title"] == title
-    assert tags["og:image"].endswith("/media/og-image.png")
+    assert tags["og:image"].endswith("/media/festio-share-card.png")
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["referrer-policy"] == "no-referrer"
     assert response.headers["x-robots-tag"] == "noindex, nofollow"

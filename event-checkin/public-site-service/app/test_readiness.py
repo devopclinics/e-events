@@ -60,3 +60,12 @@ def test_availability_fetch_uses_only_first_party_public_token_and_is_disabled_i
     assert 'data-registration-availability=""' in render_site(c,'modern-professional',preview=True)
     c['primary_action']['url']=f'https://untrusted.example/rsvp/{token}'
     assert 'data-registration-availability=""' in render_site(c,'modern-professional')
+
+def test_request_invitation_is_visible_without_a_successful_background_check():
+    import re
+    c=content();c.update(readiness_flyer_update=True,primary_action={'label':'Find invitation','url':'https://festio.events/rsvp/b30f3bf2-593c-4ea0-8d7f-39cdff5042d8'})
+    html=render_site(c,'modern-professional')
+    links=re.findall(r'<a[^>]+data-invitation-request=[^>]+>',html)
+    assert len(links)==3 and all(' hidden' not in link for link in links)
+    assert 'Not on the invitation list?' in html
+    assert 'if(data?.configuration)' in JS

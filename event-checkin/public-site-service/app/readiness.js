@@ -56,5 +56,5 @@ document.querySelectorAll('[data-registration-availability]').forEach(counter=>{
 document.querySelectorAll('[data-invitation-request]').forEach(link=>{
  const endpoint=link.dataset.invitationRequest;
  if(!/^\/api\/invitation-requests\/public\/[0-9a-f-]{36}$/i.test(endpoint))return;
- fetch(endpoint,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json():null).then(data=>{link.hidden=!data?.configuration?.enabled}).catch(()=>{});
+ fetch(endpoint,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8000)}).then(r=>r.status===404?{configuration:{enabled:false}}:r.ok?r.json():null).then(data=>{if(data?.configuration){link.hidden=data.configuration.enabled===false;const banner=link.closest('.request-invitation-banner');if(banner)banner.hidden=link.hidden}}).catch(()=>{});
 });

@@ -45,7 +45,7 @@ def render(content, *, preview=False):
     register_parts = urlsplit(register)
     if register_parts.hostname in ('festio.events','www.festio.events') and re.fullmatch(r'/rsvp/[0-9a-fA-F-]{36}/?',register_parts.path):
         request_token = register_parts.path.strip('/').split('/')[-1]
-        request_link = f'<a class="text-link" data-invitation-request="/api/invitation-requests/public/{request_token}" hidden href="/api/invitation-requests/public/{request_token}/form">Request an invitation</a>'
+        request_link = f'<a class="button request-invitation" data-invitation-request="/api/invitation-requests/public/{request_token}" href="/api/invitation-requests/public/{request_token}/form">Request an invitation</a>'
     html = html.replace('@@REQUEST_INVITATION@@', request_link)
     recovery = safe_url(content.get('guesthub_url'))
     venue = content.get('venue') or ''

@@ -880,7 +880,7 @@ function renderApprovedWaPreview(effective, approvedTemplates) {
 
 /* ── Messages tab (broadcast + templates) ───────────────────────────── */
 
-function MessagesTab({ notify, onPreview, eventId }) {
+function MessagesTab({ notify, onPreview, eventId, eventName }) {
   const [searchParams] = useSearchParams()
   const [attnQuery, setAttnQuery] = useState('')
   const [attnFilter, setAttnFilter] = useState(() => (['sent', 'failed'].includes(searchParams.get('attn')) ? searchParams.get('attn') : 'all'))
@@ -1109,7 +1109,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
 
       {broadcastOpen && <div id="broadcast-center-content">
         <div className="cm-audience-switch" role="group" aria-label="Message audience"><button type="button" aria-pressed={broadcastAudience==='guests'} onClick={()=>setBroadcastAudience('guests')}>Event guests</button><button type="button" aria-pressed={broadcastAudience==='phone-list'} onClick={()=>setBroadcastAudience('phone-list')}>Upload a phone list</button><button type="button" aria-pressed={broadcastAudience==='requests'} onClick={()=>setBroadcastAudience('requests')}>Invitation requests</button><button type="button" aria-pressed={broadcastAudience==='parents'} onClick={()=>setBroadcastAudience('parents')}>Parent reminders</button></div>
-        {broadcastAudience==='requests'?<InvitationRequests key={eventId} eventId={eventId}/>:broadcastAudience==='parents'?<ParentReminders key={eventId} eventId={eventId}/>:broadcastAudience==='guests'?<BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />:<PhoneListMessaging key={eventId} eventId={eventId} />}
+        {broadcastAudience==='requests'?<InvitationRequests key={eventId} eventId={eventId} eventName={eventName}/>:broadcastAudience==='parents'?<ParentReminders key={eventId} eventId={eventId}/>:broadcastAudience==='guests'?<BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />:<PhoneListMessaging key={eventId} eventId={eventId} />}
       </div>}
 
       <div className="rr-section-title cm-collapsible-title">
@@ -2666,17 +2666,33 @@ function SchedulerTab({ eventId, event, notify, initialPreset }) {
 const TABS = [
   { key: 'hub', label: 'Guest inbox', eventActive: 'communication' },
   { key: 'messages', label: 'Broadcasts & templates', eventActive: 'messages' },
+  { key: 'requests', label: 'Invitation requests', eventActive: 'messages' },
   { key: 'scheduler', label: 'Scheduled messages', eventActive: 'communication' },
   { key: 'settings', label: 'Features & Channels', eventActive: 'features' },
 ]
 
 export default function CommunicationsRedesignPage() {
-  const [eventId] = useCurrentEvent()
+  const [eventId, setCurrentEvent] = useCurrentEvent()
   const { event, error: eventError, refresh: loadEvent } = useEventDetails(eventId)
   const [searchParams, setSearchParams] = useSearchParams()
   const [toast, setToast] = useState('')
   const [previewTemplate, setPreviewTemplate] = useState(null)
   const [previewChannel, setPreviewChannel] = useState('email')
+
+  const requestedEvent = searchParams.get('event')
+  const [openingLinkedEvent, setOpeningLinkedEvent] = useState(!!requestedEvent)
+  const [linkedEventError, setLinkedEventError] = useState('')
+  useEffect(() => {
+    if (!requestedEvent) { setOpeningLinkedEvent(false); setLinkedEventError(''); return }
+    let active = true
+    setOpeningLinkedEvent(true); setLinkedEventError('')
+    api.listEvents().then(events => {
+      if (!active) return
+      if (events.some(item => item.id === requestedEvent)) setCurrentEvent(requestedEvent)
+      else setLinkedEventError('This event is not available to your account.')
+    }).catch(e => { if (active) setLinkedEventError(e.message || 'Could not open this event.') }).finally(() => { if (active) setOpeningLinkedEvent(false) })
+    return () => { active = false }
+  }, [requestedEvent, setCurrentEvent])
 
   const rawTab = searchParams.get('tab')
   const tab = TABS.some((t) => t.key === rawTab) ? rawTab : 'hub'
@@ -2720,8 +2736,9 @@ export default function CommunicationsRedesignPage() {
         ))}
       </div>
 
+      {tab === 'requests' && (openingLinkedEvent ? <p role="status">Opening event invitation requests…</p> : linkedEventError ? <p role="alert">{linkedEventError}</p> : <InvitationRequests key={eventId} eventId={eventId} eventName={event?.name}/>)}
       {tab === 'hub' && <HubTab eventId={eventId} notify={notify} />}
-      {tab === 'messages' && <MessagesTab eventId={eventId} notify={notify} onPreview={(tpl, ch) => { setPreviewTemplate(tpl); setPreviewChannel(ch || 'email') }} />}
+      {tab === 'messages' && <MessagesTab eventId={eventId} eventName={event?.name} notify={notify} onPreview={(tpl, ch) => { setPreviewTemplate(tpl); setPreviewChannel(ch || 'email') }} />}
       {tab === 'scheduler' && <SchedulerTab eventId={eventId} event={event} notify={notify} initialPreset={searchParams.get('preset')} />}
       {tab === 'settings' && <SettingsTab eventId={eventId} event={event} notify={notify} onEventChanged={loadEvent} />}
 

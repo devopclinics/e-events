@@ -230,7 +230,7 @@ async def _invite_page_out(event: Event, db: AsyncSession) -> InvitePageOut:
         .order_by(RSVPQuestion.sort_order)
     )).scalars().all()
     from ..services.capacity_waitlist import confirmed_count,enabled
-    count = await confirmed_count(db,event) if event.invite_mode=='closed' else await _rsvp_count(event.id, db)
+    count = await confirmed_count(db,event) if event.invite_mode=='closed' and enabled(event) else await _rsvp_count(event.id, db)
     from ..services.registration_requirements import public_acknowledgements
     return InvitePageOut(
         registration_requirements=public_acknowledgements(event),

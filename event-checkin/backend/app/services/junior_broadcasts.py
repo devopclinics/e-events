@@ -81,6 +81,7 @@ async def templates(event,db):
 def ref(template):return template.bird_project_id+':'+template.bird_channel_template_id
 
 async def blocker(event,target,channel,db,providers=True,check_policy=True):
+ if target.get('parent_prior_blocker'):return target['parent_prior_blocker']
  if check_policy and await event_communications_blocked(event,db):return 'Event communications are blocked'
  if not target['verified']:return 'Guardian link is not verified'
  if not target['notify']:return 'Guardian updates are not authorized'
@@ -111,7 +112,7 @@ async def plan(event,body,db,providers=True):
  if body.audience=='parent_reminder':
   from .parent_reminders import audience as parent_audience
   if body.channels!=['sms'] or child_id:raise HTTPException(400,'Parent registration reminders support SMS only')
-  all_targets,issues=await parent_audience(event,db)
+  all_targets,issues=await parent_audience(event,db,check_history=True,allow_resend=getattr(body,'allow_resend',False))
  elif body.audience=='phone_list':
   from .phone_lists import parse
   if child_id or 'email' in body.channels:raise HTTPException(400,'Uploaded phone lists support SMS and WhatsApp only')
@@ -163,7 +164,8 @@ async def plan(event,body,db,providers=True):
    deliveries[-1]['context']['uploaded_target']=people[0]
    if not getattr(body,'sms_include_prefix',True):deliveries[-1]['context']['sms_include_prefix']=False
    if not getattr(body,'sms_include_footer',True):deliveries[-1]['context']['sms_include_footer']=False
-  if body.audience=='parent_reminder':deliveries[-1]['context']['parent_snapshot']={p['id']:{'children':p['children'],'contact_ids':p['contact_ids'],'name':p['name']} for p in people}
+  if body.audience=='parent_reminder':
+   deliveries[-1]['context'].update(parent_snapshot={p['id']:{'children':p['children'],'contact_ids':p['contact_ids'],'name':p['name']} for p in people},parent_resend=getattr(body,'allow_resend',False),parent_history_ids=sorted(set(x for p in people for x in p.get('prior_reminder_ids',[]))),parent_history=[h for p in people for h in p.get('prior_reminders',[])])
   if child_id:deliveries[-1]['context']['child_id']=child_id
  value={'audience':body.audience,'scope':body.scope,'target_ids':ids,'deliveries':deliveries,'skipped':skipped,'channels':sorted(set(body.channels))}
  if body.audience=='phone_list':value['duplicates_removed']=duplicates
@@ -172,7 +174,7 @@ async def plan(event,body,db,providers=True):
 
 def public_plan(value,fingerprint):
  return {'duplicates_removed':value.get('duplicates_removed',0),'preview_token':fingerprint,'audience':value['audience'],'scope':value['scope'],'people_count':len(value['target_ids']),'delivery_count':len(value['deliveries']),'skipped':value['skipped'],
-  'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True),include_prefix=row['context'].get('sms_include_prefix',True))} if value['audience'] in ('phone_list','parent_reminder') and row['channel']=='sms' else {})} for row in value['deliveries']]}
+  'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'previous_reminders':row['context'].get('parent_history',[])} if value['audience']=='parent_reminder' else {}),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True),include_prefix=row['context'].get('sms_include_prefix',True))} if value['audience'] in ('phone_list','parent_reminder') and row['channel']=='sms' else {})} for row in value['deliveries']]}
 
 async def transport(row):
  if row.channel=='email':
@@ -214,6 +216,9 @@ async def deliver(identity,sessions=None,sender=None):
     if (address or '').lower()!=row.recipient.lower():reason='Recipient contact changed';break
     reason=await blocker(event,target,row.channel,db,providers=sender is transport)
     if reason:break
+  if not reason and row.audience=='parent_reminder':
+   from .parent_reminders import dispatch_blocker
+   reason=await dispatch_blocker(event,row,db)
   if not reason and row.channel=='whatsapp':
    template=next((t for t in await templates(event,db) if ref(t)==row.context['whatsapp_ref']),None)
    if not template or list(template.variables or [])!=row.context['whatsapp_keys'] or render(template.body,row.context['whatsapp_params'])!=row.body:reason='WhatsApp approval or wording changed'

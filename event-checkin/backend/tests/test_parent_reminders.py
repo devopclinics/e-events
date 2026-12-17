@@ -250,3 +250,98 @@ async def test_parent_sync_uses_previously_verified_guest_identity_alias(ctx):
         result=await _process_csv('first_name,last_name,phone,Parent_Phone\nPrevious,One,+18325550888,+18325550999\n',eid,db,source_sync=True)
         assert result['added']==0 and result['parent_contacts_updated']==1
         assert (await db.get(Contact,ids[0])).phone=='+18325550999'
+
+@pytest.mark.asyncio
+async def test_default_parent_reminder_skips_all_later_batches_to_same_number(ctx):
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    r=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'first-parent-dedup'});assert r.status_code==201
+    # Same request remains idempotent, while a new request cannot reuse an old preview.
+    r2=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'second-parent-dedup'});assert r2.status_code==409
+    fresh=(await ctx.client.post(url+'/preview',json=draft())).json()
+    assert fresh['delivery_count']==0 and any('already reminded' in s['reason'] for s in fresh['skipped'])
+    options=(await ctx.client.get(url)).json();assert options['eligible_parent_numbers']==0 and options['previously_reminded_parent_numbers']==1
+    async with _Session() as db:assert await db.scalar(select(func.count(Delivery.id)))==1
+
+@pytest.mark.asyncio
+async def test_parent_resend_requires_separate_confirmation_and_shows_previous_sms(ctx):
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    first=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'resend-first-parent'});assert first.status_code==201
+    async with _Session() as db:
+        row=await db.get(Delivery,first.json()['delivery_ids'][0]);row.status='delivered';await db.commit()
+    body={**draft(),'allow_resend':True};p=(await ctx.client.post(url+'/preview',json=body)).json()
+    assert p['delivery_count']==1 and p['deliveries'][0]['previous_reminders'][0]['status']=='delivered'
+    payload={**body,'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'resend-second-parent'}
+    assert (await ctx.client.post(url+'/send',json=payload)).status_code==400
+    r=await ctx.client.post(url+'/send',json={**payload,'resend_confirmed':True});assert r.status_code==201,r.text
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status',['queued','sending','accepted','review_required'])
+async def test_pending_parent_sms_cannot_be_bypassed_by_resend(ctx,status):
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    r=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'pending-parent-'+status});assert r.status_code==201
+    async with _Session() as db:row=await db.get(Delivery,r.json()['delivery_ids'][0]);row.status=status;await db.commit()
+    for allow in [False,True]:
+        p=(await ctx.client.post(url+'/preview',json={**draft(),'allow_resend':allow})).json()
+        assert p['delivery_count']==0 and any('pending or uncertain' in s['reason'] for s in p['skipped'])
+
+@pytest.mark.asyncio
+async def test_confirmed_failed_parent_sms_can_be_retried_without_resend_override(ctx):
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    r=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'failed-parent-retry'});assert r.status_code==201
+    async with _Session() as db:row=await db.get(Delivery,r.json()['delivery_ids'][0]);row.status='failed';await db.commit()
+    p=(await ctx.client.post(url+'/preview',json=draft())).json();assert p['delivery_count']==1
+
+@pytest.mark.asyncio
+async def test_parent_worker_sends_only_earliest_of_two_legacy_queued_batches(ctx):
+    from datetime import timedelta
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    r=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'legacy-parent-first'});assert r.status_code==201
+    async with _Session() as db:
+        row=await db.get(Delivery,r.json()['delivery_ids'][0]);row.status='queued'
+        copy=Delivery(event_id=eid,operation_id=str(uuid.uuid4()),audience='parent_reminder',channel='sms',recipient=row.recipient,recipient_name=row.recipient_name,subject=row.subject,body=row.body,context=row.context,actor_id=row.actor_id,status='queued',created_at=row.created_at+timedelta(seconds=1));db.add(copy);await db.flush();second_id=copy.id
+        e=await db.get(Event,eid);e.setup_preferences={};e.is_test=False;e.junior_program_enabled=False;e.is_paid=True;e.plan_tier='comp';e.message_credits=50;await db.commit()
+    sender=AsyncMock(return_value={'accepted':True,'provider_id':'offline-first-only'})
+    # Deliberately process the later row first; the earlier queued row still wins.
+    await broadcasts.deliver(second_id,sessions=_Session,sender=sender);assert sender.await_count==0
+    await broadcasts.deliver(r.json()['delivery_ids'][0],sessions=_Session,sender=sender);assert sender.await_count==1
+    await broadcasts.deliver(second_id,sessions=_Session,sender=sender);assert sender.await_count==1
+    async with _Session() as db:assert (await db.get(Delivery,second_id)).status=='setup_required'
+
+@pytest.mark.asyncio
+async def test_changing_parent_sms_wording_does_not_bypass_previous_reminder(ctx):
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    r=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'wording-change-parent'});assert r.status_code==201
+    changed=(await ctx.client.post(url+'/preview',json={'body':'Different reminder for {{child_name}}.'})).json()
+    assert changed['delivery_count']==0
+
+@pytest.mark.asyncio
+async def test_parent_samples_and_other_events_do_not_block_first_reminder(ctx):
+    from app.models import EventMessageDeliveryLog
+    eid,url,ids=await fixture(ctx)
+    async with _Session() as db:
+        foreign=Event(org_id=ctx.ids['org_b'],name='Other event',couples_name='Other',event_date=datetime.utcnow(),checkin_base_url='http://test');db.add(foreign);await db.flush()
+        db.add(Delivery(event_id=foreign.id,operation_id=str(uuid.uuid4()),audience='parent_reminder',channel='sms',recipient='+18325550123',recipient_name='Other parent',subject='Other event',body='Other event message',context={},actor_id=ctx.ids['user_b'].id,status='delivered'))
+        db.add(EventMessageDeliveryLog(event_id=eid,channel='sms',recipient='+18325550123',status='delivered',provider_message_id='sample-only'))
+        await db.commit()
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    assert p['delivery_count']==1 and p['deliveries'][0]['previous_reminders']==[]
+
+@pytest.mark.asyncio
+async def test_parent_worker_does_not_ignore_later_created_sms_already_delivered(ctx):
+    from datetime import timedelta
+    eid,url,ids=await fixture(ctx)
+    p=(await ctx.client.post(url+'/preview',json=draft())).json()
+    r=await ctx.client.post(url+'/send',json={**draft(),'confirmed':True,'acknowledge_skips':True,'preview_token':p['preview_token'],'request_id':'older-parent-queue'});assert r.status_code==201
+    async with _Session() as db:
+        row=await db.get(Delivery,r.json()['delivery_ids'][0]);row.status='queued'
+        db.add(Delivery(event_id=eid,operation_id=str(uuid.uuid4()),audience='parent_reminder',channel='sms',recipient=row.recipient,recipient_name=row.recipient_name,subject=row.subject,body=row.body,context=row.context,actor_id=row.actor_id,status='delivered',created_at=row.created_at+timedelta(seconds=1)))
+        e=await db.get(Event,eid);e.setup_preferences={};e.is_test=False;await db.commit()
+    sender=AsyncMock(return_value={'accepted':True})
+    await broadcasts.deliver(r.json()['delivery_ids'][0],sessions=_Session,sender=sender)
+    sender.assert_not_awaited()

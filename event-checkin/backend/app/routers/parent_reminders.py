@@ -40,10 +40,12 @@ async def options(event_id:str,db=Depends(get_db),actor=Depends(require_event_me
     event=await access(event_id,actor,db)
     guests=(await db.scalars(select(Guest).where(Guest.event_id==event_id).order_by(Guest.first_name,Guest.last_name).limit(5000))).all()
     contacts={c.guest_id:c for c in (await db.scalars(select(Contact).where(Contact.event_id==event_id))).all()}
-    targets,issues=await service.audience(event,db)
+    targets,issues=await service.audience(event,db,check_history=True)
+    resend_targets,_=await service.audience(event,db,check_history=True,allow_resend=True)
+    phone_history={t['phone']:t for t in targets.values()}
     return {'template':(event.setup_preferences or {}).get('parent_reminder_sms') or service.DEFAULT_BODY,
-        'practice_mode':broadcasts.is_practice(event),'eligible_parent_numbers':len(targets),'eligible_invitees':sum(len(t['contact_ids']) for t in targets.values()),
-        'issues':issues,'contacts':[{'guest_id':g.id,'invitee_name':' '.join(filter(None,[g.first_name,g.last_name])),'registration_status':g.rsvp_status,
+        'practice_mode':broadcasts.is_practice(event),'eligible_parent_numbers':sum(not t.get('parent_prior_blocker') for t in targets.values()),'eligible_parent_numbers_with_resend':sum(not t.get('parent_prior_blocker') for t in resend_targets.values()),'previously_reminded_parent_numbers':sum(bool(t.get('parent_prior_blocker')) for t in targets.values()),'eligible_invitees':sum(len(t['contact_ids']) for t in targets.values() if not t.get('parent_prior_blocker')),
+        'issues':issues,'contacts':[{'guest_id':g.id,'invitee_name':' '.join(filter(None,[g.first_name,g.last_name])),'registration_status':g.rsvp_status,'reminder_blocker':phone_history.get(contacts[g.id].phone,{}).get('parent_prior_blocker') if g.id in contacts else None,
         **(service.state(contacts[g.id])|{'version':contacts[g.id].version,'source':contacts[g.id].source} if g.id in contacts else {'name':'','phone':None,'sms_permission':False,'invitee_permission':False,'version':0,'source':None})} for g in guests]}
 
 @router.put('/contacts/{guest_id}')
@@ -134,12 +136,14 @@ async def import_contacts(event_id:str,body:Import,db=Depends(get_db),actor=Depe
 def reheader(value):return str(value or '').strip().lower().replace(' ','_').replace('-','_')
 
 class ParentDraft(Draft):
+    allow_resend:bool=False
     audience:Literal['parent_reminder']='parent_reminder'
     scope:Literal['all']='all'
     channels:list[Literal['sms']]=Field(default_factory=lambda:['sms'],min_length=1,max_length=1)
     subject:str='Parent registration reminder'
     body:str=Field(default=service.DEFAULT_BODY,min_length=1,max_length=1500)
 class ParentSend(ParentDraft):
+    resend_confirmed:bool=False
     request_id:str=Field(min_length=8,max_length=80)
     preview_token:str=Field(min_length=64,max_length=64)
     confirmed:bool=False
@@ -149,6 +153,7 @@ async def preview(event_id:str,body:ParentDraft,db=Depends(get_db),actor=Depends
     return await broadcast_preview(event_id,body,db,actor)
 @router.post('/send',status_code=201)
 async def send(event_id:str,body:ParentSend,db=Depends(get_db),actor=Depends(require_event_member)):
+    if body.allow_resend and not body.resend_confirmed:raise HTTPException(400,'Confirm that you intend to resend previously delivered parent reminders')
     return await broadcast_send(event_id,body,db,actor)
 
 @router.get('/requests/{request_id}')

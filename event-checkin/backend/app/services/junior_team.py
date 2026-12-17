@@ -28,6 +28,8 @@ def operation_id(event_id,kind,key):return str(uuid.uuid5(uuid.NAMESPACE_URL,'ju
 async def prior(db,event,actor,kind,body):
     identity=operation_id(event.id,kind,body.request_id)
     payload=body.model_dump(mode='json')
+    for optional in ('allow_resend','resend_confirmed'):
+        if payload.get(optional) is False:payload.pop(optional,None)
     if payload.get('reminders_enabled') is True:payload.pop('reminders_enabled',None)
     if kind=='junior_broadcast':
         if payload.get('sms_include_prefix') is True:payload.pop('sms_include_prefix',None)

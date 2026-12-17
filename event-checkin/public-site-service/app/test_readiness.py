@@ -66,6 +66,15 @@ def test_request_invitation_is_visible_without_a_successful_background_check():
     c=content();c.update(readiness_flyer_update=True,primary_action={'label':'Find invitation','url':'https://festio.events/rsvp/b30f3bf2-593c-4ea0-8d7f-39cdff5042d8'})
     html=render_site(c,'modern-professional')
     links=re.findall(r'<a[^>]+data-invitation-request=[^>]+>',html)
-    assert len(links)==3 and all(' hidden' not in link for link in links)
+    assert len(links)==2 and all(' hidden' not in link for link in links)
     assert 'Not on the invitation list?' in html
     assert 'if(data?.configuration)' in JS
+
+
+def test_request_invitation_banner_sits_immediately_above_footer():
+    c=content();c.update(readiness_flyer_update=True,primary_action={'label':'Find invitation','url':'https://festio.events/rsvp/b30f3bf2-593c-4ea0-8d7f-39cdff5042d8'})
+    html=render_site(c,'modern-professional')
+    banner=html.index('<section class="request-invitation-banner"')
+    footer=html.index('<footer',banner)
+    assert banner>html.index('</main>')
+    assert html[html.index('</section>',banner)+len('</section>'):footer].strip()==''

@@ -2696,6 +2696,7 @@ class ScheduledCommunication(Base):
     event_id: Mapped[str] = mapped_column(String(36), ForeignKey("events.id"), index=True)
     name: Mapped[str] = mapped_column(String(160))
     source_sync_invitation: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    approved_request_invitation: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     communication_type: Mapped[str] = mapped_column(String(40), index=True)
 
     # absolute = a local wall-clock date/time; relative = offset from an event
@@ -3534,3 +3535,24 @@ class GuestParentContactAudit(Base):
     before: Mapped[dict] = mapped_column(JSON, default=dict)
     after: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class InvitationRequest(Base):
+    """Private application, separate from Guest until explicitly approved."""
+    __tablename__ = 'invitation_requests'
+    __table_args__ = (UniqueConstraint('event_id','phone',name='uq_invitation_request_phone'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    first_name: Mapped[str] = mapped_column(String(100))
+    last_name: Mapped[str] = mapped_column(String(100))
+    phone: Mapped[str] = mapped_column(String(30))
+    answers: Mapped[dict] = mapped_column(JSON, default=dict)
+    questions: Mapped[list] = mapped_column(JSON, default=list)
+    sms_permission: Mapped[bool] = mapped_column(Boolean, default=False)
+    adult_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(20), default='pending', index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    guest_id: Mapped[str | None] = mapped_column(ForeignKey('guests.id', ondelete='SET NULL'), nullable=True)
+    communication_id: Mapped[str | None] = mapped_column(ForeignKey('scheduled_communications.id', ondelete='SET NULL'), nullable=True)

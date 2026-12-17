@@ -9,6 +9,7 @@ import { seatingTerm } from '../seatingTerm'
 import './CommunicationsRedesignPage.css'
 import PhoneListMessaging from '../components/PhoneListMessaging'
 import ParentReminders from '../components/ParentReminders'
+import InvitationRequests from '../components/InvitationRequests'
 
 /* ── Announcement audience options ─────────────────────────────────── */
 
@@ -891,7 +892,7 @@ function MessagesTab({ notify, onPreview, eventId }) {
   const [templateTest, setTemplateTest] = useState(null)
   const [templateQuery, setTemplateQuery] = useState('')
   const [broadcastOpen, setBroadcastOpen] = useState(true)
-  const [broadcastAudience, setBroadcastAudience] = useState(['phone-list','parents'].includes(searchParams.get('audience')) ? searchParams.get('audience') : 'guests')
+  const [broadcastAudience, setBroadcastAudience] = useState(['phone-list','parents','requests'].includes(searchParams.get('audience')) ? searchParams.get('audience') : 'guests')
   const [deliveryOpen, setDeliveryOpen] = useState(true)
   const [templatesOpen, setTemplatesOpen] = useState(true)
   const [templateAuditOpen, setTemplateAuditOpen] = useState(false)
@@ -1107,8 +1108,8 @@ function MessagesTab({ notify, onPreview, eventId }) {
       </div>
 
       {broadcastOpen && <div id="broadcast-center-content">
-        <div className="cm-audience-switch" role="group" aria-label="Message audience"><button type="button" aria-pressed={broadcastAudience==='guests'} onClick={()=>setBroadcastAudience('guests')}>Event guests</button><button type="button" aria-pressed={broadcastAudience==='phone-list'} onClick={()=>setBroadcastAudience('phone-list')}>Upload a phone list</button><button type="button" aria-pressed={broadcastAudience==='parents'} onClick={()=>setBroadcastAudience('parents')}>Parent reminders</button></div>
-        {broadcastAudience==='parents'?<ParentReminders key={eventId} eventId={eventId}/>:broadcastAudience==='guests'?<BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />:<PhoneListMessaging key={eventId} eventId={eventId} />}
+        <div className="cm-audience-switch" role="group" aria-label="Message audience"><button type="button" aria-pressed={broadcastAudience==='guests'} onClick={()=>setBroadcastAudience('guests')}>Event guests</button><button type="button" aria-pressed={broadcastAudience==='phone-list'} onClick={()=>setBroadcastAudience('phone-list')}>Upload a phone list</button><button type="button" aria-pressed={broadcastAudience==='requests'} onClick={()=>setBroadcastAudience('requests')}>Invitation requests</button><button type="button" aria-pressed={broadcastAudience==='parents'} onClick={()=>setBroadcastAudience('parents')}>Parent reminders</button></div>
+        {broadcastAudience==='requests'?<InvitationRequests key={eventId} eventId={eventId}/>:broadcastAudience==='parents'?<ParentReminders key={eventId} eventId={eventId}/>:broadcastAudience==='guests'?<BroadcastComposer eventId={eventId} notify={notify} onSent={loadDeliveryData} />:<PhoneListMessaging key={eventId} eventId={eventId} />}
       </div>}
 
       <div className="rr-section-title cm-collapsible-title">

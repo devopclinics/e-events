@@ -41,6 +41,12 @@ def render(content, *, preview=False):
     date_short = start.strftime('%a, %b ').upper() + str(start.day) + start.strftime(' · %Y')
     time = start.strftime('%I:%M %p').lstrip('0') + '–' + end.strftime('%I:%M %p %Z').lstrip('0')
     register = unescape(safe_url((content.get('primary_action') or {}).get('url')))
+    request_link = ''
+    register_parts = urlsplit(register)
+    if register_parts.hostname in ('festio.events','www.festio.events') and re.fullmatch(r'/rsvp/[0-9a-fA-F-]{36}/?',register_parts.path):
+        request_token = register_parts.path.strip('/').split('/')[-1]
+        request_link = f'<a class="text-link" data-invitation-request="/api/invitation-requests/public/{request_token}" hidden href="/api/invitation-requests/public/{request_token}/form">Request an invitation</a>'
+    html = html.replace('@@REQUEST_INVITATION@@', request_link)
     recovery = safe_url(content.get('guesthub_url'))
     venue = content.get('venue') or ''
     pending = not venue or any(t in venue.lower() for t in ('after confirmation', 'to be confirmed', 'to follow', 'tbd', 'tba'))

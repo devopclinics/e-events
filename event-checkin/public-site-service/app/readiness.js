@@ -51,3 +51,10 @@ document.querySelectorAll('[data-registration-availability]').forEach(counter=>{
  refreshAvailability();setInterval(refreshAvailability,30000);
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshAvailability()});
 });
+
+// Invitation requests are offered only while the organizer accepts them.
+document.querySelectorAll('[data-invitation-request]').forEach(link=>{
+ const endpoint=link.dataset.invitationRequest;
+ if(!/^\/api\/invitation-requests\/public\/[0-9a-f-]{36}$/i.test(endpoint))return;
+ fetch(endpoint,{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json():null).then(data=>{link.hidden=!data?.configuration?.enabled}).catch(()=>{});
+});

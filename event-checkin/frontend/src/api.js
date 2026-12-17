@@ -561,6 +561,7 @@ async function downloadFile(path, filename, { withAuth = true } = {}) {
 }
 
 export const api = {
+  invitationRequests: (eventId, path = "", method = "GET", body) => req(method, `/invitation-requests/events/${encodeURIComponent(eventId)}${path}`, body, 20000),
   parentReminders: (eventId, path = "", method = "GET", body) => req(method, `/events/${encodeURIComponent(eventId)}/parent-reminders${path}`, body, 20000),
   phoneListMessaging: (eventId, path, method = "GET", body) => req(method, `/messaging/events/${encodeURIComponent(eventId)}/phone-lists${path}`, body, 20000),
   teamGroups: (eventId, path = '', method = 'GET', body, domain = 'junior') => req(method, `/events/${encodeURIComponent(eventId)}/team-groups${path}${method === 'GET' ? `?domain=${encodeURIComponent(domain)}` : ''}`, body, 20000),

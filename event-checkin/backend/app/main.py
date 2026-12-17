@@ -9,7 +9,7 @@ from .config import settings
 from .engagement_config import engagement_settings
 from .routers import organization_invoices, invoice_library, support_whatsapp, event_forms, prospect_webhooks, guest_sheets, media_library, quick_invites
 from .services import quick_invite_outbox
-from .routers import parent_reminders
+from .routers import parent_reminders, invitation_requests
 from .routers import guest_services, events, guests, scanner, dashboard, seating, menu, logistics, registry, speakers, partners, reminders, scheduled_communications, access, trials, demo, classify, messaging, meta_whatsapp, resend_webhooks, templates as templates_router, self_checkin, experience, tasks, public_sites, donations, live_content, conference_center
 from .routers import auth as auth_router
 from .routers import invite as invite_router
@@ -404,3 +404,5 @@ install_staff_feature_guards(app)
 
 from .routers import group_passes
 app.include_router(group_passes.router, prefix="/api", tags=["group-passes"])
+
+app.include_router(invitation_requests.router, prefix="/api/invitation-requests", tags=["invitation-requests"])

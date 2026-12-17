@@ -3497,7 +3497,7 @@ class EventTeamGroup(Base):
 
 class EventTeamGroupMember(Base):
     __tablename__ = 'event_team_group_members'
-    __table_args__ = (UniqueConstraint('event_id','event_user_id','domain','kind',name='uq_team_group_assignment'),)
+    __table_args__ = (UniqueConstraint('group_id','event_user_id',name='uq_team_group_member'),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
     group_id: Mapped[str] = mapped_column(ForeignKey('event_team_groups.id', ondelete='CASCADE'), index=True)

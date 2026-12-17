@@ -509,6 +509,13 @@ async def backfill_meeting_times(eng):
             await conn.execute(text("UPDATE meetings SET start_utc=:start, end_utc=:end WHERE id=:id"), {"start": start, "end": end, "id": mid})
 
 
+# Group-local uniqueness supports overlapping JP access, classroom and task groups.
+# Run in the existing retrying migration transaction, preserving every membership.
+SCHEMA_PATCHES += [
+    "ALTER TABLE event_team_group_members DROP CONSTRAINT IF EXISTS uq_team_group_assignment",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_team_group_member ON event_team_group_members (group_id,event_user_id)",
+]
+
 async def apply(eng: AsyncEngine) -> None:
     """Create missing tables, auto-generate + run column ALTERs, then run any
     manual SCHEMA_PATCHES. Idempotent."""

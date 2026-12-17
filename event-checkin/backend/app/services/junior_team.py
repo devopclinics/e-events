@@ -107,21 +107,20 @@ async def queue(db,event,eu,user,kind,key,actor,body=None,subject=None):
     if existing:return existing
     profile=await db.get(Profile,eu.id);cfg=await db.get(JuniorConfig,event.id)
     if body is None:
-        rooms=', '.join(profile.classrooms or []) if profile else ''
         grant=access_policy.info((cfg.staff or {}).get(user.id),eu.event_role=='manager' and not eu.guest_service_scoped)
         role=grant['role']
         permission_names=', '.join(access_policy.CATALOG[k] for k in grant['permissions']) or 'Volunteer guide and own shifts'
         designation='Teacher' if profile and profile.staff_type=='teacher' else 'Volunteer'
         body=(f'Asalamu alaykum {profile.name if profile else user.name},\n\n'
               f'You are invited to the Junior Platform team for {event.name}.\n'
-              f'Team position: {designation}. Access: {role}. Classrooms: {rooms or "Your lead will confirm your classroom"}.\n'
+              f'Team position: {designation}. Access: {role}.\n'
               f'Your assigned sign-in email: {user.email}\n\n'
               'GET STARTED\n'
               f'1. Open your step-by-step welcome guide: {welcome_url(event)}\n'
               f'2. Already use Festio? Sign in using {user.email}. Otherwise create an account with this exact email.\n'
               '3. Open the verification email and verify your address, then sign in again. Google sign-in is also available using the same assigned email.\n'
               f'4. Open your event workspace: {app_url(event)}&tab=welcome\n'
-              '5. Read your permitted tasks, classroom assignment and My shifts. Arrive at your station and record your shift check-in.\n'
+              '5. Check current classroom assignments, permitted tasks and My shifts in Festio. Assignments may change, especially for part-time teachers. Arrive at your station and record your shift check-in.\n'
               '6. Count children and review open movements together before accepting a handover. Never leave a class unattended.\n'
               '7. Record movements promptly. Final pickup requires an authorized verified adult and the required pickup checks.\n\n'
               f'Your permitted tasks: {permission_names}.\n'
@@ -150,14 +149,13 @@ async def queue_first_signin_welcome(event_id,user,db):
     key='first-sign-in:'+eu.id
     if await db.scalar(select(Message.id).where(Message.event_id==event.id,Message.request_key==key)):return False
     designation='Teacher' if profile.staff_type=='teacher' else 'Volunteer'
-    rooms=', '.join(profile.classrooms or []) or 'Your lead will confirm your classroom'
     body=(f'Asalamu alaykum {profile.name},\n\n'
           f'Welcome to the Junior Platform team for {event.name}. You have successfully signed in to Festio.\n'
-          f'Team position: {designation}. Classroom: {rooms}.\n'
+          f'Team position: {designation}.\n'
           f'Your assigned sign-in email: {user.email}\n\n'
           f'Keep your step-by-step welcome guide: {welcome_url(event)}\n\n'
           'YOUR NEXT STEPS\n'
-          '1. Review your classroom assignment, permitted tasks and My shifts.\n'
+          '1. Check current classroom assignments, permitted tasks and My shifts in Festio. Assignments may change, especially for part-time teachers.\n'
           '2. Arrive at your station before recording shift check-in.\n'
           '3. Count the children and review open movements with the outgoing staff member before accepting a handover.\n'
           '4. Record child movements promptly and verify the authorized adult before final pickup.\n'
@@ -208,7 +206,7 @@ def email_html(row,event):
     details=[]
     for line in lines:
         if line.startswith('Team position:'):
-            details=[part.strip() for part in re.split(r'\. (?=Access:|Classrooms?:)',line)]
+            details=[part.strip() for part in re.split(r'\. (?=Access:|Classrooms?:)',line) if not part.strip().startswith(('Classroom:','Classrooms:'))]
         if line.startswith(('Your assigned sign-in email:','Your permitted tasks:')):
             details.append(line)
     steps=[]

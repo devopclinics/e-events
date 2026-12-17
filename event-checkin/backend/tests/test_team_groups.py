@@ -44,7 +44,7 @@ async def test_preview_required_stale_members_and_conflicting_group(ctx):
     async with _Session() as db:assert await db.scalar(select(func.count(Group.id)))==0
     g,_=await save(ctx,url,body)
     assert (await ctx.client.post(url+'/preview',json={**body,'id':g['id'],'version':0})).status_code==409
-    assert (await ctx.client.post(url+'/preview',json={**body,'name':'Other group'})).status_code==409
+    assert (await ctx.client.post(url+'/preview',json={**body,'name':'Other group'})).status_code==200
 
 @pytest.mark.asyncio
 async def test_classroom_group_restore_and_manual_edit_guard(ctx):
@@ -151,3 +151,52 @@ async def test_classroom_template_protects_rooms_and_restore_baselines(ctx):
     await save(ctx,url,group([],kind='classroom',classrooms=['Group B']))
     r=await ctx.client.put(root+'/classrooms',json={'expected_classrooms':['Group A','Group B'],'classrooms':['Group A']});assert r.status_code==409,r.text
     r=await ctx.client.put(root+'/config',json={'enabled':True,'classrooms':['Group A']});assert r.status_code==409,r.text
+
+@pytest.mark.asyncio
+async def test_multiple_access_groups_union_removal_and_original_restore(ctx):
+    url,root,ids=await fixture(ctx)
+    viewer=group(ids,name='All volunteers',profile='viewer',scope='all',read_only=True)
+    a,_=await save(ctx,url,viewer)
+    teacher=group(ids,name='Teachers');b,review=await save(ctx,url,teacher)
+    grant=review['changes'][0]['after']['grant']
+    assert set(grant['permissions'])=={'roster','reports','movements','attention'}
+    assert grant['scope']=='assigned' and not grant['read_only']
+    assert review['changes'][0]['coexisting_groups'][0]['name']=='All volunteers'
+    # Changing either contributing group must recognize the shared effective state.
+    viewer.update(id=a['id'],version=a['version'],permissions=['roster','reports','pickup'])
+    a,_=await save(ctx,url,viewer)
+    async with _Session() as db:
+        eu=await db.get(EventUser,ids[0]);cfg=await db.get(JuniorConfig,ctx.ids['event_a'])
+        assert 'pickup' not in cfg.staff[eu.user_id]['permissions']
+    teacher.update(id=b['id'],version=b['version'],archive=True);await save(ctx,url,teacher)
+    async with _Session() as db:
+        cfg=await db.get(JuniorConfig,ctx.ids['event_a']);assert cfg.staff[eu.user_id]['read_only']
+    viewer.update(version=a['version'],archive=True);await save(ctx,url,viewer)
+    async with _Session() as db:
+        cfg=await db.get(JuniorConfig,ctx.ids['event_a']);assert cfg.staff[eu.user_id]=='scanner'
+        assert await db.scalar(select(func.count(Member.id)))==0
+        assert await db.scalar(select(func.count(Message.id)))==0
+
+@pytest.mark.asyncio
+async def test_multiple_classroom_groups_update_archive_and_stale_review(ctx):
+    url,root,ids=await fixture(ctx)
+    first=group(ids,name='Morning room',kind='classroom',classrooms=['Group A']);a,_=await save(ctx,url,first)
+    second=group(ids,name='Afternoon room',kind='classroom',classrooms=['Group B']);b,_=await save(ctx,url,second)
+    async with _Session() as db:assert set((await db.get(Profile,ids[0])).classrooms)=={'Group A','Group B'}
+    first.update(id=a['id'],version=a['version'],archive=True)
+    token=(await ctx.client.post(url+'/preview',json=first)).json()['preview_token']
+    second.update(id=b['id'],version=b['version'],classrooms=['Group A']);b,_=await save(ctx,url,second)
+    assert (await ctx.client.post(url+'/save',json={**first,'preview_token':token})).status_code==409
+    await save(ctx,url,first)
+    async with _Session() as db:assert (await db.get(Profile,ids[0])).classrooms==['Group A']
+    second.update(version=b['version'],archive=True);await save(ctx,url,second)
+    async with _Session() as db:assert (await db.get(Profile,ids[0])).classrooms==['Group A']
+
+@pytest.mark.asyncio
+async def test_multiple_task_groups_keep_independent_work(ctx):
+    url,root,ids=await fixture(ctx)
+    a=group(ids,name='Morning duties',kind='task',tasks=['Count children']);g,_=await save(ctx,url,a)
+    await save(ctx,url,group(ids,name='Evening duties',kind='task',tasks=['Count children','Check supplies']))
+    ctx.login((await users(ids))[0]);mine=(await ctx.client.get(url+'/mine')).json();assert len(mine['groups'])==2 and len(mine['tasks'])==3
+    ctx.login(ctx.ids['user_a']);a.update(id=g['id'],version=g['version'],archive=True);await save(ctx,url,a)
+    ctx.login((await users(ids))[0]);assert len((await ctx.client.get(url+'/mine')).json()['tasks'])==2

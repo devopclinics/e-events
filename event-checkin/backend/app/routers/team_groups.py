@@ -1,6 +1,6 @@
 """Reviewed event-local groups. Existing grants are materialized for all legacy readers.
 
-One membership per dimension prevents conflicting access unions. No notifications,
+Multiple Juniors memberships combine with conservative scope. No notifications,
 organization grants, section changes or shift publication occur here.
 """
 import hashlib,json,uuid
@@ -103,6 +103,18 @@ def main_grant(patch):
         if field.startswith('can_manage_planner_'):value[field]=policy.get('planner')=='manage'
     return value
 
+def combined_junior_grant(grants):
+    """Group-only grants; readonly contributions never authorize operational writes.
+
+    One materialized scope is shared by legacy readers, so assigned scope wins.
+    Direct access is restored only after the final group is removed.
+    """
+    if any(g.get('role')=='admin' for g in grants):
+        return {**jp.entry('admin'),'scope':'all','read_only':False,'schema':2,'profile':'combined_groups'}
+    writable=[g for g in grants if not g.get('read_only')]
+    permissions=set().union(*(set(g.get('permissions',[])) if not g.get('read_only') else set(g.get('permissions',[])) & {'roster','reports'} for g in grants))
+    return {**jp.entry('volunteer',sorted(permissions)), 'scope':'assigned' if any(g.get('scope')=='assigned' for g in grants) else 'all', 'read_only':not writable,'schema':2,'profile':'combined_groups'}
+
 async def plan(event,body,db):
     group=await db.get(Group,body.id) if body.id else None
     if body.id and (not group or group.event_id!=event.id or group.domain!=body.domain):raise HTTPException(404,'Group not found')
@@ -122,16 +134,27 @@ async def plan(event,body,db):
     rows=(await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event.id,EventUser.id.in_(ids)).with_for_update())).all() if ids else []
     if len(rows)!=len(ids):raise HTTPException(404,'A selected person no longer belongs to this event')
     profiles={p.event_user_id:p for p in (await db.scalars(select(Profile).where(Profile.event_id==event.id,Profile.event_user_id.in_(ids)).with_for_update())).all()} if ids else {}
+    group_rows={g.id:g for g in (await db.scalars(select(Group).where(Group.event_id==event.id,Group.domain==body.domain,Group.archived.is_(False)))).all()}
     changes=[];runtime=[]
     for eu,user in rows:
         p=profiles.get(eu.id);membership=old.get(eu.id);current=snapshot(body.domain,body.kind,eu,cfg,p)
         if not user.is_active:raise HTTPException(409,'Remove suspended accounts from the selection')
         if body.domain=='junior' and user.id not in (cfg.staff or {}) and not (eu.event_role=='manager' and not eu.guest_service_scoped):raise HTTPException(409,'Add selected people to the Juniors team first')
-        other=next((m for m in members if m.event_user_id==eu.id and (not group or m.group_id!=group.id)),None)
-        if other and eu.id in desired:raise HTTPException(409,f'{user.name} already belongs to another {body.kind} group. Remove that membership first.')
-        if membership and current!=membership.applied and body.kind!='task':raise HTTPException(409,f'{user.name} has custom changes outside this group. Restore the group settings before changing membership.')
+        siblings=[m for m in members if m.event_user_id==eu.id and m.group_id in group_rows and (not group or m.group_id!=group.id)]
+        other=next(iter(siblings),None)
+        if body.domain=='event' and other and eu.id in desired:raise HTTPException(409,f'{user.name} already belongs to another {body.kind} group. Remove that membership first.')
+        if any(current!=m.applied for m in ([membership] if membership else [])+siblings) and body.kind!='task':raise HTTPException(409,f'{user.name} has custom changes outside this group. Restore the group settings before changing membership.')
         after=({'grant':definition['grant']} if body.domain=='junior' else main_grant(definition['grant'])) if body.kind=='access' else {'classrooms':definition['classrooms']} if body.kind=='classroom' else {}
-        if eu.id not in desired:after=deepcopy(membership.baseline)
+        baseline=deepcopy((membership or other).baseline if membership or other else current)
+        if eu.id not in desired:after=baseline
+        if body.domain=='junior' and body.kind in ('access','classroom'):
+            definitions=[group_rows[m.group_id].definition for m in siblings]+([definition] if eu.id in desired else [])
+            if definitions:
+                if body.kind=='access':
+                    grants=[d['grant'] for d in definitions]
+                    after={'grant':deepcopy(grants[0]) if len(grants)==1 else combined_junior_grant(grants)}
+                else:after={'classrooms':sorted(set(room for d in definitions for room in d.get('classrooms',[])))}
+
         if body.kind=='access':
             inherited=user.is_platform_superadmin or await _org_role(user,event.org_id,db) in ('owner','admin') or (body.domain=='junior' and eu.event_role=='manager' and not eu.guest_service_scoped)
             if inherited:raise HTTPException(409,f'{user.name} has inherited administrator access. Keep administrators outside access groups.')
@@ -145,7 +168,7 @@ async def plan(event,body,db):
         for tid in membership.task_ids if membership else []:
             task=await db.scalar(select(Task).where(Task.id==tid).with_for_update())
             if task:task_state.append([tid,task.title,task.assignee_user_id,task.status,str(task.updated_at)])
-        item={'event_user_id':eu.id,'name':p.name if p else user.name,'action':'remove' if eu.id not in desired else 'update' if membership else 'add','before':current,'after':after,'tasks':definition.get('tasks',[]),'task_state':task_state,'version':p.version if p else 0,'event_version':str(eu.updated_at)}
+        item={'event_user_id':eu.id,'name':p.name if p else user.name,'action':'remove' if eu.id not in desired else 'update' if membership else 'add','before':current,'after':after,'baseline':baseline,'coexisting_groups':[{'id':m.group_id,'name':group_rows[m.group_id].name,'version':group_rows[m.group_id].version} for m in siblings],'tasks':definition.get('tasks',[]),'task_state':task_state,'version':p.version if p else 0,'event_version':str(eu.updated_at)}
         changes.append(item);runtime.append((eu,user,p,membership,item))
     changes.sort(key=lambda c:c['event_user_id'])
     payload={'group':body.model_dump(exclude={'preview_token'}),'changes':changes,'definition':definition}
@@ -156,7 +179,7 @@ async def plan(event,body,db):
 async def preview(event_id:str,body:Change,request:Request,actor=Depends(require_event_member),db=Depends(get_db)):
     event=await context(event_id,body.domain,actor,db,request)
     _,_,definition,changes,_,token=await plan(event,body,db)
-    return {'preview_token':token,'changes':changes,'definition':definition,'messages_sent':0,'note':'Removed members regain their previous settings. Tasks already started or completed stay in history. No shifts are created or messages sent.'}
+    return {'preview_token':token,'changes':changes,'definition':definition,'messages_sent':0,'note':'Juniors groups combine permissions, classrooms and tasks. Assigned-classroom scope takes priority; read-only groups do not grant operational writes. Removing a group retains other memberships; removing the last restores direct settings. Tasks already started or completed stay in history. No shifts are created or messages sent.'}
 
 @router.post('/save')
 async def save(event_id:str,body:Change,request:Request,actor=Depends(require_event_member),db=Depends(get_db)):
@@ -175,7 +198,7 @@ async def save(event_id:str,body:Change,request:Request,actor=Depends(require_ev
     for eu,user,p,membership,item in runtime:
         remove=item['action']=='remove'
         if not membership:
-            membership=Member(event_id=event.id,group_id=group.id,event_user_id=eu.id,domain=body.domain,kind=body.kind,baseline=item['before'],applied={},task_ids=[]);db.add(membership)
+            membership=Member(event_id=event.id,group_id=group.id,event_user_id=eu.id,domain=body.domain,kind=body.kind,baseline=item['baseline'],applied={},task_ids=[]);db.add(membership)
         if body.kind=='access':
             if body.domain=='junior':
                 staff=dict(cfg.staff or {})
@@ -206,6 +229,10 @@ async def save(event_id:str,body:Change,request:Request,actor=Depends(require_ev
                     task=Task(id=str(uuid.uuid4()),event_id=event.id,title=title,notes=f'Assigned through team group: {group.name}',assignee_user_id=user.id,status='open');db.add(task);kept.append(task)
             membership.task_ids=[t.id for t in kept]
         membership.applied=item['after'];eu.updated_at=datetime.utcnow()
+        if body.domain=='junior' and body.kind in ('access','classroom'):
+            siblings=(await db.scalars(select(Member).where(Member.event_id==event.id,Member.event_user_id==eu.id,Member.domain==body.domain,Member.kind==body.kind,Member.group_id!=group.id))).all()
+            for sibling in siblings:sibling.applied=deepcopy(item['after']);sibling.baseline=deepcopy(item['baseline'])
+
         if remove:await db.delete(membership)
     db.add(JuniorAudit(event_id=event.id,actor_id=actor.id,action='team_group_saved',detail={'group_id':group.id,'domain':body.domain,'version':group.version,'changes':changes,'messages_sent':0}))
     await db.commit()

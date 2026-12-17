@@ -31,8 +31,9 @@ async def test_first_verified_staff_signin_queues_once_and_worker_submits_once(c
  async with _Session() as db:
   messages=(await db.scalars(select(Message).where(Message.kind=='first_signin'))).all();assert len(messages)==1;message=messages[0]
   assert message.user_id==user.id and message.event_id==eid and message.status=='queued'
-  assert '/juniors/welcome?event='+eid in message.body and 'successfully signed in' in message.body and 'Teacher' in message.body and 'Group A' in message.body
+  assert '/juniors/welcome?event='+eid in message.body and 'successfully signed in' in message.body and 'Teacher' in message.body and 'Group A' not in message.body and 'Assignments may change' in message.body
   event=await db.get(Event,eid);assert '/juniors/welcome?event='+eid in service.email_html(message,event)
+  assert 'Classroom:' not in service.email_html(message,event)
   assert await db.scalar(select(func.count()).select_from(JuniorAudit).where(JuniorAudit.action=='staff_first_signin_welcome'))==1
   assert not await db.scalar(select(Guest.id).where(Guest.email==user.email))
  sender=AsyncMock(return_value=True)
@@ -81,4 +82,4 @@ def test_staff_email_escapes_content_and_uses_single_guide_and_workspace_links()
  assert 'Count &lt;children&gt; before handover.' in html
  assert html.count('href="'+service.welcome_url(event)+'"')==1
  assert html.count('Open your event workspace')==1
- assert 'staff@example.com' in html and 'Congress II' in html
+ assert 'staff@example.com' in html and 'Congress II' not in html and 'Classroom:' not in html

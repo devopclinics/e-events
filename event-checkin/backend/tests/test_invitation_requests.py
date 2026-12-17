@@ -102,3 +102,16 @@ async def test_approved_worker_runs_without_source_sync(ctx,monkeypatch):
         com=await db.get(Communication,r.communication_id);result=await sender.send_scheduled_communication(e,com,db);assert result==(1,1,0)
         assert (await db.scalar(select(Delivery))).status=='sent'
     transport.assert_awaited_once()
+
+@pytest.mark.asyncio
+async def test_configuration_refreshes_locked_event_before_revision_check(ctx):
+    from sqlalchemy import update
+    from fastapi import HTTPException
+    from app.routers import invitation_requests as router
+    eid,url,public,rev=await setup(ctx)
+    async with _Session() as db:
+        e=await db.get(Event,eid);old=router.config(e);fresh={**old,'title':'Changed by another reviewer'}
+        await db.execute(update(Event).where(Event.id==eid).values(setup_preferences={**(e.setup_preferences or {}),'invitation_requests':fresh}).execution_options(synchronize_session=False))
+        with pytest.raises(HTTPException) as exc:
+            await router.configure(eid,router.Configuration(**old,revision=rev),db,ctx.ids['user_a'])
+        assert exc.value.status_code==409

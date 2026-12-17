@@ -46,7 +46,7 @@ def public_url(e):return '/api/invitation-requests/public/'+str(e.rsvp_token)+'/
 async def admin(event_id,actor,db,write=False):
     await require_guest_manage_access(event_id=event_id,user=actor,db=db)
     if write:await messaging_access(event_id,actor,db,write=True)
-    e=await db.scalar(select(Event).where(Event.id==event_id).with_for_update()) if write else await db.get(Event,event_id)
+    e=await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True)) if write else await db.get(Event,event_id)
     return e
 async def public_event(token,db):
     e=await db.scalar(select(Event).where(Event.rsvp_token==token,Event.status=='active'))

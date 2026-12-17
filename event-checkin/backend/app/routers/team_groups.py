@@ -24,6 +24,7 @@ class Definition(BaseModel):
     name:str=Field(min_length=1,max_length=100)
     domain:Literal['junior','event']='junior'
     kind:Literal['access','classroom','task']='access'
+    linked_access_group_id:str|None=Field(default=None,max_length=36)
     profile:str|None=None
     permissions:list[jp.Permission]|None=None
     scope:Literal['all','assigned']='all'
@@ -74,7 +75,7 @@ async def validate(event,body,cfg):
     if body.domain=='event' and body.kind=='classroom':raise HTTPException(422,'Classroom groups belong in Festio Juniors')
     if body.kind=='classroom':
         if not body.classrooms or not set(body.classrooms).issubset(set(cfg.classrooms or [])):raise HTTPException(422,'Choose configured classrooms')
-        return {'classrooms':list(dict.fromkeys(body.classrooms))}
+        return {'classrooms':list(dict.fromkeys(body.classrooms)), 'linked_access_group_id':body.linked_access_group_id}
     if body.kind=='task':
         if not body.tasks:raise HTTPException(422,'Add at least one task')
         return {'tasks':body.tasks}
@@ -115,7 +116,7 @@ def combined_junior_grant(grants):
     permissions=set().union(*(set(g.get('permissions',[])) if not g.get('read_only') else set(g.get('permissions',[])) & {'roster','reports'} for g in grants))
     return {**jp.entry('volunteer',sorted(permissions)), 'scope':'assigned' if any(g.get('scope')=='assigned' for g in grants) else 'all', 'read_only':not writable,'schema':2,'profile':'combined_groups'}
 
-async def plan(event,body,db):
+async def plan(event,body,db,rooms_override=None):
     group=await db.get(Group,body.id) if body.id else None
     if body.id and (not group or group.event_id!=event.id or group.domain!=body.domain):raise HTTPException(404,'Group not found')
     if group and (group.version!=body.version or group.archived):raise HTTPException(409,'This group changed. Reopen it before saving.')
@@ -160,7 +161,7 @@ async def plan(event,body,db):
             if inherited:raise HTTPException(409,f'{user.name} has inherited administrator access. Keep administrators outside access groups.')
             if eu.guest_service_scoped:raise HTTPException(409,'Scoped Guest Services staff keep their separate access controls')
             if body.domain=='event' and event.junior_program_enabled and after.get('event_role')=='manager' and eu.event_role!='manager':raise HTTPException(409,'Manage Juniors access in Festio Juniors before granting manager access')
-            if body.domain=='junior' and isinstance(after.get('grant'),dict) and after['grant'].get('scope')=='assigned' and not (p and p.classrooms):raise HTTPException(409,f'Assign classrooms to {user.name} before limiting access')
+            if body.domain=='junior' and isinstance(after.get('grant'),dict) and after['grant'].get('scope')=='assigned' and not ((rooms_override or {}).get(eu.id,p.classrooms if p else [])):raise HTTPException(409,f'Assign classrooms to {user.name} before limiting access')
         active=await db.scalar(select(Shift.id).where(Shift.event_id==event.id,Shift.event_user_id==eu.id,Shift.checked_in_at.is_not(None),Shift.checked_out_at.is_(None))) if body.domain=='junior' and body.kind!='task' else None
         if active and current!=after:raise HTTPException(409,'Finish the active shift handover before changing group access or classrooms')
         if body.kind=='classroom' and not after.get('classrooms') and isinstance((cfg.staff or {}).get(user.id),dict) and cfg.staff[user.id].get('scope')=='assigned':raise HTTPException(409,'This person needs an assigned classroom. Update access scope before removing their last classroom.')
@@ -175,11 +176,27 @@ async def plan(event,body,db):
     token=hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()
     return group,cfg,definition,changes,runtime,token
 
+async def reviewed_plan(event,body,db):
+    primary=await plan(event,body,db);linked=None
+    if body.linked_access_group_id and not body.archive:
+        if body.domain!='junior' or body.kind!='classroom':raise HTTPException(422,'Link access groups from a Juniors classroom group only')
+        access=await db.get(Group,body.linked_access_group_id)
+        if not access or access.event_id!=event.id or access.domain!='junior' or access.kind!='access' or access.archived:raise HTTPException(422,'Choose an active Juniors access group from this event')
+        if not body.archive:
+            members=(await db.scalars(select(Member).where(Member.group_id==access.id))).all()
+            linked_body=Change(**{**group_out(access,members),'member_ids':sorted(set(body.member_ids)|{m.event_user_id for m in members})})
+            projected={item['event_user_id']:item['after']['classrooms'] for item in primary[3]}
+            linked=(linked_body,await plan(event,linked_body,db,rooms_override=projected))
+    token=hashlib.sha256(json.dumps([primary[-1],linked[1][-1] if linked else None]).encode()).hexdigest()
+    return primary,linked,token
+
 @router.post('/preview')
 async def preview(event_id:str,body:Change,request:Request,actor=Depends(require_event_member),db=Depends(get_db)):
     event=await context(event_id,body.domain,actor,db,request)
-    _,_,definition,changes,_,token=await plan(event,body,db)
-    return {'preview_token':token,'changes':changes,'definition':definition,'messages_sent':0,'note':'Juniors groups combine permissions, classrooms and tasks. Assigned-classroom scope takes priority; read-only groups do not grant operational writes. Removing a group retains other memberships; removing the last restores direct settings. Tasks already started or completed stay in history. No shifts are created or messages sent.'}
+    primary,linked,token=await reviewed_plan(event,body,db)
+    return {'preview_token':token,'changes':primary[3],'definition':primary[2],
+            'linked_access':{'id':linked[0].id,'name':linked[0].name,'changes':linked[1][3]} if linked else None,
+            'messages_sent':0,'note':'Juniors groups combine permissions, classrooms and tasks. Assigned-classroom scope takes priority; read-only groups do not grant operational writes. Removing a group retains other memberships; removing the last restores direct settings. Linked access adds selected people to the access group; removing a classroom membership or changing the link does not remove access membership. Manage access removals in the access group. No shifts or messages are created.'}
 
 @router.post('/save')
 async def save(event_id:str,body:Change,request:Request,actor=Depends(require_event_member),db=Depends(get_db)):
@@ -189,11 +206,19 @@ async def save(event_id:str,body:Change,request:Request,actor=Depends(require_ev
         if previous:
             if previous.last_request!=body.model_dump(exclude={'preview_token'}):raise HTTPException(409,'Review the changed group before saving.')
             return {'id':previous.id,'version':previous.version,'messages_sent':0,'already_saved':True}
-    group,cfg,definition,changes,runtime,token=await plan(event,body,db)
+    primary,linked,token=await reviewed_plan(event,body,db)
     if not body.preview_token or body.preview_token!=token:raise HTTPException(409,'The group or a member changed. Review the latest changes before saving.')
+    result=await apply_group(event,body,actor,db,primary,reviewed_token=token)
+    if linked:
+        await apply_group(event,linked[0],actor,db,linked[1])
+    await db.commit()
+    return result
+
+async def apply_group(event,body,actor,db,planned,reviewed_token=None):
+    group,cfg,definition,changes,runtime,token=planned
     if not group:
         group=Group(id=str(uuid.uuid4()),event_id=event.id,domain=body.domain,kind=body.kind,name=body.name,definition=definition,version=0);db.add(group)
-    group.name=body.name;group.definition=definition;group.last_preview_token=token;group.last_request=body.model_dump(exclude={'preview_token'});group.version+=1;group.archived=body.archive;group.updated_at=datetime.utcnow()
+    group.name=body.name;group.definition=definition;group.last_preview_token=reviewed_token or token;group.last_request=body.model_dump(exclude={'preview_token'});group.version+=1;group.archived=body.archive;group.updated_at=datetime.utcnow()
     await db.flush()
     for eu,user,p,membership,item in runtime:
         remove=item['action']=='remove'
@@ -235,7 +260,6 @@ async def save(event_id:str,body:Change,request:Request,actor=Depends(require_ev
 
         if remove:await db.delete(membership)
     db.add(JuniorAudit(event_id=event.id,actor_id=actor.id,action='team_group_saved',detail={'group_id':group.id,'domain':body.domain,'version':group.version,'changes':changes,'messages_sent':0}))
-    await db.commit()
     return {'id':group.id,'version':group.version,'updated':len(changes),'messages_sent':0}
 
 async def require_custom(db,event_id,event_user_ids,domain,kind):

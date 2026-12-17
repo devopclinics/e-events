@@ -200,3 +200,38 @@ async def test_multiple_task_groups_keep_independent_work(ctx):
     ctx.login((await users(ids))[0]);mine=(await ctx.client.get(url+'/mine')).json();assert len(mine['groups'])==2 and len(mine['tasks'])==3
     ctx.login(ctx.ids['user_a']);a.update(id=g['id'],version=g['version'],archive=True);await save(ctx,url,a)
     ctx.login((await users(ids))[0]);assert len((await ctx.client.get(url+'/mine')).json()['tasks'])==2
+
+@pytest.mark.asyncio
+async def test_classroom_link_adds_access_atomically_and_keeps_independent_membership(ctx):
+    url,root,ids=await fixture(ctx)
+    a,_=await save(ctx,url,group([],name='Teachers',profile='classroom_staff'))
+    # Starting without classrooms must still allow an assigned-room grant in this transaction.
+    async with _Session() as db:
+        p=await db.get(Profile,ids[0]);p.classrooms=[];await db.commit()
+    body=group([ids[0]],kind='classroom',classrooms=['Group B'],linked_access_group_id=a['id'])
+    g,review=await save(ctx,url,body)
+    assert review['linked_access']['name']=='Teachers'
+    assert review['linked_access']['changes'][0]['after']['grant']['scope']=='assigned'
+    async with _Session() as db:
+        p=await db.get(Profile,ids[0]);eu=await db.get(EventUser,ids[0]);cfg=await db.get(JuniorConfig,ctx.ids['event_a'])
+        assert p.classrooms==['Group B'] and cfg.staff[eu.user_id]['permissions']==['attention','movements','roster']
+        assert await db.scalar(select(func.count(Member.id)).where(Member.event_user_id==ids[0]))==2
+        assert await db.scalar(select(func.count(Message.id)))==0
+    # Exact retry must not create extra memberships.
+    r=await ctx.client.post(url+'/save',json={**body,'preview_token':review['preview_token']});assert r.status_code==200 and r.json()['already_saved']
+    # Removing the link does not revoke independently controlled access.
+    body.update(id=g['id'],version=g['version'],linked_access_group_id=None)
+    await save(ctx,url,body)
+    async with _Session() as db:assert await db.scalar(select(func.count(Member.id)).where(Member.event_user_id==ids[0]))==2
+
+@pytest.mark.asyncio
+async def test_linked_access_rejects_stale_preview_and_invalid_target_without_partial_rooms(ctx):
+    url,root,ids=await fixture(ctx)
+    a,_=await save(ctx,url,group([],name='Teachers',profile='classroom_staff'))
+    body=group(ids,kind='classroom',classrooms=['Group B'],linked_access_group_id=a['id'])
+    review=(await ctx.client.post(url+'/preview',json=body)).json()
+    await save(ctx,url,group([],id=a['id'],version=a['version'],name='Teachers',profile='viewer',scope='all',read_only=True))
+    assert (await ctx.client.post(url+'/save',json={**body,'preview_token':review['preview_token']})).status_code==409
+    async with _Session() as db:assert (await db.get(Profile,ids[0])).classrooms==['Group A']
+    for target in ['missing', (await save(ctx,url,group([],name='Tasks',kind='task',tasks=['Check supplies'])))[0]['id']]:
+        assert (await ctx.client.post(url+'/preview',json={**body,'linked_access_group_id':target})).status_code==422

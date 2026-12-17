@@ -3507,3 +3507,30 @@ class EventTeamGroupMember(Base):
     baseline: Mapped[dict] = mapped_column(JSON, default=dict)
     applied: Mapped[dict] = mapped_column(JSON, default=dict)
     task_ids: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class GuestParentContact(Base):
+    """Optional adult-invitee parent contact, never a Guest or an RSVP."""
+    __tablename__ = 'guest_parent_contacts'
+    guest_id: Mapped[str] = mapped_column(ForeignKey('guests.id', ondelete='CASCADE'), primary_key=True)
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    name: Mapped[str] = mapped_column(String(255), default='')
+    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    sms_permission: Mapped[bool] = mapped_column(Boolean, default=False)
+    invitee_permission: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    source: Mapped[str] = mapped_column(String(30), default='manual')
+    updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class GuestParentContactAudit(Base):
+    __tablename__ = 'guest_parent_contact_audits'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    guest_id: Mapped[str] = mapped_column(ForeignKey('guests.id', ondelete='CASCADE'), index=True)
+    actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source: Mapped[str] = mapped_column(String(30))
+    before: Mapped[dict] = mapped_column(JSON, default=dict)
+    after: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

@@ -20,7 +20,14 @@ from services.outbound_safety import recipient_allowed
 logger=logging.getLogger(__name__)
 
 async def access(event_id,actor,db,audience,write=False):
- if audience=='phone_list':
+ if audience in ('phone_list','parent_reminder'):
+  if audience=='parent_reminder':
+   from ..auth import require_guest_view_access,_org_role
+   await require_guest_view_access(event_id=event_id,user=actor,db=db)
+   parent_event=await db.get(Event,event_id)
+   if not actor.is_platform_superadmin and await _org_role(actor,parent_event.org_id,db) not in ('owner','admin'):
+    eu=await db.scalar(select(EventUser).where(EventUser.event_id==event_id,EventUser.user_id==actor.id))
+    if eu and eu.feature_permissions is not None and eu.feature_permissions.get('guests') not in ('view','manage'):raise HTTPException(403,'Guest list access is required for parent registration reminders')
   from .phone_list_messaging import access as phone_access
   return await phone_access(event_id,actor,db,write=write)
  from ..routers.junior import access as junior_access
@@ -38,6 +45,9 @@ async def targets(event,audience,db,child_id=None):
   if not child or child.event_id!=event.id:raise HTTPException(404,'Child not found in this event')
   if not await shared.refresh_child(event,child,db):raise HTTPException(409,'This child is no longer an active junior in this event')
  result={}
+ if audience=='parent_reminder':
+  from .parent_reminders import audience as parent_audience
+  return (await parent_audience(event,db))[0]
  if audience=='uploaded':return result
  if audience=='parent':
   rows=(await db.execute(select(JuniorContact,JuniorChild).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(JuniorChild.event_id==event.id,JuniorChild.retired_at.is_(None),*([JuniorChild.id==child_id] if child_id else [])).order_by(JuniorContact.id))).all()
@@ -98,7 +108,11 @@ async def plan(event,body,db,providers=True):
  if await event_communications_blocked(event,db):raise HTTPException(409,'Event communications are blocked')
  child_id=getattr(body,'child_id',None)
  issues=[];duplicates=0
- if body.audience=='phone_list':
+ if body.audience=='parent_reminder':
+  from .parent_reminders import audience as parent_audience
+  if body.channels!=['sms'] or child_id:raise HTTPException(400,'Parent registration reminders support SMS only')
+  all_targets,issues=await parent_audience(event,db)
+ elif body.audience=='phone_list':
   from .phone_lists import parse
   if child_id or 'email' in body.channels:raise HTTPException(400,'Uploaded phone lists support SMS and WhatsApp only')
   if not body.phone_permission_confirmed:raise HTTPException(400,'Confirm permission to message these phone numbers')
@@ -142,12 +156,14 @@ async def plan(event,body,db,providers=True):
     if not params[key].strip() or len(params[key])>300:raise HTTPException(400,'Fill WhatsApp variable within 300 characters: '+key)
    text=render(approved.body,params)
   else:text=render(body.body,context)
+  if body.audience=='parent_reminder' and len(messaging._brand_sms(text))>1500:raise HTTPException(422,'A combined parent SMS exceeds 1,500 characters. Shorten the wording or correct shared parent numbers.')
   deliveries.append({'channel':channel,'recipient':destination,'recipient_name':names[:255],'body':text,'subject':body.subject,
     'context':{'target_ids':sorted(p['id'] for p in people),'whatsapp_ref':ref(approved) if channel=='whatsapp' else None,'whatsapp_keys':list(approved.variables or []) if channel=='whatsapp' else [],'whatsapp_params':params}})
   if body.audience=='phone_list':
    deliveries[-1]['context']['uploaded_target']=people[0]
    if not getattr(body,'sms_include_prefix',True):deliveries[-1]['context']['sms_include_prefix']=False
    if not getattr(body,'sms_include_footer',True):deliveries[-1]['context']['sms_include_footer']=False
+  if body.audience=='parent_reminder':deliveries[-1]['context']['parent_snapshot']={p['id']:{'children':p['children'],'contact_ids':p['contact_ids'],'name':p['name']} for p in people}
   if child_id:deliveries[-1]['context']['child_id']=child_id
  value={'audience':body.audience,'scope':body.scope,'target_ids':ids,'deliveries':deliveries,'skipped':skipped,'channels':sorted(set(body.channels))}
  if body.audience=='phone_list':value['duplicates_removed']=duplicates
@@ -156,7 +172,7 @@ async def plan(event,body,db,providers=True):
 
 def public_plan(value,fingerprint):
  return {'duplicates_removed':value.get('duplicates_removed',0),'preview_token':fingerprint,'audience':value['audience'],'scope':value['scope'],'people_count':len(value['target_ids']),'delivery_count':len(value['deliveries']),'skipped':value['skipped'],
-  'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True),include_prefix=row['context'].get('sms_include_prefix',True))} if value['audience']=='phone_list' and row['channel']=='sms' else {})} for row in value['deliveries']]}
+  'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True),include_prefix=row['context'].get('sms_include_prefix',True))} if value['audience'] in ('phone_list','parent_reminder') and row['channel']=='sms' else {})} for row in value['deliveries']]}
 
 async def transport(row):
  if row.channel=='email':
@@ -178,7 +194,7 @@ async def deliver(identity,sessions=None,sender=None):
   row=await db.scalar(select(Delivery).where(Delivery.id==identity).with_for_update(skip_locked=True).execution_options(populate_existing=True))
   if not row or row.status!='queued':return
   reason=None
-  if not event or (row.audience!='phone_list' and not event.junior_program_enabled):reason='Juniors is no longer enabled'
+  if not event or (row.audience not in ('phone_list','parent_reminder') and not event.junior_program_enabled):reason='Juniors is no longer enabled'
   elif is_practice(event):reason='Practice events never send'
   elif row.created_at<datetime.utcnow()-timedelta(hours=1):reason='Announcement expired; review and send a current message'
   actor=await db.get(User,row.actor_id)
@@ -193,6 +209,7 @@ async def deliver(identity,sessions=None,sender=None):
    for id in row.context['target_ids']:
     target=current.get(id)
     if not target:reason='Recipient is no longer in this audience';break
+    if row.audience=='parent_reminder' and row.context.get('parent_snapshot',{}).get(id)!={k:target[k] for k in ('children','contact_ids','name')}:reason='Invitee registration or parent permissions changed. Review a fresh message.';break
     address=target['email'] if row.channel=='email' else target['phone']
     if (address or '').lower()!=row.recipient.lower():reason='Recipient contact changed';break
     reason=await blocker(event,target,row.channel,db,providers=sender is transport)

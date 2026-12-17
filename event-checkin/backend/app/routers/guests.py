@@ -409,6 +409,10 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
             groups_created += 1
         return key
 
+    want_parent=bool(fields & {'parent_name','parent_phone','parent_sms_permission','invitee_agrees_to_parent_contact'})
+    parent_rows=[]
+    ambiguous_parent_rows=0
+    invalid_guest_ids=0
     pending_groups: list[tuple["Guest", str]] = []  # (guest, group key) resolved post-flush
     tt_by_name: dict[str, str] = {}
     if want_ticket:
@@ -507,15 +511,25 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
         # NOT part of the key: spreadsheet re-syncs that change/add an email used
         # to create duplicate guests (count inflation). Email is treated as a
         # backfill field instead. (ported from prod)
-        existing = (await db.execute(
-            select(Guest).where(
-                Guest.event_id == event_id,
-                func.lower(Guest.first_name) == first.lower(),
-                func.lower(Guest.last_name) == last.lower(),
-            )
-        )).scalars().first()
-        if existing is None:
-            existing = await imported_guest_alias(db, event_id, first, last, normalized_phone)
+        matched_alias=False
+        imported_id=(row.get('guest_id') or '').strip() if want_parent else ''
+        if imported_id:
+            existing=await db.scalar(select(Guest).where(Guest.event_id==event_id,Guest.id==imported_id))
+            if not existing:
+                invalid_guest_ids+=1
+                skipped+=1
+                continue
+        else:
+            existing = (await db.execute(
+                select(Guest).where(
+                    Guest.event_id == event_id,
+                    func.lower(Guest.first_name) == first.lower(),
+                    func.lower(Guest.last_name) == last.lower(),
+                )
+            )).scalars().first()
+            if existing is None:
+                existing = await imported_guest_alias(db, event_id, first, last, normalized_phone)
+                matched_alias=bool(existing)
         if existing:
             if not existing.gender:
                 existing.gender = normalize_gender(row.get("gender"))
@@ -537,6 +551,11 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
                 pending_tags.append((existing, row_tag_keys))
             if row_group_key and not existing.assigned_table_group_id:
                 pending_groups.append((existing, row_group_key))
+            if want_parent:
+                # Ambiguous duplicate names cannot safely identify an adult's parent.
+                matches=await db.scalar(select(func.count(Guest.id)).where(Guest.event_id==event_id,func.lower(Guest.first_name)==first.lower(),func.lower(Guest.last_name)==last.lower()))
+                if imported_id or matched_alias or matches==1:parent_rows.append((existing,row))
+                elif any(k in row for k in ('parent_name','parent_phone','parent_sms_permission','invitee_agrees_to_parent_contact')):ambiguous_parent_rows+=1
             skipped += 1
             continue
 
@@ -558,6 +577,7 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
             **ship,
         )
         db.add(g)
+        if want_parent:parent_rows.append((g,row))
         if source_sync:
             source_new_guests.append(g)
         added += 1
@@ -595,6 +615,12 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
                 guest.assigned_table_group_id = gid
                 groups_assigned += 1
 
+    parent_result={}
+    if parent_rows:
+        from ..services.parent_reminders import sync_rows as sync_parent_rows
+        await db.flush()
+        parent_result={k:v for k,v in (await sync_parent_rows(db,event_id,parent_rows)).items() if v}
+
     if source_sync and event and event.source_auto_invite_sms and source_new_guests:
         from ..services.source_invitations import queue_new_contacts
         await db.flush()
@@ -607,7 +633,9 @@ async def _process_csv(text: str, event_id: str, db: AsyncSession, *, dry_run: b
             from ..services.marketing_client import capture_event_outcome
             await capture_event_outcome(db, event, "guest_imported", event.id, use_case="guest_list")
         await db.commit()
-    result = {"added": added, "skipped": skipped}
+    result = {"added": added, "skipped": skipped, **parent_result}
+    if ambiguous_parent_rows:result["ambiguous_parent_rows"]=ambiguous_parent_rows
+    if invalid_guest_ids:result["invalid_guest_ids"]=invalid_guest_ids
     if backfilled_phones:
         result["backfilled_phones"] = backfilled_phones
     if invalid_phones:
@@ -650,6 +678,12 @@ def import_warning_summary(result: dict) -> str | None:
         parts.append(result["cap_note"])
     if result.get("unknown_ticket_types"):
         parts.append("Unknown ticket types ignored: " + ", ".join(result["unknown_ticket_types"]))
+    if result.get("invalid_guest_ids"):
+        parts.append(f"{result['invalid_guest_ids']} row(s) skipped because guest_id does not belong to this event")
+    if result.get("ambiguous_parent_rows"):
+        parts.append(f"{result['ambiguous_parent_rows']} parent row(s) need an exact invitee match; use the parent contact CSV with guest IDs")
+    if result.get("invalid_parent_phones"):
+        parts.append(f"{result['invalid_parent_phones']} parent phone(s) invalid; parent messaging disabled for those rows")
     if result.get("invalid_phones"):
         parts.append(f"{result['invalid_phones']} phone(s) had an invalid format and were left blank")
     return " · ".join(parts) or None

@@ -9,6 +9,7 @@ from .config import settings
 from .engagement_config import engagement_settings
 from .routers import organization_invoices, invoice_library, support_whatsapp, event_forms, prospect_webhooks, guest_sheets, media_library, quick_invites
 from .services import quick_invite_outbox
+from .routers import parent_reminders
 from .routers import guest_services, events, guests, scanner, dashboard, seating, menu, logistics, registry, speakers, partners, reminders, scheduled_communications, access, trials, demo, classify, messaging, meta_whatsapp, resend_webhooks, templates as templates_router, self_checkin, experience, tasks, public_sites, donations, live_content, conference_center
 from .routers import auth as auth_router
 from .routers import invite as invite_router
@@ -293,6 +294,7 @@ app.include_router(event_forms.router, prefix="/api/events", tags=["event-forms"
 app.include_router(experience.router,  prefix="/api/events", tags=["experience"])
 app.include_router(inbound_email_automations_router.router, prefix="/api/events", tags=["inbound-email-automations"])
 app.include_router(guest_sheets.router, prefix="/api", tags=["shared-guest-sheet"])
+app.include_router(parent_reminders.router, prefix="/api/events", tags=["parent-reminders"])
 app.include_router(guests.router,      prefix="/api/events", tags=["guests"])
 app.include_router(guest_services.router, prefix="/api/events", tags=["guest-services"])
 from .routers import team_groups

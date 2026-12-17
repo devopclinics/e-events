@@ -21,7 +21,7 @@ MODULES = {'dashboard':'overview','guests':'guests','scanner':'scanner','classif
     'live_content':'conference','engagement':'live','access':'access','logistics':'logistics',
     'registry':'registry','speakers':'speakers','partners':'partners','reminders':'reminders',
     'scheduled_communications':'messages','festiome':'festiome','guest_services':'guestservices',
-    'tasks':'tasks','experience':'experience','messaging':'messages','templates':'design',
+    'tasks':'tasks','experience':'experience','messaging':'messages','parent_reminders':'messages','templates':'design',
     'design_proxy':'design','public_sites':'website','donations':'donations'}
 
 def validate_policy(value):

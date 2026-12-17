@@ -58,7 +58,8 @@ export default function WelcomeLanding({ event, title, dateLabel, timeLabel, ven
   const colors = flyer ? {primary:'#183f32',accent:'#d9ae62',background:'#fff6df',surface:'#fffaf0',text:'#183f32',...(designTheme?.colors || {})} : learning ? {primary:'#0a1a24',accent:'#69e4cd',background:'#e9f3ef',surface:'#ffffff',text:'#102d37'} : (designTheme?.colors || {})
   const heroStyle = sectionStyle(settings, 'hero')
   const style = { ...welcomeColors(colors), ...(heroStyle.background ? {'--rw-custom-hero-bg':heroStyle.background,'--rw-custom-hero-ink':heroStyle.color} : {}), '--rw-heading-font': flyer ? 'Georgia,serif' : learning ? 'system-ui,sans-serif' : (FONTS[designTheme?.font_pairing] || 'Georgia,serif') }
-  const registerLabel = event.external_registration_url ? 'Register with organizer ↗' : returningGuest ? 'View my RSVP →' : flyer && event.invite_mode === 'closed' ? 'Find your invitation' : learning ? 'Register free' : 'Register / RSVP Now →'
+  const waitlistFull = event.rsvp_waitlist_enabled && event.rsvp_capacity != null && event.rsvp_count >= event.rsvp_capacity
+  const registerLabel = waitlistFull ? 'Join the waiting list' : event.external_registration_url ? 'Register with organizer ↗' : returningGuest ? 'View my RSVP →' : flyer && event.invite_mode === 'closed' ? 'Find your invitation' : learning ? 'Register free' : 'Register / RSVP Now →'
   const showAbout = config.about?.show !== false
   const showVenue = config.details?.showVenue !== false && venue
   const showHotel = config.details?.showHotel !== false && hotelUrl
@@ -115,7 +116,7 @@ export default function WelcomeLanding({ event, title, dateLabel, timeLabel, ven
 
         </>}
       </main><footer className="rw-footer">{flyer && <a className="rw-festio-footnote" href="https://festio.events/create-invitation" target="_blank" rel="noopener noreferrer">Create your free event with Festio ↗</a>}{title} · Powered by Festio <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy</a> <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a></footer>
-      {screen !== 'register' && <nav className="rw-mobile-actions" aria-label="Registration actions"><button className="rw-btn rw-outline" onClick={() => returningGuest ? navigate('register') : setRecover(true)}>My GuestHub</button><button className="rw-btn rw-gold" onClick={() => navigate('register')}>{returningGuest ? 'My RSVP →' : 'Register →'}</button></nav>}
+      {screen !== 'register' && <nav className="rw-mobile-actions" aria-label="Registration actions"><button className="rw-btn rw-outline" onClick={() => returningGuest ? navigate('register') : setRecover(true)}>My GuestHub</button><button className="rw-btn rw-gold" onClick={() => navigate('register')}>{returningGuest ? 'My RSVP →' : waitlistFull ? 'Join the waiting list →' : 'Register →'}</button></nav>}
     </div>
     <dialog ref={dialog} onCancel={() => setRecover(false)} aria-labelledby="rw-dialog-title">
       <div className="rw-dialog-head"><h2 id="rw-dialog-title">Open your GuestHub</h2><button className="rw-close" aria-label="Close GuestHub dialog" onClick={() => setRecover(false)}>×</button></div>

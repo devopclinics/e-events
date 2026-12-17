@@ -32,6 +32,11 @@ document.querySelectorAll('[data-registration-availability]').forEach(counter=>{
  const endpoint=counter.dataset.registrationAvailability;
  if(!/^\/api\/invite\/link\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/availability$/i.test(endpoint))return;
  const fallback=counter.textContent;let loading=false;
+ const requestLinks=[...document.querySelectorAll('[data-invitation-request]')].map(link=>({link,label:link.textContent}));
+ const banner=document.querySelector('.request-invitation-banner');
+ const bannerTitle=banner?.querySelector('strong'),bannerCopy=banner?.querySelector('p');
+ const originalTitle=bannerTitle?.textContent,originalCopy=bannerCopy?.textContent;
+
  async function refreshAvailability(){
   if(loading||document.visibilityState==='hidden')return;
   loading=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);
@@ -41,8 +46,12 @@ document.querySelectorAll('[data-registration-availability]').forEach(counter=>{
    const data=await response.json();
    if(!Number.isInteger(data.confirmed)||data.confirmed<0||typeof data.registration_open!=='boolean')throw new Error('Invalid counts');
    if(data.capacity!==null&&(!Number.isInteger(data.capacity)||data.capacity<0||data.remaining!==Math.max(0,data.capacity-data.confirmed)))throw new Error('Invalid capacity');
+   const waiting=data.waitlist_enabled===true&&data.registration_open&&data.capacity!==null&&data.remaining===0;
+   requestLinks.forEach(({link,label})=>{link.textContent=waiting?'Join the waiting list':label});
+   if(bannerTitle)bannerTitle.textContent=waiting?'All confirmed places are taken':originalTitle;
+   if(bannerCopy)bannerCopy.textContent=waiting?'Join the waiting list. Requests are reviewed by the event team; a place is not guaranteed.':originalCopy;
    const headline=document.createElement('strong');const detail=document.createElement('span');
-   headline.textContent=!data.registration_open?'Registration is closed':data.capacity===null?'Registration is open':data.remaining===0?'All places are confirmed':`${data.remaining} ${data.remaining===1?'place':'places'} remaining`;
+   headline.textContent=!data.registration_open?'Registration is closed':data.capacity===null?'Registration is open':data.remaining===0?(waiting?'Join the waiting list':'All places are confirmed'):`${data.remaining} ${data.remaining===1?'place':'places'} remaining`;
    detail.textContent=data.capacity===null?`${data.confirmed} confirmed registrations`:`${data.confirmed} of ${data.capacity} places confirmed`;
    if(counter.textContent!==headline.textContent+detail.textContent)counter.replaceChildren(headline,detail);counter.classList.add('has-live-availability');
   }catch(_){if(counter.textContent!==fallback)counter.textContent=fallback;counter.classList.remove('has-live-availability')}

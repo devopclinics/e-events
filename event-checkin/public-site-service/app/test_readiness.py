@@ -78,3 +78,9 @@ def test_request_invitation_banner_sits_immediately_above_footer():
     footer=html.index('<footer',banner)
     assert banner>html.index('</main>')
     assert html[html.index('</section>',banner)+len('</section>'):footer].strip()==''
+
+
+def test_waiting_list_ctas_follow_confirmed_capacity_and_restore_when_a_place_opens():
+    assert "data.waitlist_enabled===true&&data.registration_open" in JS
+    assert "link.textContent=waiting?'Join the waiting list':label" in JS
+    assert 'a place is not guaranteed' in JS

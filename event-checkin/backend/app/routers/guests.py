@@ -1477,6 +1477,10 @@ async def _promote_from_waitlist(
     default, or a specific `guest` for staff-initiated manual promotion. Called
     whenever a confirmed/pending guest frees a spot (self-decline, staff reject,
     delete) so the queue actually drains. Caller commits; does not commit itself."""
+    from ..services.capacity_waitlist import enabled,full
+    if enabled(event):
+        event=await db.scalar(select(Event).where(Event.id==event.id).with_for_update().execution_options(populate_existing=True))
+        if await full(db,event):return None
     if guest is None:
         if event.rsvp_capacity is None:
             return None
@@ -2848,6 +2852,10 @@ async def promote_from_waitlist(event_id: str, guest_id: str, background_tasks: 
         raise HTTPException(404, "Guest not found")
     if guest.rsvp_status != "waitlisted":
         raise HTTPException(409, "Guest is not on the waitlist")
+    from ..services.capacity_waitlist import enabled,full
+    if enabled(event):
+        event=await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True))
+        if await full(db,event):raise HTTPException(409,'All confirmed places are taken. The guest remains on the waiting list.')
     promoted = await _promote_from_waitlist(background_tasks, event, db, guest=guest)
     await db.commit()
     return {"ok": True, "rsvp_status": promoted.rsvp_status if promoted else guest.rsvp_status}

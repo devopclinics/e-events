@@ -25,7 +25,7 @@ async def test_request_is_separate_private_and_deduplicated(ctx):
     eid,url,public,revision=await setup(ctx)
     async with _Session() as db:before=await db.scalar(select(func.count()).select_from(Guest))
     assert (await ctx.client.post(public,json=body(revision))).status_code==200
-    assert (await ctx.client.post(public,json=body(revision,'(832) 555-0123'))).json()=={'received':True}
+    assert (await ctx.client.post(public,json=body(revision,'(832) 555-0123'))).json()['received'] is True
     async with _Session() as db:
         assert await db.scalar(select(func.count()).select_from(Guest))==before
         assert await db.scalar(select(func.count()).select_from(Application))==1

@@ -55,6 +55,8 @@ async def _guest_by_token(qr_token: str, db: AsyncSession) -> tuple[Guest, Event
     if not guest:
         raise HTTPException(404, "Guest ticket not found")
     event = await db.get(Event, guest.event_id)
+    from ..services.capacity_waitlist import enabled
+    if event and enabled(event) and guest.rsvp_status=='waitlisted':raise HTTPException(403,'Waiting-list registration does not include an admission pass')
     from ..services.public_event_policy import require_safe_event_communications
     await require_safe_event_communications(event, db)
     if not event:
@@ -554,6 +556,8 @@ async def view_ticket(qr_token: str, db: AsyncSession = Depends(get_db)):
         return TicketView(status="invalid")
 
     event = await db.get(Event, guest.event_id)
+    from ..services.capacity_waitlist import enabled
+    if event and enabled(event) and guest.rsvp_status=='waitlisted':return TicketView(status='invalid')
     from ..services.public_event_policy import require_safe_event_communications
     await require_safe_event_communications(event, db)
     event_brief = EventBrief(
@@ -1231,6 +1235,9 @@ async def perform_admission(guest, event, background_tasks, db, *, commit=True, 
         return ScanResult(status="group_pass_required", message="Shared group QR: scan this pass in the scanner and confirm how many people are entering.")
     if event:
         messaging.set_event_context(event.id)
+    from ..services.capacity_waitlist import enabled
+    if event and enabled(event) and guest.rsvp_status=='waitlisted':
+        return ScanResult(status='denied',message='This guest is on the waiting list. A confirmed place is required before admission.',guest=GuestOut.model_validate(guest))
     if guest.rsvp_status == "declined":
         return ScanResult(
             status="denied",

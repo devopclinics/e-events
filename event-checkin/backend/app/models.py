@@ -3548,6 +3548,7 @@ class InvitationRequest(Base):
     phone: Mapped[str] = mapped_column(String(30))
     answers: Mapped[dict] = mapped_column(JSON, default=dict)
     questions: Mapped[list] = mapped_column(JSON, default=list)
+    intake_mode: Mapped[str] = mapped_column(String(20), default='invitation', server_default='invitation')
     sms_permission: Mapped[bool] = mapped_column(Boolean, default=False)
     adult_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(20), default='pending', index=True)

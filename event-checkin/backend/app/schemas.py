@@ -2988,6 +2988,7 @@ class InvitePageOut(BaseModel):
     rsvp_invitee_phone_required: bool = False
     rsvp_allow_duplicate_emails: bool = False
     rsvp_capacity: Optional[int]
+    rsvp_waitlist_enabled: bool = False
     invite_cover_image: Optional[str] = None
     logo_url: Optional[str] = None
     invite_mode: str = "open"

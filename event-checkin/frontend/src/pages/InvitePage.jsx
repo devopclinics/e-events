@@ -1208,7 +1208,7 @@ function WaitlistedView({ confirm }) {
       <div className="text-2xl font-extrabold text-slate-950">Thanks, {confirm.first_name}.</div>
       <div className="mt-2 text-sm leading-relaxed text-slate-600">{confirm.message}</div>
       <div className="mt-4 text-sm font-semibold text-amber-800">
-        You're on the waitlist — we'll email you the moment a spot opens up.
+        You're on the waiting list. A place is not guaranteed. We’ll notify you if a place becomes available.
       </div>
     </div>
   )
@@ -1232,6 +1232,7 @@ function DeclinedView({ confirm }) {
 
 function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = {} }) {
   const t = THEMES[theme] || THEMES.default
+  const joiningWaitlist = event.rsvp_waitlist_enabled && event.rsvp_capacity != null && event.rsvp_count >= event.rsvp_capacity && prefill.rsvp_status !== 'confirmed'
   const [form, setForm] = useState({
     first_name: prefill.first_name || '',
     last_name: prefill.last_name || '',
@@ -1290,8 +1291,8 @@ function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = 
   return (
     <div className="gh-panel space-y-5">
       <div>
-        <h2 className="text-2xl font-extrabold text-slate-950">Will you be attending?</h2>
-        <p className="mt-2 text-sm leading-relaxed text-slate-500">Confirm your spot or let the host know you can't make it.</p>
+        <h2 className="text-2xl font-extrabold text-slate-950">{joiningWaitlist ? 'Join the waiting list' : 'Will you be attending?'}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-slate-500">{joiningWaitlist ? 'All confirmed places are taken. Complete your details to join the waiting list. A place is not guaranteed.' : "Confirm your spot or let the host know you can't make it."}</p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -1356,7 +1357,7 @@ function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = 
           className="gh-cta w-full"
           style={tone?.accent ? { background: tone.accent } : undefined}
         >
-          {loading === 'confirmed' ? 'Confirming...' : 'Confirm My RSVP'}
+          {loading === 'confirmed' ? 'Submitting...' : joiningWaitlist ? 'Join the waiting list' : 'Confirm My RSVP'}
         </PrimaryButton>
         <button
           type="button"
@@ -3642,7 +3643,7 @@ export default function InvitePage() {
     return <PublicProgrammeEntry event={event} />
   }
   const primaryTarget = hasGuestHub ? 'guest-hub' : paidTicketsAvailable ? 'tickets' : 'rsvp'
-  const primaryLabel = hasGuestHub ? 'Open FestioHub' : paidTicketsAvailable ? 'Get Tickets' : 'Confirm My RSVP'
+  const primaryLabel = hasGuestHub ? 'Open FestioHub' : paidTicketsAvailable ? 'Get Tickets' : event.rsvp_waitlist_enabled && atCapacity ? 'Join the waiting list' : 'Confirm My RSVP'
 
   let rsvpPanel
   if (confirmed) {

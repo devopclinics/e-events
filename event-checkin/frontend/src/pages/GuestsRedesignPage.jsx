@@ -245,7 +245,7 @@ export function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onAppro
   const [query, setQuery] = useState('')
   const [activeChips, setActiveChips] = useState(() => new Set())
   const [registrationParams,setRegistrationParams]=useSearchParams()
-  const allowedRegistrationStatuses=['confirmed','invited','pending','declined']
+  const allowedRegistrationStatuses=['confirmed','invited','pending','declined','waitlisted']
   const registrationStatus=allowedRegistrationStatuses.includes(registrationParams.get('view'))?registrationParams.get('view'):'all'
   const registrationCounts=guests.reduce((counts,guest)=>{const key=guest.rsvp.toLowerCase();counts[key]=(counts[key]||0)+1;return counts},{})
   const [selected, setSelected] = useState(() => new Set())
@@ -361,7 +361,7 @@ export function GuestsTab({ notify, onView, onEdit, onRemove, onUnadmit, onAppro
         </select>
       </div>
 
-      <section className="gr-registration-filter" aria-label="Registration status"><div><h3>Registration status</h3><p>Registered means RSVP confirmed. An invitation or delivered message does not complete registration.</p></div><div className="gr-registration-pills">{[['all','All guests',guests.length],['confirmed','Registered / Confirmed',registrationCounts.confirmed||0],['invited','Invited · not registered',registrationCounts.invited||0],['pending','Awaiting approval',registrationCounts.pending||0],['declined','Declined',registrationCounts.declined||0]].map(([status,label,count])=><button type="button" key={status} aria-pressed={registrationStatus===status} onClick={()=>{const next=new URLSearchParams(registrationParams);if(status==='all')next.delete('view');else next.set('view',status);setRegistrationParams(next);setSelected(new Set());setPage(1)}}>{label}<span>{count}</span></button>)}</div><p role="status" className="gr-registration-result">{registrationStatus==='confirmed'?`${filtered.length} registered attendees shown`:`${filtered.length} guests shown`}</p></section>
+      <section className="gr-registration-filter" aria-label="Registration status"><div><h3>Registration status</h3><p>Registered means RSVP confirmed. An invitation or delivered message does not complete registration.</p></div><div className="gr-registration-pills">{[['all','All guests',guests.length],['confirmed','Registered / Confirmed',registrationCounts.confirmed||0],['invited','Invited · not registered',registrationCounts.invited||0],['pending','Awaiting approval',registrationCounts.pending||0],['declined','Declined',registrationCounts.declined||0],['waitlisted','Waiting list',registrationCounts.waitlisted||0]].map(([status,label,count])=><button type="button" key={status} aria-pressed={registrationStatus===status} onClick={()=>{const next=new URLSearchParams(registrationParams);if(status==='all')next.delete('view');else next.set('view',status);setRegistrationParams(next);setSelected(new Set());setPage(1)}}>{label}<span>{count}</span></button>)}</div><p role="status" className="gr-registration-result">{registrationStatus==='confirmed'?`${filtered.length} registered attendees shown`:`${filtered.length} guests shown`}</p></section>
       <div className="gr-chip-row">
         {FILTER_CHIPS.map((c) => (
           <button

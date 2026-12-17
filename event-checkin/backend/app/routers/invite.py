@@ -229,7 +229,8 @@ async def _invite_page_out(event: Event, db: AsyncSession) -> InvitePageOut:
         .where(RSVPQuestion.event_id == event.id)
         .order_by(RSVPQuestion.sort_order)
     )).scalars().all()
-    count = await _rsvp_count(event.id, db)
+    from ..services.capacity_waitlist import confirmed_count,enabled
+    count = await confirmed_count(db,event) if event.invite_mode=='closed' else await _rsvp_count(event.id, db)
     from ..services.registration_requirements import public_acknowledgements
     return InvitePageOut(
         registration_requirements=public_acknowledgements(event),
@@ -269,6 +270,7 @@ async def _invite_page_out(event: Event, db: AsyncSession) -> InvitePageOut:
         rsvp_collect_email=event.rsvp_collect_email,
         rsvp_allow_duplicate_emails=event.rsvp_allow_duplicate_emails,
         rsvp_capacity=event.rsvp_capacity,
+        rsvp_waitlist_enabled=enabled(event),
         invite_mode=event.invite_mode,
         rsvp_deadline=event.rsvp_deadline,
         event_time_tbd=event.event_time_tbd,
@@ -932,7 +934,8 @@ async def registration_availability(rsvp_token: str, response: Response, db: Asy
     response.headers['Cache-Control'] = 'no-store, max-age=0'
     return {'capacity': event.rsvp_capacity, 'confirmed': confirmed,
             'remaining': max(0, event.rsvp_capacity - confirmed) if event.rsvp_capacity is not None else None,
-            'registration_open': bool(event.rsvp_enabled and event.status == 'active' and not _deadline_passed(event))}
+            'registration_open': bool(event.rsvp_enabled and event.status == 'active' and not _deadline_passed(event)),
+            **({'waitlist_enabled':True} if (event.setup_preferences or {}).get('capacity_waitlist_enabled') is True else {})}
 
 
 @router.post("/{event_id}/rsvp", response_model=RSVPConfirm, status_code=201)
@@ -1429,13 +1432,17 @@ async def submit_invite_token_rsvp(
         .execution_options(populate_existing=True)
     )).scalar_one()
     await db.refresh(guest)
+    waitlisting = False
+    previous_status = guest.rsvp_status
     if data.status == "confirmed":
         if guest.rsvp_status != "confirmed" and event.rsvp_capacity is not None:
             confirmed = await db.scalar(select(func.count()).where(
                 Guest.event_id == event.id, Guest.rsvp_status == "confirmed",
             )) or 0
             if confirmed >= event.rsvp_capacity:
-                raise HTTPException(409, "Registration is full. Please contact the organizer.")
+                from ..services.capacity_waitlist import enabled
+                if enabled(event):waitlisting = True
+                else:raise HTTPException(409, "Registration is full. Please contact the organizer.")
         await _require_questions_answered(event.id, data.answers, db)
 
     # Identity: name/phone may be corrected; email is never editable here.
@@ -1457,14 +1464,24 @@ async def submit_invite_token_rsvp(
     guest.sms_consent = bool(data.sms_consent and guest.phone)
     guest.whatsapp_consent = bool(data.whatsapp_consent and guest.phone)
 
-    guest.rsvp_status = data.status
+    guest.rsvp_status = "waitlisted" if waitlisting else data.status
+    guest.waitlisted_at = (guest.waitlisted_at or datetime.utcnow()) if waitlisting else None
     guest.rsvp_responded_at = datetime.utcnow()
     from ..services.marketing_client import capture_event_outcome
     await capture_event_outcome(db, event, "rsvp_received", guest.id, use_case="rsvp", guest=guest)
     queue_guest_sync(db, guest, event=event)
     await _save_answers(guest.id, event.id, data.answers, db, replace=True)
-    if data.status == "confirmed":
+    if data.status == "confirmed" and not waitlisting:
         await _save_shipping(guest, event, data.shipping_address, data.sizes, db)
+
+    if waitlisting:
+        await db.commit()
+        await db.refresh(guest)
+        if event.notify_rsvp_responses and previous_status != 'waitlisted':
+            from .guests import dispatch_simple_notice
+            await dispatch_simple_notice(background_tasks,event,guest,db,'waitlisted',await load_overrides(event.id,db))
+        await db.commit()
+        return RSVPConfirm(id=guest.id,qr_token='',first_name=guest.first_name,last_name=guest.last_name,rsvp_status='waitlisted',message="All confirmed places are taken. You're on the waiting list. A place is not guaranteed; we'll notify you if one becomes available.")
 
     if data.status == "confirmed":
         if not guest.qr_generated_at:

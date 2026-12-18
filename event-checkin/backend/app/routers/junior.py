@@ -1025,3 +1025,6 @@ async def child_outing_qualification(event_id:str,child_id:str,db=Depends(get_db
     if not child or not guest or not shared.is_junior(event,guest):raise HTTPException(404,'Active child not found')
     from ..services.junior_outing_source import child_qualifications
     return {'qualification':(await child_qualifications(event,db)).get(child_id)}
+
+from .junior_team_source import router as team_source_router
+router.include_router(team_source_router)

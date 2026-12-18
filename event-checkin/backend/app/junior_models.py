@@ -343,3 +343,10 @@ class JuniorOutingSource(Base):
     __tablename__ = 'junior_outing_sources'
     event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class JuniorTeamSource(Base):
+    """Independent staff source. It never owns access, groups or classrooms."""
+    __tablename__ = 'junior_team_sources'
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)

@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {api} from '../api'
 import './InvitationRequests.css'
+import InvitationReviewLink from './InvitationReviewLink'
 export default function InvitationRequests({eventId,eventName}){
  const [data,setData]=useState(null),[config,setConfig]=useState(null),[editing,setEditing]=useState(false),[query,setQuery]=useState(''),[filter,setFilter]=useState('pending'),[selected,setSelected]=useState(new Set()),[decision,setDecision]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const call=(path='',method='GET',body)=>api.invitationRequests(eventId,path,method,body)
@@ -18,6 +19,7 @@ export default function InvitationRequests({eventId,eventName}){
  function question(i,key,value){setConfig(c=>({...c,questions:c.questions.map((q,j)=>j===i?{...q,[key]:value}:q)}))}
  if(!data)return <section className="ir"><p role="status">{error||'Loading invitation requests…'}</p></section>
  return <section className="ir"><div className="ir-heading"><div><small>INVITATIONS · REVIEW FIRST</small><h2>Invitation requests</h2><p><strong>Reviewing: {eventName || 'Selected event'}</strong></p><p>Requests stay here until reviewed. Only approved people enter the guest list.</p></div><div className="ir-actions"><a href={data.public_url} target="_blank" rel="noreferrer">Open request form ↗</a><button disabled={busy} onClick={()=>setEditing(!editing)}>{editing?'Close form settings':'Customize request form'}</button><button disabled={busy} onClick={()=>run(load)}>Refresh</button></div></div>
+ <InvitationReviewLink key={eventId} eventId={eventId}/>
  {data.capacity_waitlist_active&&<p className="ir-notice">All {data.capacity} places are confirmed. Approved applicants receive a personal link to complete waiting-list registration. Approval does not reserve a place.</p>}
  {error&&<p className="ir-error" role="alert">{error}</p>}{notice&&<p className="ir-notice" role="status">{notice}</p>}
  {editing&&<section className="ir-config"><h3>Your reusable request form</h3><p>Name, phone and SMS permission are included. Add questions below. Saved changes apply to new requests; earlier answers keep their original question labels.</p><label className="ir-check"><input type="checkbox" checked={config.enabled} onChange={e=>setConfig({...config,enabled:e.target.checked})}/>Accept invitation requests for this event</label><label>Form title<input value={config.title} maxLength={120} onChange={e=>setConfig({...config,title:e.target.value})}/></label><label>Introduction<textarea value={config.introduction} maxLength={1000} onChange={e=>setConfig({...config,introduction:e.target.value})}/></label><label className="ir-check"><input type="checkbox" checked={config.require_adult} onChange={e=>setConfig({...config,require_adult:e.target.checked})}/>Require confirmation that the applicant is 18+</label>

@@ -130,6 +130,10 @@ class Decision(BaseModel):
 @router.post('/events/{event_id}/review')
 async def review(event_id:str,body:Decision,db=Depends(get_db),actor=Depends(require_event_member)):
     e=await admin(event_id,actor,db,True)
+    return await perform_review(e,body,db,actor.id)
+
+async def perform_review(e,body,db,reviewer_id,*,commit=True):
+    event_id=e.id
     if not body.confirmed:raise HTTPException(400,'Confirm approval and SMS invitation sending before continuing')
     if e.invite_mode!='closed' or not e.rsvp_enabled or e.status!='active':raise HTTPException(409,'This event must have active invitation-only registration')
     rows=(await db.scalars(select(Application).where(Application.event_id==event_id,Application.id.in_(body.ids)).with_for_update())).all()
@@ -147,6 +151,6 @@ async def review(event_id:str,body:Decision,db=Depends(get_db),actor=Depends(req
             if not guest.invite_sent_at and guest.rsvp_status=='invited' and not queued:
                 com=Communication(id=str(uuid.uuid5(uuid.NAMESPACE_URL,'festio:approved-invitation:'+r.id)),event_id=event_id,name='Approved invitation request',communication_type='invitation',approved_request_invitation=True,trigger_type='absolute',scheduled_for_utc=datetime.utcnow(),timezone=e.timezone or 'UTC',channels=['sms'],audience_type='not_invited',audience_mode='frozen',status='scheduled');db.add(com);await db.flush();db.add(Delivery(communication_id=com.id,guest_id=guest.id,status='pending'));r.communication_id=com.id
             elif queued:r.communication_id=queued.id
-        r.status='approved' if body.decision=='approve' else 'declined';r.reviewed_by=actor.id;r.reviewed_at=datetime.utcnow()
-    await db.commit()
+        r.status='approved' if body.decision=='approve' else 'declined';r.reviewed_by=reviewer_id;r.reviewed_at=datetime.utcnow()
+    if commit:await db.commit()
     return {'reviewed':len(rows),'decision':body.decision}

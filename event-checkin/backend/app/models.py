@@ -3557,3 +3557,36 @@ class InvitationRequest(Base):
     reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     guest_id: Mapped[str | None] = mapped_column(ForeignKey('guests.id', ondelete='SET NULL'), nullable=True)
     communication_id: Mapped[str | None] = mapped_column(ForeignKey('scheduled_communications.id', ondelete='SET NULL'), nullable=True)
+
+
+class InvitationReviewLink(Base):
+    __tablename__ = 'invitation_review_links'
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True)
+    pin_hash: Mapped[str] = mapped_column(String(200))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    created_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    attempt_window: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class InvitationReviewSession(Base):
+    __tablename__ = 'invitation_review_sessions'
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_id: Mapped[str] = mapped_column(ForeignKey('invitation_review_links.event_id', ondelete='CASCADE'), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    reviewer_name: Mapped[str] = mapped_column(String(100))
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class InvitationReviewAudit(Base):
+    __tablename__ = 'invitation_review_audits'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    event_id: Mapped[str] = mapped_column(ForeignKey('events.id', ondelete='CASCADE'), index=True)
+    reviewer_name: Mapped[str] = mapped_column(String(100))
+    authorized_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    decision: Mapped[str] = mapped_column(String(30))
+    request_ids: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

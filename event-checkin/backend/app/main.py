@@ -257,7 +257,7 @@ async def _audit_public_api_requests(request, call_next):
     request.state.api_key_id is already set by the time we get here; skipped
     entirely for the unauthenticated /docs endpoint (no key id to log against)."""
     response = await call_next(request)
-    if request.url.path.startswith(("/api/meeting-responses/", "/api/og/meeting-response/", "/api/og/meeting-invitation/", "/api/quick-invites/public/", "/api/og/i/")):
+    if request.url.path.startswith(("/api/invitation-requests/", "/api/meeting-responses/", "/api/og/meeting-response/", "/api/og/meeting-invitation/", "/api/quick-invites/public/", "/api/og/i/")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -406,3 +406,6 @@ from .routers import group_passes
 app.include_router(group_passes.router, prefix="/api", tags=["group-passes"])
 
 app.include_router(invitation_requests.router, prefix="/api/invitation-requests", tags=["invitation-requests"])
+
+from .routers import invitation_review_links
+app.include_router(invitation_review_links.router, prefix="/api/invitation-requests", tags=["invitation-review-links"])

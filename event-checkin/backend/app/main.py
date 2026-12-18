@@ -409,3 +409,6 @@ app.include_router(invitation_requests.router, prefix="/api/invitation-requests"
 
 from .routers import invitation_review_links
 app.include_router(invitation_review_links.router, prefix="/api/invitation-requests", tags=["invitation-review-links"])
+
+from .routers import event_discovery
+app.include_router(event_discovery.router, prefix="/api/discovery", tags=["event-discovery"])

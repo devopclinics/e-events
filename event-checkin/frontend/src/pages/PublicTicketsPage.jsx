@@ -20,9 +20,14 @@ export default function PublicTicketsPage({embed=false}) {
   const [partners,setPartners]=useState(null)
   useEffect(()=>{
     let cancelled=false; setEvents(null); setLoadError('')
-    fetch(eventId ? `/api/ticketing/public/events/${encodeURIComponent(eventId)}` : '/api/ticketing/public/events',{cache:'no-store'})
-      .then(async r=>{if(r.status===404)return null;if(!r.ok)throw new Error('Event information could not be loaded. Please try again.');return r.json()})
-      .then(d=>{if(!cancelled)setEvents(eventId ? (d?[d]:[]) : (d?.events||[]))})
+    const read=async url=>{const r=await fetch(url,{cache:'no-store'});if(r.status===404&&eventId)return null;if(!r.ok)throw new Error('Event information could not be loaded. Please try again.');return r.json()}
+    const request=eventId?read(`/api/ticketing/public/events/${encodeURIComponent(eventId)}`).then(d=>d?[d]:[]):Promise.allSettled([read('/api/ticketing/public/events'),read('/api/discovery/events')]).then(results=>{
+      if(results.every(r=>r.status==='rejected'))throw results[0].reason
+      const rows=new Map()
+      for(const r of results)if(r.status==='fulfilled')for(const e of r.value?.events||[])rows.set(e.id,e)
+      return [...rows.values()]
+    })
+    request.then(rows=>{if(!cancelled)setEvents(rows)})
       .catch(e=>{if(!cancelled){setEvents([]);setLoadError(e.message)}})
     return()=>{cancelled=true}
   },[eventId,retry])

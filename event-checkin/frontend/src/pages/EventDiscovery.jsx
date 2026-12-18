@@ -132,8 +132,8 @@ function DiscoveryCard({ event }) {
           )}
           <div className="ptd-card-bottom">
             <span>
-              <small>Tickets from</small>
-              <strong>{price(event)}</strong>
+              <small>{event.price_caption || 'Tickets from'}</small>
+              <strong>{event.price_label || price(event)}</strong>
             </span>
             <span className="ptd-card-action">
               View event <Icon name="arrow" />

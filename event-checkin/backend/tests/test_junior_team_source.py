@@ -123,3 +123,17 @@ async def test_reviewed_contact_update_preserves_access_and_classes_and_resets_p
   assert p.phone=='+13176657816' and p.classrooms==['Group A'] and p.messaging_permissions=={}
   assert cfg.staff[eu.user_id]=={'role':'volunteer','permissions':[]}
   assert await db.scalar(select(func.count(Message.id)))==0
+
+@pytest.mark.asyncio
+async def test_new_email_for_pending_person_requires_completion_not_duplicate(ctx,monkeypatch):
+ from app.models import Event
+ from app.services.junior_pending_staff import create,people
+ root=await setup(ctx)
+ async with _Session() as db:
+  event=await db.get(Event,ctx.ids['event_a']);create(event,'New Teacher',phone='+18327941707');await db.commit();before=people(event)
+ root,state,data=await prepare(ctx,monkeypatch)
+ assert data['preview']['counts']['new']==0 and data['preview']['counts']['blocked']==1
+ await ctx.client.patch(root+'/team-source',json={'enabled':True,'auto_add':True});await service.refresh(ctx.ids['event_a'],URL)
+ async with _Session() as db:
+  assert await db.scalar(select(func.count(Profile.event_user_id)))==0
+  assert people(await db.get(Event,ctx.ids['event_a']))==before

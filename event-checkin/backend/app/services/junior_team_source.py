@@ -9,6 +9,7 @@ from ..models import Event,EventUser,User,Membership
 from ..junior_models import JuniorTeamSource as Source,JuniorConfig,JuniorVolunteerProfile as Profile,JuniorAudit
 from .junior_participant_source import canonical_url,digest,phone
 from . import junior_team as team
+from .junior_pending_staff import people as pending_people
 logger=logging.getLogger(__name__)
 FIELDS=('name','email','phone','staff_type')
 
@@ -71,6 +72,7 @@ async def preview(event,cfg,source,db):
     source_emails={}
     for r in data.get('snapshot',[]):source_emails.setdefault(r['email'],[]).append(r)
     privileged=set((await db.scalars(select(Membership.user_id).where(Membership.org_id==event.org_id,Membership.role.in_(['owner','admin'])))).all())
+    pending=pending_people(event)
     tracked=set()
     for row in data.get('snapshot',[]):
         item={**row,'status':'new','reason':'New staff member. Basic access only; no invitation sent.','current':None,'changes':[]};matches=by_email.get(row['email'],[]);old=baseline.get(row['email'])
@@ -90,6 +92,7 @@ async def preview(event,cfg,source,db):
                 item['changes']=changes
                 item.update(status='review' if changes else 'unchanged',reason='Saved contact differs. Keep manual edits, or explicitly review using sheet details.' if changes else 'Already matches; access and assignments kept.')
         elif old:item.update(status='blocked',reason='Previously linked staff was removed. Restore manually if appropriate; sync will not recreate them.')
+        elif any(identity(p.get('name'))==identity(row['name']) or row['phone'] and p.get('phone')==row['phone'] for p in pending):item.update(status='blocked',reason='This person already has a pending contact record. Complete it under Staff awaiting contact details; sync will not create a second person.')
         elif any(not u.is_active or u.is_platform_superadmin or u.id in privileged for u in accounts.get(row['email'],[])):item.update(status='blocked',reason='This account needs administrator review before adding it as staff')
         elif len(source_emails.get(row['email'],[]))>1:item.update(status='blocked',reason='Different names share this email in the sheet. Give each person a separate sign-in email.')
         elif any(other['email']!=row['email'] and (identity(other['name'])==identity(row['name']) or row['phone'] and other['phone']==row['phone']) for other in data.get('snapshot',[])):item.update(status='blocked',reason='Another source contact shares this name or phone. Review the identities before adding them.')
@@ -97,7 +100,7 @@ async def preview(event,cfg,source,db):
         items.append(item)
     kept=[{'name':p.name,'event_user_id':eu.id} for eu,u,p in live if p and eu.id not in tracked]
     state={'items':items,'kept':kept}
-    return {**state,'counts':{s:sum(i['status']==s for i in items) for s in ('new','review','blocked','unchanged')},'fingerprint':digest([data.get('url'),data.get('snapshot'),state,baseline])}
+    return {**state,'counts':{s:sum(i['status']==s for i in items) for s in ('new','review','blocked','unchanged')},'fingerprint':digest([data.get('url'),data.get('snapshot'),state,baseline,pending])}
 
 async def apply(event,cfg,source,db,actor,keys,*,automatic=False):
     review=await preview(event,cfg,source,db);chosen=set(keys);found={i['key']:i for i in review['items']};result={'added':0,'updated':0,'names':[]};data=dict(source.data);baseline=dict(data.get('baseline',{}))

@@ -1572,6 +1572,7 @@ export default function GuestsRedesignPage() {
       last_name: editTarget.raw.last_name || '',
       email: editTarget.raw.email || '',
       phone: editTarget.raw.phone || '',
+      gender: editTarget.raw.gender || '',
       is_vip: !!editTarget.raw.is_vip,
       table_id: editTarget.raw.table_id || '',
       seat_number: editTarget.raw.seat_number || '',
@@ -1887,6 +1888,7 @@ export default function GuestsRedesignPage() {
             {event?.venue_access_enabled && <div><label className="rd-field-label">Check-in access</label><select className="rd-field" value={editForm.ticket_type_id} onChange={(e) => setEditForm((v) => ({ ...v, ticket_type_id: e.target.value }))}><option value="">No access type</option>{ticketTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></div>}
             <div><label className="rd-field-label">Email</label><input className="rd-field" value={editForm.email} onChange={(e) => setEditForm((v) => ({ ...v, email: e.target.value }))} /></div>
             <div><label className="rd-field-label">Phone (E.164)</label><input className="rd-field" value={editForm.phone} onChange={(e) => setEditForm((v) => ({ ...v, phone: e.target.value }))} /></div>
+            <label className="rd-field-label">Gender<select className="rd-field" value={editForm.gender || ''} onChange={e=>setEditForm(v=>({...v,gender:e.target.value}))}><option value="">Not provided</option>{['Male','Female','Other','Prefer not to say'].map(value=><option key={value} value={value}>{value}</option>)}</select></label>
             <label className="rd-field-label">Relationship / role<input className="rd-field" value={editForm.rsvp_guest_type || ''} onChange={e=>setEditForm(v=>({...v,rsvp_guest_type:e.target.value}))}/></label>
             <label><input type="checkbox" checked={!!editForm.is_junior} onChange={e=>setEditForm(v=>({...v,is_junior:e.target.checked}))}/> This attendee is a junior / minor</label><p className="rd-hint">Confirm the attendee’s details before correcting this. Guardian pickup and consent-signing permissions are managed separately.</p>{event?.junior_program_enabled&&<button type="button" className="rr-btn secondary" onClick={()=>navigate('/junior-platform?guest='+editTarget.id)}>Open Festio Juniors & guardians →</button>}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -1924,6 +1926,7 @@ export default function GuestsRedesignPage() {
                     last_name: editForm.last_name.trim(),
                     email: editForm.email.trim(),
                     phone: editForm.phone.trim(),
+                    ...(editForm.gender !== (editTarget.raw.gender || '') ? {gender: editForm.gender} : {}),
                     is_vip: editForm.is_vip,
                     table_id: editForm.table_id,
                     seat_number: editForm.seat_number.trim(),
@@ -1955,7 +1958,7 @@ export default function GuestsRedesignPage() {
       {viewTarget && (
         <Modal title={`Guest: ${viewTarget.name}`} onClose={closeGuestView} width={440}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {[['Email', viewTarget.email], ['Phone', viewTarget.phone || '—'], ['RSVP', viewTarget.rsvp], ['Checked in', viewTarget.admitted ? 'Yes' : 'No'], ['Table group', viewTarget.group], ['Household', viewTarget.household], ['VIP', viewTarget.vip ? 'Yes' : 'No'], ['Role', viewTarget.role]].map(([k, v]) => (
+            {[['Email', viewTarget.email], ['Phone', viewTarget.phone || '—'], ['Gender', viewTarget.raw.gender || 'Not provided'], ['RSVP', viewTarget.rsvp], ['Checked in', viewTarget.admitted ? 'Yes' : 'No'], ['Table group', viewTarget.group], ['Household', viewTarget.household], ['VIP', viewTarget.vip ? 'Yes' : 'No'], ['Role', viewTarget.role]].map(([k, v]) => (
               <div key={k} style={{ display: 'flex', gap: 10, fontSize: '0.88rem', padding: '6px 0', borderBottom: '1px solid var(--rr-border)' }}>
                 <span style={{ width: 130, color: 'var(--rr-sub)', flexShrink: 0 }}>{k}</span>
                 <span style={{ color: 'var(--rr-text)', fontWeight: 500 }}>{v}</span>

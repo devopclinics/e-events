@@ -2490,6 +2490,7 @@ class GuestUpdate(BaseModel):
     rsvp_guest_type: Optional[str] = Field(default=None, min_length=1, max_length=120)
     rsvp_relationship: Optional[str] = Field(default=None, max_length=120)
     is_junior: Optional[bool] = None
+    gender: Optional[Literal["Male", "Female", "Other", "Prefer not to say", ""]] = None
     """Partial edit of a guest from the admin guest-edit modal (ported from prod)."""
     first_name: Optional[str] = None
     last_name: Optional[str] = None

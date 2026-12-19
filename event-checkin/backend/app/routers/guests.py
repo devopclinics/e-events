@@ -932,7 +932,7 @@ async def export_guests(
     def guest_row(g):
         row = [
             g.first_name or "", g.last_name or "", g.email or "", g.phone or "",
-            recorded_genders.get(g.id) or normalize_gender(g.gender) or "Not provided",
+            recorded_genders.get(g.id, normalize_gender(g.gender)) or "Not provided",
             g.rsvp_status or "", _fmt_dt(g.rsvp_responded_at, event.timezone),
             "Yes" if g.admitted else "No", _fmt_dt(g.admitted_at, event.timezone),
             tnames.get(g.table_id, "") if g.table_id else "",
@@ -1734,7 +1734,8 @@ async def list_guests(event_id: str, db: AsyncSession = Depends(get_db), _: User
         for guest in guests:
             guest.junior_platform_status=states.get(guest.id,'not_arrived' if is_junior(event,guest) else None)
             guest.junior_guardian_for=sorted(by_id[i] for i in links.get(guest.id,[]) if i in by_id)
-    return guests
+    recorded_genders = await gender_answers(db, event_id)
+    return [GuestOut.model_validate(g).model_copy(update={"gender": recorded_genders.get(g.id, normalize_gender(g.gender))}) for g in guests]
 
 
 @router.get("/{event_id}/guests/duplicates", response_model=list[GuestDuplicateGroup])
@@ -2017,6 +2018,9 @@ async def update_guest(
             raise HTTPException(400, "Invalid phone format — use E.164 e.g. +447911123456")
         guest.phone = phone
     profile_before = {key: getattr(guest, key) for key in ("rsvp_guest_type", "rsvp_relationship", "is_junior")}
+    if "gender" in data.model_fields_set:
+        profile_before["gender"] = guest.gender
+        guest.gender = normalize_gender(data.gender)
     if data.rsvp_guest_type is not None:
         guest.rsvp_guest_type = data.rsvp_guest_type.strip()
     if data.rsvp_relationship is not None:
@@ -2026,9 +2030,9 @@ async def update_guest(
     if (guest.rsvp_guest_type or '').strip().casefold() in {'child', 'junior', 'minor'}:
         guest.is_junior = True
     profile_after = {key: getattr(guest, key) for key in profile_before}
-    if profile_before != profile_after:
+    if profile_before != profile_after or "gender" in data.model_fields_set:
         db.add(GuestProfileAudit(event_id=event_id, guest_id=guest.id, actor_user_id=_.id, before=profile_before, after=profile_after))
-        if guest.is_junior:
+        if guest.is_junior and any(profile_before[k] != profile_after[k] for k in ("rsvp_guest_type", "rsvp_relationship", "is_junior")):
             authorities = (await db.scalars(select(EventConsentAuthority).where(EventConsentAuthority.event_id == event_id, EventConsentAuthority.signer_guest_id == guest.id))).all()
             for authority in authorities:
                 authority.active = False

@@ -23,7 +23,9 @@ def normal(value):
     value=re.sub(r'\([^)]*\)|\b(?:sis|bro|dr|ft|pt|past v)\b\.?',' ',str(value).lower())
     return re.sub(r'[^a-z0-9@]+',' ',value).strip()
 
-def parse_grid(grid,tz):
+def parse_grid(grid,tz,*,support_room_names=()):
+    room_key=lambda value:re.sub(r"\s*/\s*", "/", " ".join(str(value or "").casefold().split()))
+    support_names={room_key(name):name for name in support_room_names}
     if len(grid)>2000 or any(len(r)>40 for r in grid):raise HTTPException(400,'Use at most 2,000 rows and 40 columns')
     first=next((i for i,r in enumerate(grid) if r and str(r[0]).strip().lower()=='row_id'),None)
     if first is not None:
@@ -41,16 +43,18 @@ def parse_grid(grid,tz):
         match=re.search(r'December\s+(\d+),\s*(\d{4})',a,re.I)
         if match:day=f'{match[2]}-12-{int(match[1]):02d}';gala='gala' in a.lower();rooms={};continue
         if not day:continue
-        if any('Group A' in str(v) for v in line[1:7]) or len(line)>1 and str(line[1])=='All Groups':
-            rooms={i:str(v or '').strip() for i,v in enumerate(line[1:7],1) if v};continue
+        if any('Group A' in str(v) for v in line[1:7]) or len(line)>1 and str(line[1])=='All Groups' or any(room_key(v) in support_names for v in line[1:]):
+            rooms={i:support_names.get(room_key(v),str(v or '').strip()) for i,v in enumerate(line[1:],1) if v and (i<=6 or room_key(v) in support_names)};continue
         times=re.fullmatch(r'\s*(\d{1,2}:\d{2}\s*[ap]m)\s*[-–]\s*(\d{1,2}:\d{2}\s*[ap]m)\s*',a,re.I)
         if not times:continue
         for col,room in rooms.items():
+            support=room_key(room) in support_names
+            gala_children=gala and not support
             value=str(line[col] or '') if col<len(line) else ''
             for slot,entry in enumerate(value.splitlines()):
                 person=re.match(r'\s*-?\s*(Teacher\s*\d*|Volunteer\s*\d*|Special Needs Teacher\s*\d*)\s*:\s*(.*?)\s*$',entry,re.I)
                 if not person:continue
-                rows.append({'row_id':f'master-{day}-{index+1}-{col}-{slot}','date':day,'start':times[1],'end':times[2],'timezone':tz,'task':'Gala childcare' if gala else 'Additional support' if 'special' in person[1].lower() else 'Classroom coverage','classroom':'' if gala else room,'staff':person[2],'required_staff':'1','required_leads':'1' if not gala and person[1].lower().startswith('teacher') else '0','required_support':'1' if not gala and not person[1].lower().startswith('teacher') else '0'})
+                rows.append({'row_id':f'master-{day}-{index+1}-{col}-{slot}','date':day,'start':times[1],'end':times[2],'timezone':tz,'task':'Support room coverage' if support else 'Gala childcare' if gala else 'Additional support' if 'special' in person[1].lower() else 'Classroom coverage','classroom':'' if gala_children else room,'staff':person[2],'required_staff':'1','required_leads':'1' if not gala and not support and person[1].lower().startswith('teacher') else '0','required_support':'1' if support or (not gala and not person[1].lower().startswith('teacher')) else '0'})
     if not rows:raise HTTPException(400,'No schedule rows found. Use the template or the Master Copy timetable layout.')
     grouped={}
     for row in rows:

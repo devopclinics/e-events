@@ -58,7 +58,7 @@ async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=De
             sheet=workbook['Master Copy'] if 'Master Copy' in workbook.sheetnames else workbook.active
             grid=[list(r) for r in sheet.iter_rows(min_row=1,max_row=min(sheet.max_row,2001),max_col=min(sheet.max_column,41),values_only=True)]
         else:grid=list(csv.reader(io.StringIO(body.content.lstrip('\ufeff'))))
-        rows=service.parse_grid(grid,event.timezone or 'UTC')
+        rows=service.parse_grid(grid,event.timezone or 'UTC',support_room_names=support_rooms(event))
     except HTTPException:raise
     except Exception:raise HTTPException(400,'Could not read this file. Upload a CSV or XLSX schedule template.')
     return {'rows':rows,'preview':await service.preview(event,cfg,db,rows)}
@@ -101,35 +101,8 @@ async def connection_script(event_id:str,db=Depends(get_db),actor=Depends(requir
     # Source-specific, private push: the owner authorizes Apps Script. No public sharing needed.
     import json
     endpoint=settings.frontend_url.rstrip('/')+'/api/events/'+event_id+'/junior/team/schedule/source'
-    script='''// Paste into Extensions > Apps Script in the connected workbook.
-// Run installFestioScheduleSync once and approve your Google permissions.
-// This script only reads the selected tab and sends schedule cells to Festio.
-const FESTIO = CONFIG;
-function syncFestioSchedule() {
-  const book = SpreadsheetApp.openById(FESTIO.spreadsheetId);
-  const sheet = book.getSheetByName(FESTIO.sheetName);
-  if (!sheet) throw new Error('Configured schedule tab was not found');
-  const first = FESTIO.layout === 'master' ? 4 : 1;
-  const columns = FESTIO.layout === 'master' ? 7 : 11;
-  const count = sheet.getLastRow() - first + 1;
-  if (count < 1 || count > 2000) throw new Error('Schedule must contain 1 to 2000 rows');
-  const grid = sheet.getRange(first, 1, count, columns).getDisplayValues();
-  const result = UrlFetchApp.fetch(FESTIO.endpoint, {
-    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: {Authorization: 'Bearer ' + FESTIO.token},
-    payload: JSON.stringify({spreadsheet_id: FESTIO.spreadsheetId, sheet_name: FESTIO.sheetName, grid: grid})
-  });
-  if (result.getResponseCode() >= 300) throw new Error('Festio sync failed: ' + result.getResponseCode());
-}
-function installFestioScheduleSync() {
-  syncFestioSchedule();
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'syncFestioSchedule').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('syncFestioSchedule').timeBased().everyMinutes(5).create();
-}
-function stopFestioScheduleSync() {
-  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'syncFestioSchedule').forEach(t => ScriptApp.deleteTrigger(t));
-}
-'''.replace('CONFIG',json.dumps({'endpoint':endpoint,'token':token,'spreadsheetId':connection['spreadsheet_id'],'sheetName':connection['sheet_name'],'layout':connection['layout']}))
+    from ..services.junior_schedule_script import build_script
+    script=build_script({'endpoint':endpoint,'token':token,'spreadsheetId':connection['spreadsheet_id'],'sheetName':connection['sheet_name'],'layout':connection['layout'],'supportRooms':support_rooms(event)})
     return {'script':script}
 
 @router.post('/source')
@@ -145,7 +118,7 @@ async def source(event_id:str,body:Push,authorization:str=Header(default=''),db=
     if not actor or not actor.is_active:raise HTTPException(403,'Reconnect with an active administrator')
     _,cfg,_,_=await context(event_id,actor,db,admin=True)
     try:
-        rows=service.parse_grid(body.grid,event.timezone or 'UTC');report=await service.preview(event,cfg,db,rows)
+        rows=service.parse_grid(body.grid,event.timezone or 'UTC',support_room_names=support_rooms(event));report=await service.preview(event,cfg,db,rows)
         state.update(last_received_at=datetime.now(timezone.utc).isoformat(),status='needs_review' if report['issues'] else 'ready',source_rows=rows,source_fingerprint=service.digest(rows),source_issues=report['issues']);service.store(event,state)
         if connection['authority']=='sheet' and not report['issues']:
             await service.apply(event,cfg,db,actor,rows,report['fingerprint'],update_draft=False);state=service.state(event);state['status']='synced';service.store(event,state)

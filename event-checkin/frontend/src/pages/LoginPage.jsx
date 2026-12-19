@@ -3,7 +3,8 @@ import { juniorSigninMeUrl } from '../utils/juniorSigninMeUrl.mjs'
 import FestioLogo from '../components/branding/FestioLogo'
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth'
+import { signInWithEmailAndPassword } from 'firebase/auth'
+import {requestPasswordReset} from '../auth/requestPasswordReset'
 import { auth } from '../firebase'
 import { googleSignIn } from '../auth/googleSignIn'
 import { oidcSignIn } from '../auth/oidcSignIn'
@@ -169,9 +170,9 @@ export default function LoginPage() {
         const delivery=await sendVerificationEmail(auth.currentUser,requestedReturn);setNotice(delivery.already_verified?'Your email is already verified. Sign in again using the same email.':'Verification email sent from Festio. Open it, then sign in again using the same email to open your assigned event.')
       } else {
         if(!form.email.trim())throw new Error('Enter your email above first.')
-        await sendPasswordResetEmail(auth,form.email.trim());setNotice('If this email has an account, password reset instructions have been requested. Check your inbox.')
+        await requestPasswordReset(form.email.trim());setNotice('If an account uses this email, we’ll email a password reset link. Check your inbox and spam folder.')
       }
-    } catch(err) {setError(friendlyError(err))} finally {setLoading(false)}
+    } catch(err) {setError(kind==='password'?(err?.message||'Password reset could not be requested. Please try again.'):friendlyError(err))} finally {setLoading(false)}
   }
 
   function handlePick(view) {

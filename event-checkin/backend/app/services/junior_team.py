@@ -199,6 +199,9 @@ async def reconcile(db):
 
 
 def email_html(row,event):
+    if row.kind=='schedule':
+        from .junior_schedule_email import html
+        return html(json.loads(row.body),event)
     """Render the durable message with an email-safe layout and escaped content."""
     import re
     invitation=row.kind in ('invite','first_signin')
@@ -271,6 +274,10 @@ async def deliver(message_id,sessions=None,sender=None):
         elif await event_communications_blocked(event,db):reason='Event communications are blocked'
         elif row.created_at<datetime.utcnow()-timedelta(days=2):reason='This staff update has expired; send a new current update';status='expired'
         elif not recipient_allowed('email',user.email):reason='Recipient blocked by outbound policy'
+        if not reason and row.kind=='schedule':
+            from .junior_schedule_email import snapshot
+            current=await snapshot(db,event,{row.event_user_id})
+            if current['recipients']!=[json.loads(row.body)]:reason='Schedule changed after review. Preview and send the current schedule.';status='cancelled'
         if reason:row.status=status;row.error=reason;await db.commit();return
         # Custom staff broadcasts use the existing email credit ledger. Access and duty
         # notifications follow the existing transactional Team invitation policy.

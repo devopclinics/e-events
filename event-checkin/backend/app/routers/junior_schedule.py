@@ -169,3 +169,6 @@ async def save_draft(event_id:str,body:DraftIn,db=Depends(get_db),actor=Depends(
     service.store(event,current)
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_schedule_draft_saved',detail={'rows':len(body.rows),'revision':body.expected_revision+1}))
     await db.commit();return {'revision':body.expected_revision+1,'saved':len(body.rows)}
+
+from .junior_schedule_email import router as schedule_email_router
+router.include_router(schedule_email_router)

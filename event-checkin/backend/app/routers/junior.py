@@ -1060,3 +1060,6 @@ async def child_outing_qualification(event_id:str,child_id:str,db=Depends(get_db
 
 from .junior_team_source import router as team_source_router
 router.include_router(team_source_router)
+
+from .junior_guardian_badges import router as guardian_badges_router
+router.include_router(guardian_badges_router)

@@ -10,7 +10,7 @@ export default function JuniorVolunteerShifts({call,busy,timezone,onSaved,canMan
  const [data,setData]=useState(null),[error,setError]=useState(''),[form,setForm]=useState(empty),[editing,setEditing]=useState(null),[saving,setSaving]=useState(false)
  const attempt=useRef(null)
  const load=useCallback(async()=>{try{setData(await call('/volunteers'));setError('')}catch(e){setError(e.message)}},[call])
- useEffect(()=>{load()},[load])
+ useEffect(()=>{load();const timer=setInterval(()=>{if(!document.hidden)load()},30000);return()=>clearInterval(timer)},[load])
  const set=(key,value)=>setForm(f=>({...f,[key]:value}))
  const toggle=(key,value)=>set(key,form[key].includes(value)?form[key].filter(v=>v!==value):[...form[key],value])
  const template=data?.whatsapp_templates.find(t=>t.ref===form.whatsapp_template_ref)

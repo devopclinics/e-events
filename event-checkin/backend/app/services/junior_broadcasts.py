@@ -20,6 +20,11 @@ from services.outbound_safety import recipient_allowed
 logger=logging.getLogger(__name__)
 
 async def access(event_id,actor,db,audience,write=False):
+ if audience=='parent_badges':
+  from ..routers.junior import access as junior_access
+  result=await junior_access(event_id,actor,db,write=write,permission='messages')
+  if not result[3]:raise HTTPException(403,'Only a Juniors administrator can share child QR badges')
+  return result
  if audience in ('phone_list','parent_reminder'):
   if audience=='parent_reminder':
    from ..auth import require_guest_view_access,_org_role
@@ -39,6 +44,9 @@ def phone(value):
  return value if re.fullmatch(r'\+[1-9]\d{7,14}',value) else None
 
 async def targets(event,audience,db,child_id=None):
+ if audience=='parent_badges':
+  from .junior_guardian_badges import audience as badge_audience
+  return (await badge_audience(event,db))[0]
  if child_id:
   if audience!='parent':raise HTTPException(400,'A child filter is available only for parent messages')
   child=await db.get(JuniorChild,child_id)
@@ -177,6 +185,9 @@ def public_plan(value,fingerprint):
   'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'previous_reminders':row['context'].get('parent_history',[])} if value['audience']=='parent_reminder' else {}),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True),include_prefix=row['context'].get('sms_include_prefix',True))} if value['audience'] in ('phone_list','parent_reminder') and row['channel']=='sms' else {})} for row in value['deliveries']]}
 
 async def transport(row):
+ if row.audience=='parent_badges':
+  from .junior_guardian_badges import transport as badge_transport
+  return await badge_transport(row)
  if row.channel=='email':
   return {'accepted':bool(await send_simple_email(row.recipient,row.subject,'<p>'+escape(row.body).replace('\n','<br>')+'</p>',event_id=row.event_id,message_kind='jp-broadcast:'+row.id))}
  token=messaging._event_context.set(row.event_id)
@@ -212,6 +223,7 @@ async def deliver(identity,sessions=None,sender=None):
     target=current.get(id)
     if not target:reason='Recipient is no longer in this audience';break
     if row.audience=='parent_reminder' and row.context.get('parent_snapshot',{}).get(id)!={k:target[k] for k in ('children','contact_ids','name')}:reason='Invitee registration or parent permissions changed. Review a fresh message.';break
+    if row.audience=='parent_badges' and target.get('proof')!=row.context.get('badge_proof'):reason='Guardian or child badge links changed. Preview a fresh email.';break
     address=target['email'] if row.channel=='email' else target['phone']
     if (address or '').lower()!=row.recipient.lower():reason='Recipient contact changed';break
     reason=await blocker(event,target,row.channel,db,providers=sender is transport)

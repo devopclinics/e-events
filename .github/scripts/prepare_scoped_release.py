@@ -181,6 +181,7 @@ def allowed(service, relative):
     if service == "frontend":
         return (relative in FRONTEND_FILES
                 or path.parts[0] == "src" and path.suffix in SOURCE_SUFFIXES
+                or path.parts[:2] == ("src", "assets") and path.suffix in ASSET_SUFFIXES
                 or path.parts[0] == "public" and path.suffix in ASSET_SUFFIXES)
     return (relative in {"Dockerfile", "requirements.txt"}
             or path.parts[0] == "app" and path.suffix == ".py"

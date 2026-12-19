@@ -700,3 +700,10 @@ class CurrentSourceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class FrontendSourceAssetTests(unittest.TestCase):
+    def test_committed_source_images_and_attribution_are_allowed(self):
+        self.assertTrue(release.allowed('frontend', 'src/assets/checkin/ilorin-central-mosque.jpg'))
+        self.assertTrue(release.allowed('frontend', 'src/assets/checkin/ATTRIBUTION.md'))
+        self.assertFalse(release.allowed('frontend', 'src/assets/checkin/credentials.json'))
+        self.assertFalse(release.allowed('frontend', 'src/assets/checkin/private.key'))

@@ -2,7 +2,7 @@ import hashlib,time
 from fastapi import APIRouter,Request,BackgroundTasks,HTTPException
 from pydantic import BaseModel,EmailStr,ConfigDict
 from .. import ratelimit
-from ..services import auth_password_reset as service
+from ..services import auth_recovery_email as service
 router=APIRouter()
 class Reset(BaseModel):
  model_config=ConfigDict(extra='forbid')

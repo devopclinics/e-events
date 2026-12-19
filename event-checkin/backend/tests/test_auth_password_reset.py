@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from app import auth,ratelimit
-from app.services import auth_password_reset as service
+from app.services import auth_recovery_email as service
 
 @pytest.fixture
 def reset(monkeypatch):

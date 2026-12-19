@@ -375,5 +375,5 @@ async def update_role(
 from .auth_verification import router as verification_router
 router.include_router(verification_router)
 
-from .auth_password_reset import router as password_reset_router
+from .auth_recovery import router as password_reset_router
 router.include_router(password_reset_router)

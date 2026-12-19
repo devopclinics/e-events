@@ -3098,6 +3098,7 @@ class InviteGuestPrefill(BaseModel):
     rsvp_status: str = "invited"
     email_locked: bool = False
     phone_locked: bool = False
+    identity_locked: bool = False
 
 
 class MyJuniorGuardian(BaseModel):

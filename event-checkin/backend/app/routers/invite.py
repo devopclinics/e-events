@@ -1401,10 +1401,11 @@ async def get_invite_token_page(invite_token: str, db: AsyncSession = Depends(ge
             whatsapp_consent=bool(guest.whatsapp_consent),
             rsvp_status=guest.rsvp_status,
             email_locked=bool(guest.email),
-            phone_locked=False,
+            phone_locked=bool((event.setup_preferences or {}).get("personal_invitation_single_use")),
+            identity_locked=bool((event.setup_preferences or {}).get("personal_invitation_single_use")),
         ),
         deadline_passed=_deadline_passed(event),
-        already_responded=guest.rsvp_status in ("confirmed", "declined"),
+        already_responded=guest.rsvp_status in ("confirmed", "declined") or (bool((event.setup_preferences or {}).get("personal_invitation_single_use")) and (guest.rsvp_responded_at is not None or guest.rsvp_status != "invited")),
         pending_guardian_confirmations=await _pending_guardian_confirmations(guest, event, db),
     )
 
@@ -1432,6 +1433,19 @@ async def submit_invite_token_rsvp(
         .execution_options(populate_existing=True)
     )).scalar_one()
     await db.refresh(guest)
+    identity_locked = bool((event.setup_preferences or {}).get("personal_invitation_single_use"))
+    if identity_locked:
+        # The event lock serializes competing submissions before checking use.
+        if guest.rsvp_responded_at is not None or guest.rsvp_status != "invited":
+            raise HTTPException(409, "This invitation has already been used. Contact the organizer to change your response.")
+        for field in ("first_name", "last_name"):
+            supplied = getattr(data, field)
+            if supplied is not None and supplied != getattr(guest, field):
+                raise HTTPException(409, "This invitation is tied to the invited name and phone. Contact the organizer for corrections.")
+        if data.phone is not None:
+            from ..services.source_invitations import phone_key
+            if phone_key(data.phone) != phone_key(guest.phone):
+                raise HTTPException(409, "This invitation is tied to the invited name and phone. Contact the organizer for corrections.")
     waitlisting = False
     previous_status = guest.rsvp_status
     if data.status == "confirmed":
@@ -1445,15 +1459,15 @@ async def submit_invite_token_rsvp(
                 else:raise HTTPException(409, "Registration is full. Please contact the organizer.")
         await _require_questions_answered(event.id, data.answers, db)
 
-    # Identity: name/phone may be corrected; email is never editable here.
-    if event.source_url:
+    # Locked invitations retain organizer-owned identity; other events allow corrections.
+    if event.source_url and not identity_locked:
         from ..services.guest_identity import remember_source_identity
         await remember_source_identity(db, guest)
-    if data.first_name and data.first_name.strip():
+    if not identity_locked and data.first_name and data.first_name.strip():
         guest.first_name = data.first_name.strip()
-    if data.last_name and data.last_name.strip():
+    if not identity_locked and data.last_name and data.last_name.strip():
         guest.last_name = data.last_name.strip()
-    if data.phone and data.phone.strip():
+    if not identity_locked and data.phone and data.phone.strip():
         phone = _normalize_phone(data.phone.strip())
         if phone is None:
             raise HTTPException(

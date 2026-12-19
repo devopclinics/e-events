@@ -1252,7 +1252,7 @@ function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = 
   async function submit(status) {
     setError('')
     if (status === 'confirmed') {
-      if (!form.first_name.trim() || !form.last_name.trim()) {
+      if (!prefill.identity_locked && (!form.first_name.trim() || !form.last_name.trim())) {
         setError('Please enter your first and last name.')
         return
       }
@@ -1268,9 +1268,9 @@ function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status,
-          first_name: form.first_name.trim(),
-          last_name: form.last_name.trim(),
-          phone: normalizePhone(form.phone, event) || undefined,
+          first_name: prefill.identity_locked ? undefined : form.first_name.trim(),
+          last_name: prefill.identity_locked ? undefined : form.last_name.trim(),
+          phone: prefill.identity_locked ? undefined : normalizePhone(form.phone, event) || undefined,
           sms_consent: Boolean(form.phone.trim() && smsConsent),
           whatsapp_consent: Boolean(form.phone.trim() && smsConsent),
           answers,
@@ -1295,14 +1295,15 @@ function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = 
         <p className="mt-2 text-sm leading-relaxed text-slate-500">{joiningWaitlist ? 'All confirmed places are taken. Complete your details to join the waiting list. A place is not guaranteed.' : "Confirm your spot or let the host know you can't make it."}</p>
       </div>
 
+      {prefill.identity_locked && <p className="text-sm text-slate-600">This invitation is for the named guest and phone number only. It accepts one response. Contact the organizer for corrections.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="mb-2 block text-sm font-bold text-slate-700">{dWording.firstNameLabel || 'First name'} <span className="text-red-500">*</span></label>
-          <input value={form.first_name} onChange={set('first_name')} className={inputCls} placeholder="Jane" />
+          <input value={form.first_name} readOnly={prefill.identity_locked} onChange={set('first_name')} className={prefill.identity_locked ? lockedCls : inputCls} placeholder="Jane" />
         </div>
         <div>
           <label className="mb-2 block text-sm font-bold text-slate-700">{dWording.lastNameLabel || 'Last name'} <span className="text-red-500">*</span></label>
-          <input value={form.last_name} onChange={set('last_name')} className={inputCls} placeholder="Smith" />
+          <input value={form.last_name} readOnly={prefill.identity_locked} onChange={set('last_name')} className={prefill.identity_locked ? lockedCls : inputCls} placeholder="Smith" />
         </div>
       </div>
 
@@ -1313,11 +1314,11 @@ function TokenRSVPForm({ event, prefill, token, theme, onDone, tone, dWording = 
         </div>
       )}
 
-      {event.rsvp_collect_phone && (
+      {(event.rsvp_collect_phone || prefill.identity_locked) && (
         <div>
-          <label className="mb-2 block text-sm font-bold text-slate-700">{dWording.phoneLabel || 'Phone'} <span className="text-slate-400">(optional)</span></label>
-          <input type="tel" value={form.phone} onChange={set('phone')} className={inputCls} placeholder={phoneInputSettings(event).placeholder} />
-          <p className="mt-1 text-xs text-slate-500">{phoneInputSettings(event).helpText}</p>
+          <label className="mb-2 block text-sm font-bold text-slate-700">{dWording.phoneLabel || 'Phone'} {!prefill.identity_locked && <span className="text-slate-400">(optional)</span>}</label>
+          <input type="tel" value={form.phone} readOnly={prefill.identity_locked} onChange={set('phone')} className={prefill.identity_locked ? lockedCls : inputCls} placeholder={phoneInputSettings(event).placeholder} />
+          <p className="mt-1 text-xs text-slate-500">{prefill.identity_locked ? "Contact the organizer if these details are incorrect." : phoneInputSettings(event).helpText}</p>
         </div>
       )}
 
@@ -3657,7 +3658,9 @@ export default function InvitePage() {
   } else if (tokenMode && !event.rsvp_enabled) {
     rsvpPanel = null
   } else if (tokenMode) {
-    rsvpPanel = deadlinePassed ? (
+    rsvpPanel = guest?.identity_locked && tokenMeta.already_responded ? (
+      <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5">Your response has been recorded. This invitation cannot be used again. Contact the organizer for changes.</div>
+    ) : deadlinePassed ? (
       <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-center">
         <div className="text-lg font-extrabold text-slate-800">{deadline ? `RSVP closed on ${deadline}.` : 'RSVP has closed for this event.'}</div>
         {tokenMeta.already_responded && (

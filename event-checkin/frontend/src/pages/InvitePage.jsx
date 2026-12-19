@@ -3662,7 +3662,7 @@ export default function InvitePage() {
       <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5">Your response has been recorded. This invitation cannot be used again. Contact the organizer for changes.</div>
     ) : deadlinePassed ? (
       <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-center">
-        <div className="text-lg font-extrabold text-slate-800">{deadline ? `RSVP closed on ${deadline}.` : 'RSVP has closed for this event.'}</div>
+        <div className="text-lg font-extrabold text-slate-800">Registration closed</div>
         {tokenMeta.already_responded && (
           <div className="mt-2 text-sm text-slate-500">
             Your response: <span className="font-bold">{guest?.rsvp_status === 'confirmed' ? 'Attending' : 'Not attending'}</span>
@@ -3692,14 +3692,14 @@ export default function InvitePage() {
         RSVP is not open yet. Check back soon.
       </div>
     )
-  } else if (event.invite_mode === 'closed') {
+  } else if (event.invite_mode === 'closed' && !deadlinePassed) {
     rsvpPanel = (
       <InvitationContactAccess event={event} />
     )
   } else if (deadlinePassed) {
     rsvpPanel = (
       <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-center text-sm font-semibold text-slate-600">
-        {deadline ? `RSVP closed on ${deadline}. Contact the host if you still need to respond.` : 'RSVP has closed for this event.'}
+        <h2 className="text-xl font-bold">Registration closed</h2><p className="mt-2">We are no longer accepting registrations or waiting-list requests.</p>
       </div>
     )
   } else if (prior) {

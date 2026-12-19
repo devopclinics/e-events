@@ -84,3 +84,23 @@ def test_waiting_list_ctas_follow_confirmed_capacity_and_restore_when_a_place_op
     assert "data.waitlist_enabled===true&&data.registration_open" in JS
     assert "link.textContent=waiting?'Join the waiting list':label" in JS
     assert 'a place is not guaranteed' in JS
+
+def test_closed_registration_hides_counts_and_preserves_recovery():
+    token='b30f3bf2-593c-4ea0-8d7f-39cdff5042d8'
+    c=content();c.update(readiness_flyer_update=True,registration_closed=True,hide_registration_counts=True,primary_action={'label':'Find invitation','url':f'https://festio.events/rsvp/{token}'})
+    html=render_site(c,'modern-professional')
+    assert 'Registration closed' in html
+    assert 'Limited to 130' not in html
+    assert 'data-registration-availability=' not in html
+    assert 'data-invitation-request=' not in html
+    assert '>Request an invitation</a>' not in html
+    assert '>Find your invitation</a>' not in html
+    assert 'Confirmed guest passes remain valid.' in html
+    assert 'Already registered? Open GuestHub' in html
+    assert f'href="/api/invitation-requests/public/{token}/form"' in html
+
+def test_count_hiding_does_not_close_an_open_event():
+    c=content();c.update(readiness_flyer_update=True,hide_registration_counts=True)
+    html=render_site(c,'modern-professional')
+    assert 'Limited to 130' not in html and 'data-registration-availability=' not in html
+    assert '>Find your invitation</a>' in html

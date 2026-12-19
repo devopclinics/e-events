@@ -836,7 +836,7 @@ async def _resend_matched_invitation(event_id: str, contact: str, channel: str) 
     try:
         async with AsyncSessionLocal() as db:
             event = await db.get(Event, event_id)
-            if not event or event.invite_mode != "closed" or event.status != "active" or not event.rsvp_enabled:
+            if not event or event.invite_mode != "closed" or event.status != "active" or not event.rsvp_enabled or _deadline_passed(event):
                 return
             if await event_communications_blocked(event, db):
                 return
@@ -889,7 +889,7 @@ async def request_invitation_access(
     db: AsyncSession = Depends(get_db),
 ):
     event = await _get_public_event(event_id, db)
-    if event.invite_mode != "closed" or event.status != "active" or not event.rsvp_enabled:
+    if event.invite_mode != "closed" or event.status != "active" or not event.rsvp_enabled or _deadline_passed(event):
         raise HTTPException(409, "Invitation registration is not open for this event.")
     raw = data.contact.strip()
     if "@" in raw:
@@ -1433,6 +1433,8 @@ async def submit_invite_token_rsvp(
         .execution_options(populate_existing=True)
     )).scalar_one()
     await db.refresh(guest)
+    if _deadline_passed(event):
+        raise HTTPException(410, "Registration closed for this event")
     identity_locked = bool((event.setup_preferences or {}).get("personal_invitation_single_use"))
     if identity_locked:
         # The event lock serializes competing submissions before checking use.

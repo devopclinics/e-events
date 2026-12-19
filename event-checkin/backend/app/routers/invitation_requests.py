@@ -1,5 +1,6 @@
 """Reusable invitation applications. Approval never confirms an RSVP."""
 import hashlib,json,uuid
+from ..services.registration_closure import closed_registration_page
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -48,8 +49,14 @@ async def admin(event_id,actor,db,write=False):
     if write:await messaging_access(event_id,actor,db,write=True)
     e=await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True)) if write else await db.get(Event,event_id)
     return e
-async def public_event(token,db):
+def registration_closed(e):
+    return e.rsvp_deadline is not None and datetime.utcnow() >= e.rsvp_deadline
+
+async def public_event(token,db,*,allow_closed=False):
     e=await db.scalar(select(Event).where(Event.rsvp_token==token,Event.status=='active'))
+    if e and registration_closed(e):
+        if allow_closed:return e
+        raise HTTPException(410,'Registration closed. We are no longer accepting registrations or waiting-list requests.')
     if not e or not config(e).get('enabled'):raise HTTPException(404,'Invitation requests are not available')
     return e
 
@@ -84,7 +91,9 @@ async def public_config(token:str,db=Depends(get_db)):
 
 @router.get('/public/{token}/form',response_class=HTMLResponse)
 async def form(token:str,db=Depends(get_db)):
-    await public_event(token,db)
+    e=await public_event(token,db,allow_closed=True)
+    if registration_closed(e):
+        return HTMLResponse(closed_registration_page(e.name,e.rsvp_token),status_code=410,headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
     return HTMLResponse((Path(__file__).parent.parent/'invitation_request.html').read_text(),headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
 
 class Submission(BaseModel):
@@ -101,6 +110,7 @@ class Submission(BaseModel):
 async def submit(token:str,body:Submission,db=Depends(get_db)):
     e=await public_event(token,db)
     e=await db.scalar(select(Event).where(Event.id==e.id).with_for_update().execution_options(populate_existing=True))
+    if registration_closed(e):raise HTTPException(410,'Registration closed. We are no longer accepting registrations or waiting-list requests.')
     c=config(e)
     if not c.get('enabled'):raise HTTPException(404,'Invitation requests are not available')
     if body.website:return {'received':True}
@@ -135,6 +145,7 @@ async def review(event_id:str,body:Decision,db=Depends(get_db),actor=Depends(req
 async def perform_review(e,body,db,reviewer_id,*,commit=True):
     event_id=e.id
     if not body.confirmed:raise HTTPException(400,'Confirm approval and SMS invitation sending before continuing')
+    if body.decision=='approve' and registration_closed(e):raise HTTPException(409,'Registration closed. New invitation approvals are disabled.')
     if e.invite_mode!='closed' or not e.rsvp_enabled or e.status!='active':raise HTTPException(409,'This event must have active invitation-only registration')
     rows=(await db.scalars(select(Application).where(Application.event_id==event_id,Application.id.in_(body.ids)).with_for_update())).all()
     if len(rows)!=len(set(body.ids)):raise HTTPException(404,'A request was not found in this event')

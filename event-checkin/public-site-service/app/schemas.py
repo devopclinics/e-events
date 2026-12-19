@@ -159,6 +159,8 @@ class NavigationItem(BaseModel):
 class SiteContent(BaseModel):
     readiness_compass: bool = False
     readiness_flyer_update: bool = False
+    registration_closed: bool = False
+    hide_registration_counts: bool = False
     readiness_city: str = Field(default="Houston", max_length=120)
     industry_editorial: bool = False
     convention_editorial: bool = False

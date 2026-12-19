@@ -42,10 +42,16 @@ def render(content, *, preview=False):
     time = start.strftime('%I:%M %p').lstrip('0') + '–' + end.strftime('%I:%M %p %Z').lstrip('0')
     register = unescape(safe_url((content.get('primary_action') or {}).get('url')))
     request_link = ''
+    closed = content.get('registration_closed') is True
+    closed_url = register
     register_parts = urlsplit(register)
     if register_parts.hostname in ('festio.events','www.festio.events') and re.fullmatch(r'/rsvp/[0-9a-fA-F-]{36}/?',register_parts.path):
         request_token = register_parts.path.strip('/').split('/')[-1]
         request_link = f'<a class="button request-invitation" data-invitation-request="/api/invitation-requests/public/{request_token}" href="/api/invitation-requests/public/{request_token}/form">Request an invitation</a>'
+        if closed:
+            closed_url = f'/api/invitation-requests/public/{request_token}/form'
+            request_link = f'<a class="button request-invitation" href="{closed_url}">Registration closed</a>'
+
     html = html.replace('@@REQUEST_INVITATION@@', request_link)
     recovery = safe_url(content.get('guesthub_url'))
     venue = content.get('venue') or ''
@@ -88,6 +94,11 @@ def render(content, *, preview=False):
             if cards:
                 sections.append(f'<div class="people-group {role.lower()}"><h2>{heading}</h2><div class="people-grid">'+"".join(cards)+'</div></div>')
         html = html.replace('@@PEOPLE@@', '<section class="section people-section" id="speakers"><p class="eyebrow">THE PEOPLE GUIDING THE CONVERSATION</p>'+"".join(sections)+'</section>')
+    if closed or content.get('hide_registration_counts') is True:
+        html = re.sub(r'<p\b[^>]*data-registration-availability="[^"]*"[^>]*>.*?</p>', '', html, flags=re.S)
+    if closed:
+        html = re.sub(r'<a([^>]*?) href="@@REGISTER@@">.*?</a>', lambda m: '<a'+m.group(1)+' href="'+escape(closed_url, quote=True)+'">Registration closed</a>', html, flags=re.S)
+        html = html.replace('<strong>Not on the invitation list?</strong>', '<strong>Registration closed</strong>').replace('Share your name and phone number for the event team to review.', 'New registrations and waiting-list requests are now closed. Confirmed guest passes remain valid.').replace('<li>Invitation-only registration</li>', '<li>Registration closed</li>')
     for key, value in values.items():
         html = html.replace('@@' + key + '@@', escape(str(value), quote=True))
     html = html.replace('@@RECOVERY@@', '<a href="' + recovery + '">Already registered? Open GuestHub</a>' if recovery and not preview else '')

@@ -1,4 +1,5 @@
 """Reviewed, event-scoped staff schedule imports. Never imports child support notes."""
+from .junior_rooms import staff_rooms
 import csv,io,json,hashlib,re,uuid
 from datetime import datetime,timedelta,timezone
 from zoneinfo import ZoneInfo
@@ -123,7 +124,7 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False,allow_empty=False):
         planned=[t.strip() for t in re.split(r'[;\n]',row['staff']) if t.strip()]
         if required:vacancies+=max(0,required-len(planned))
         room=row['classroom']
-        if room and room not in (cfg.classrooms or []):issues.append('Classroom is not configured: '+room)
+        if room and room not in staff_rooms(event,cfg):issues.append('Classroom is not configured: '+room)
         try:
             start=local_time(row['date'],row['start'],row['timezone'] or event.timezone or 'UTC');end=local_time(row['date'],row['end'],row['timezone'] or event.timezone or 'UTC')
             if end<=start:end+=timedelta(days=1)

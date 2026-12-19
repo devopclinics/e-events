@@ -1,4 +1,5 @@
 """Reusable schedule templates and authenticated private Google Sheet pushes."""
+from ..services.junior_rooms import support_rooms,staff_rooms
 import base64,csv,io,secrets,hashlib,hmac,re
 from datetime import datetime,timezone
 from typing import Literal
@@ -41,7 +42,7 @@ class Push(BaseModel):
 async def get_schedule(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True,write=False)
     state=service.state(event);state.pop('token_hash',None);state.pop('actor_id',None)
-    return {**state,'timezone':event.timezone or 'UTC','classrooms':cfg.classrooms or []}
+    return {**state,'timezone':event.timezone or 'UTC','classrooms':staff_rooms(event,cfg),'support_rooms':support_rooms(event)}
 
 @router.post('/import')
 async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=Depends(require_event_member)):
@@ -163,7 +164,8 @@ async def prepare_classrooms(event_id:str,body:Rows,db=Depends(get_db),actor=Dep
     report=await service.preview(event,cfg,db,body.rows)
     rooms=list(dict.fromkeys(str(r.get('classroom') or '').strip() for r in body.rows if r.get('classroom')))
     if len(rooms)>30 or any(len(room)>100 for room in rooms):raise HTTPException(400,'Use up to 30 classrooms with names of at most 100 characters')
-    before=list(cfg.classrooms or []);combined=list(dict.fromkeys(before+rooms))
+    if any(room.casefold() in {r.casefold() for r in support_rooms(event)} and room not in support_rooms(event) for room in rooms):raise HTTPException(400,'Use the exact configured support room name')
+    before=list(cfg.classrooms or []);combined=list(dict.fromkeys(before+[room for room in rooms if room not in support_rooms(event)]))
     if len(combined)>30:raise HTTPException(400,'This event can have at most 30 configured classrooms')
     cfg.classrooms=combined;count=0
     from ..services import junior_programme

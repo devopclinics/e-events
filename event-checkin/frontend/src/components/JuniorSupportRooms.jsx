@@ -1,0 +1,12 @@
+import {useEffect,useRef,useState} from 'react'
+export default function JuniorSupportRooms({config,call,reload,busy,onDirtyChange}){
+ const savedRooms=config.support_rooms||[]
+ const [baseline,setBaseline]=useState(savedRooms),[text,setText]=useState(savedRooms.join('\n')),[saving,setSaving]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
+ const edited=useRef(false),current=JSON.stringify(savedRooms)
+ useEffect(()=>{if(!edited.current){setBaseline(savedRooms);setText(savedRooms.join('\n'))}},[current])
+ const rooms=text.split('\n').map(x=>x.trim()).filter(Boolean),changed=JSON.stringify(rooms)!==JSON.stringify(baseline)
+ const duplicate=new Set(rooms.map(x=>x.toLowerCase())).size!==rooms.length
+ useEffect(()=>{onDirtyChange?.(changed||duplicate)},[changed,duplicate,onDirtyChange])
+ const disabled=busy||saving||config.read_only
+ return <section className="jp-classroom-settings" aria-label="Support and storage rooms"><h3>Support and storage rooms</h3><p>These rooms can have volunteers and shifts. They are separate from classrooms and cannot be assigned to children or counted in classroom coverage.</p><form className="jp-entry-form" onSubmit={async e=>{e.preventDefault();if(disabled||duplicate)return;setSaving(true);setError('');setNotice('');try{const result=await call('/support-rooms','PUT',{support_rooms:rooms,expected_support_rooms:baseline});edited.current=false;setBaseline(result.support_rooms);setText(result.support_rooms.join('\n'));setNotice('Support rooms saved. Volunteer assignments are managed under Team.');try{await reload()}catch{setError('Rooms saved. Refresh to reload the workspace.')}}catch(e){setError(e.message)}finally{setSaving(false)}}}><label>Support / storage room names<textarea rows={Math.max(2,rooms.length+1)} value={text} disabled={disabled} placeholder="One room per line" onChange={e=>{edited.current=true;setText(e.target.value);setError('');setNotice('')}}/></label>{duplicate&&<p className="jp-error" role="alert">Use a unique name for each room.</p>}<div className="jp-row"><button className="jp-primary" disabled={disabled||!changed||duplicate}>{saving?'Saving rooms…':'Save support rooms'}</button>{changed&&<button type="button" disabled={disabled} onClick={()=>{edited.current=false;setBaseline(savedRooms);setText(savedRooms.join('\n'));setError('')}}>Reset to saved</button>}</div>{error&&<p className="jp-error" role="alert">{error}</p>}{notice&&<p className="jp-success" role="status">{notice}</p>}</form><hr/></section>
+}

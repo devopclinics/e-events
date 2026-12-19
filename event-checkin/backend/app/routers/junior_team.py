@@ -1,3 +1,4 @@
+from ..services.junior_rooms import staff_rooms, support_rooms
 from datetime import datetime,timedelta,timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -74,9 +75,9 @@ class BulkShiftIn(ShiftIn):
     notify_email:bool=True
 
 
-def rooms(cfg,values):
+def rooms(event,cfg,values):
     result=list(dict.fromkeys(v.strip() for v in values if v.strip()))
-    if not set(result).issubset(set(cfg.classrooms or [])):raise HTTPException(400,'Choose configured classrooms; add classrooms in Settings first')
+    if not set(result).issubset(set(staff_rooms(event,cfg))):raise HTTPException(400,'Choose configured classrooms or support rooms; add rooms in Settings first')
     return result
 
 async def context(event_id,actor,db,*,admin=False,write=True):
@@ -117,7 +118,7 @@ async def roster(event_id:str,db=Depends(get_db),actor=Depends(require_event_mem
         keys={team_key(room) for room in p['classrooms']};keys.discard(None)
         if any(s.event_user_id==p['event_user_id'] and not s.plan.get('classroom') and (s.plan.get('duty_role')=='floater' or re.search(r'floater|childcare|gala',s.station,re.I)) for s in duties):keys.add('floaters')
         p['team_keys']=sorted(keys) or ['unassigned']
-    return {'people':people,'pending_people':pending_people(event),'classrooms':cfg.classrooms or [],'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG,'access_profiles':permissions.profiles()}
+    return {'people':people,'pending_people':pending_people(event),'classrooms':staff_rooms(event,cfg),'teaching_classrooms':cfg.classrooms or [],'support_rooms':support_rooms(event),'can_manage':owner,'practice_mode':service.is_practice(event),'app_url':service.app_url(event),'welcome_url':service.welcome_url(event),'permission_catalog':permissions.CATALOG,'access_profiles':permissions.profiles()}
 
 class ProfileEditIn(BaseModel):
     staff_type:Literal['teacher','volunteer']|None=None
@@ -157,10 +158,10 @@ async def bulk_add(event_id:str,body:BatchIn,db=Depends(get_db),actor=Depends(re
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
     key,fingerprint,previous=await service.prior(db,event,actor,'volunteer_batch_added',body)
     if previous:return previous
-    for row in body.rows:rooms(cfg,row.classrooms)
+    for row in body.rows:rooms(event,cfg,row.classrooms)
     result={'event_user_ids':[],'messages':[],'practice_mode':service.is_practice(event)}
     for row in body.rows:
-        eu,user,p=await service.provision(db,event,row.name,str(row.email).lower(),row.phone,row.role,rooms(cfg,row.classrooms),cfg,permissions=row.permissions,staff_type=row.staff_type)
+        eu,user,p=await service.provision(db,event,row.name,str(row.email).lower(),row.phone,row.role,rooms(event,cfg,row.classrooms),cfg,permissions=row.permissions,staff_type=row.staff_type)
         result['event_user_ids'].append(eu.id)
         if body.notify_email:
             msg=await service.queue(db,event,eu,user,'invite',key+':'+eu.id,actor);result['messages'].append({'id':msg.id,'status':msg.status})
@@ -181,7 +182,7 @@ async def invite_selected(event_id:str,body:Selection,db=Depends(get_db),actor=D
 
 @router.post('/assign')
 async def bulk_assign(event_id:str,body:AssignIn,db=Depends(get_db),actor=Depends(require_event_member)):
-    event,cfg,_,_=await context(event_id,actor,db,admin=True);classes=rooms(cfg,body.classrooms)
+    event,cfg,_,_=await context(event_id,actor,db,admin=True);classes=rooms(event,cfg,body.classrooms)
     key,fingerprint,previous=await service.prior(db,event,actor,'volunteer_classes_assigned',body)
     if previous:return previous
     people=await selected(db,event,body.event_user_ids);result={'updated':len(people),'messages':[]}
@@ -471,7 +472,7 @@ async def dashboard(event_id:str,db=Depends(get_db),actor=Depends(require_event_
     breaks={r['outgoing_shift_id'] for r in coverage['reliefs'] if r['status']=='on_break'}
     for row in rows:row['duty_status']='Finished' if row['checked_out_at'] else 'On break' if row['id'] in breaks else 'On duty' if row['checked_in_at'] else 'Scheduled' if row['enabled'] else 'Paused'
     classes=[{'classroom':p['classroom'],'children_present':p['children_present'],'volunteers_on_duty':sum(p['on_duty'].values()),'needs_cover':p['needs_cover']} for p in coverage['pods']]
-    return {**coverage,'shifts':rows,'classes':classes,'handovers':hand_rows,
+    return {**coverage,'support_room_coverage':[{'room':room,'volunteers_on_duty':sum(bool(s['classroom']==room and s['enabled'] and s['checked_in_at'] and not s['checked_out_at'] and s['id'] not in breaks) for s in rows)} for room in support_rooms(event)],'shifts':rows,'classes':classes,'handovers':hand_rows,
         'summary':{'on_duty':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and s['enabled'] and s['id'] not in breaks) for s in rows),'upcoming':sum(s['enabled'] and datetime.fromisoformat(s['starts_at'])>now.replace(tzinfo=timezone.utc) for s in rows),'pending_handovers':sum(h.status=='pending' for h in hands),'attention_handovers':sum(h.status=='attention' or (h.status in ('pending','attention') and (not h.from_shift_id or not h.to_shift_id)) for h in hands),'overdue_shifts':sum(bool(s['checked_in_at'] and not s['checked_out_at'] and datetime.fromisoformat(s['ends_at'])<now.replace(tzinfo=timezone.utc)) for s in rows),'coverage_gaps':sum(c['needs_cover'] for c in classes),'email_and_reminder_status':counts},
         'messages':[{'id':m.id,'kind':m.kind,'recipient':m.recipient,'subject':m.subject,'body':m.body,'status':m.status,'error':m.error,'created_at':instant(m.created_at)} for m in messages]}
 

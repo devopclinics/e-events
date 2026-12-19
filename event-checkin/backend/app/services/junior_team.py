@@ -1,3 +1,4 @@
+from .junior_rooms import support_rooms
 """Canonical Team identities, event duties, durable email and physical handovers."""
 import hashlib,json,uuid
 from datetime import datetime,timedelta,timezone
@@ -180,7 +181,7 @@ async def snapshot(db,event,classroom=None):
         unresolved+=int(state['prior_day_unresolved']);parts.append([child.id,child.version,location,child.classroom,child.name])
     expected=counts.get('classroom',0) if classroom else sum(counts.get(k,0) for k in ('classroom','reception','support_desk'))
     token=hashlib.sha256(json.dumps([day(event),classroom,parts],sort_keys=True).encode()).hexdigest()
-    return {'programme_date':day(event),'classroom':classroom,'scope':classroom or 'Overall programme','expected_count':expected,'locations':counts,'away':away,'prior_day_unresolved':unresolved,'token':token}
+    return {'room_type':'support' if classroom in support_rooms(event) else 'classroom' if classroom else 'programme','programme_date':day(event),'classroom':classroom,'scope':classroom or 'Overall programme','expected_count':expected,'locations':counts,'away':away,'prior_day_unresolved':unresolved,'token':token}
 
 
 async def reconcile(db):

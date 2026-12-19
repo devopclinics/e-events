@@ -1,3 +1,4 @@
+from ..services.junior_rooms import staff_rooms
 from datetime import datetime
 import uuid
 from typing import Literal
@@ -116,7 +117,7 @@ async def inventory_action(event_id:str,item_id:str,body:ActionIn,db=Depends(get
     if item.version!=body.version:raise HTTPException(409,'This record changed. Refresh before continuing.')
     entries=await service.entries_for(db,item.id);allocations,legacy=service.allocations(item,entries)
     responsible=body.responsible.strip();room=body.classroom or None;recipient=body.recipient_event_user_id;source=None;legacy_settlement=False
-    if room and room not in (cfg.classrooms or []):raise HTTPException(400,'Choose a configured classroom')
+    if room and room not in staff_rooms(event,cfg):raise HTTPException(400,'Choose a configured classroom or support room')
     if body.action in ('receive','issue') and body.source_entry_id:raise HTTPException(400,'Only an issue outcome can reference an issue')
     if body.action=='receive':
         item.total+=body.quantity;responsible=responsible or actor.name

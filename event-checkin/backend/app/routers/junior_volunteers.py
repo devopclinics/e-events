@@ -1,3 +1,4 @@
+from ..services.junior_rooms import staff_rooms
 from datetime import datetime,timezone
 from typing import Literal
 from urllib.parse import urlsplit
@@ -108,7 +109,7 @@ async def list_shifts(event_id:str,db=Depends(get_db),actor=Depends(require_even
 
 async def save_shift(event_id,body,db,actor,shift_id=None,*,commit=True):
     event,cfg,_,_=await allowed(event_id,actor,db)
-    if body.classroom and body.classroom not in (cfg.classrooms or []):raise HTTPException(400,'Choose a configured classroom')
+    if body.classroom and body.classroom not in staff_rooms(event,cfg):raise HTTPException(400,'Choose a configured classroom or support room')
     if not shift_id:
         prior=await db.scalar(select(Shift).where(Shift.event_id==event_id,Shift.request_key==body.request_id))
         if prior:return {'id':prior.id,'version':prior.version}
@@ -129,7 +130,7 @@ async def save_shift(event_id,body,db,actor,shift_id=None,*,commit=True):
     else:
         shift=Shift(event_id=event_id,event_user_id=body.event_user_id,version=1,request_key=body.request_id);db.add(shift)
     shift.event_user_id=body.event_user_id;shift.station=body.station;shift.starts_at=service.utc(body.starts_at);shift.ends_at=service.utc(body.ends_at)
-    if body.classroom and (not profile or body.classroom not in (profile.classrooms or [])):raise HTTPException(409,'Assign this volunteer to the classroom before scheduling their shift')
+    if body.classroom and (not profile or body.classroom not in (profile.classrooms or [])):raise HTTPException(409,'Assign this volunteer to the room before scheduling their shift')
     shift.plan={**body.plan(),'use_team_phone':bool(not body.phone and profile)};shift.enabled=body.enabled;shift.updated_by=actor.id
     user=await service.team_member(event,shift,db)
     if not user:raise HTTPException(409,'Choose an active Junior Platform team member')

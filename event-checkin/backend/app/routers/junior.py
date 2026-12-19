@@ -1,4 +1,5 @@
 """Staff-only Junior Programme. Convention admission and dated JP drop-off follow the event schedule."""
+from ..services.junior_rooms import support_rooms, staff_rooms
 from datetime import datetime, date, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -167,6 +168,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
         practice=next((e.id for e in candidates if is_practice(e) and e.setup_preferences.get('junior_practice_source')==event_id),None)
     return {'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
+        'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
         'notifications_enabled':bool(config and config.notifications_enabled),'today':days.day(event),
         'dropoff_start_date':config.dropoff_start_date if config else None,'programme_configured':bool(programme.settings(event).get('workflow_id')),'sessions_required':bool(programme.settings(event).get('sessions_required')),
@@ -179,17 +181,46 @@ class ClassroomIn(BaseModel):
     expected_classrooms: list[str] = Field(max_length=100)
 
 
+class SupportRoomsIn(BaseModel):
+    support_rooms: list[str] = Field(max_length=100)
+    expected_support_rooms: list[str] = Field(max_length=100)
+
+
+@router.put('/support-rooms')
+async def support_rooms_put(event_id: str, body: SupportRoomsIn, db=Depends(get_db), actor=Depends(require_event_member)):
+    event,config,_,admin = await access(event_id,actor,db,enabled=False)
+    if not admin:raise HTTPException(403,'Only the event administrator can configure support rooms')
+    event=await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True))
+    config=await db.scalar(select(JuniorConfig).where(JuniorConfig.event_id==event_id).execution_options(populate_existing=True))
+    before=support_rooms(event)
+    if body.expected_support_rooms!=before:raise HTTPException(409,'Support rooms changed elsewhere. Reload before saving.')
+    names=list(dict.fromkeys(name.strip() for name in body.support_rooms if name.strip()))
+    if len({n.casefold() for n in names})!=len(names):raise HTTPException(400,'Each support room must have a unique name')
+    if any(len(name)>100 for name in names):raise HTTPException(400,'Room names must be at most 100 characters')
+    if {n.casefold() for n in names}&{n.casefold() for n in ((config.classrooms if config else []) or [])}:raise HTTPException(409,'A support room cannot also be a classroom')
+    from ..junior_models import JuniorVolunteerProfile,JuniorVolunteerShift,JuniorInventory
+    used=set(room for values in (await db.scalars(select(JuniorVolunteerProfile.classrooms).where(JuniorVolunteerProfile.event_id==event_id))).all() for room in (values or []))
+    used.update((row.plan or {}).get('classroom') for row in (await db.scalars(select(JuniorVolunteerShift).where(JuniorVolunteerShift.event_id==event_id))).all())
+    used.update((await db.scalars(select(JuniorInventory.storage_location).where(JuniorInventory.event_id==event_id))).all())
+    if used & (set(before)-set(names)):raise HTTPException(409,'This room is used by volunteers, shifts or inventory. Update those references before removing it.')
+    event.setup_preferences={**(event.setup_preferences or {}),'junior_support_rooms':names}
+    db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='support_rooms_updated',detail={'before':before,'support_rooms':names}))
+    await db.commit()
+    return {'support_rooms':names}
+
+
 @router.put('/classrooms')
 async def classrooms_put(event_id: str, body: ClassroomIn, db=Depends(get_db), actor=Depends(require_event_member)):
     event,config,_,admin = await access(event_id,actor,db,enabled=False)
     if not admin:
         raise HTTPException(403,'Only the event administrator can configure classrooms')
-    await db.scalar(select(Event).where(Event.id==event_id).with_for_update())
+    await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True))
     config=await db.scalar(select(JuniorConfig).where(JuniorConfig.event_id==event_id).execution_options(populate_existing=True))
     before=list(config.classrooms or []) if config else []
     if body.expected_classrooms!=before:
         raise HTTPException(409,'Classrooms changed elsewhere. Reload saved classrooms, review your changes and save again.')
     classrooms=list(dict.fromkeys(x.strip() for x in body.classrooms if x.strip()))
+    if {x.casefold() for x in classrooms}&{x.casefold() for x in support_rooms(event)}:raise HTTPException(409,'Support rooms are not classrooms; configure them separately')
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')
     existing=set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.classroom!=''))).all())
@@ -218,7 +249,7 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     event,config,_,admin = await access(event_id,actor,db,enabled=False)
     if not admin:
         raise HTTPException(403,'Only the event administrator can configure this module')
-    await db.scalar(select(Event).where(Event.id==event_id).with_for_update())
+    await db.scalar(select(Event).where(Event.id==event_id).with_for_update().execution_options(populate_existing=True))
     config=await db.scalar(select(JuniorConfig).where(JuniorConfig.event_id==event_id).execution_options(populate_existing=True))
     if not body.enabled:
         await safety.require_safe_disable(db, event)
@@ -236,6 +267,7 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     if not set(body.staff).issubset(assigned):
         raise HTTPException(400,'Junior staff must already be assigned to this event')
     classrooms = list(dict.fromkeys(x.strip() for x in (body.classrooms if 'classrooms' in body.model_fields_set else (config.classrooms if config else [])) if x.strip()))
+    if {x.casefold() for x in classrooms}&{x.casefold() for x in support_rooms(event)}:raise HTTPException(409,'Support rooms are not classrooms; configure them separately')
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')
     existing = set((await db.scalars(select(JuniorChild.classroom).where(JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),JuniorChild.classroom!=''))).all())

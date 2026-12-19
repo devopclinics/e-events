@@ -17,7 +17,7 @@ const input=(tree,name)=>tree.root.findAllByType('input').find(i=>i.props['aria-
 const button=(tree,label)=>tree.root.findAllByType('button').find(b=>text(b.children)===label)
 test('Rows save individual contacts, roles and classrooms; empty added rows are ignored',async()=>{
  let tree;const writes=[];await act(async()=>{tree=create(React.createElement(Component,{initialMode:'batch',classrooms:['Room A'],onSave:async(...args)=>{writes.push(args);return true}}))})
- await act(async()=>input(tree,'Volunteer 1 name').props.onChange({target:{value:'Amina'}}));await act(async()=>input(tree,'Volunteer 1 email').props.onChange({target:{value:'amina@example.com'}}));await act(async()=>input(tree,'Volunteer 1 classroom Room A').props.onChange())
+ await act(async()=>input(tree,'Volunteer 1 name').props.onChange({target:{value:'Amina'}}));await act(async()=>input(tree,'Volunteer 1 email').props.onChange({target:{value:'amina@example.com'}}));await act(async()=>input(tree,'Volunteer 1 room Room A').props.onChange())
  await act(async()=>button(tree,'+ Add another person').props.onClick());await act(async()=>input(tree,'Volunteer 2 name').props.onChange({target:{value:'Musa'}}));await act(async()=>input(tree,'Volunteer 2 email').props.onChange({target:{value:'musa@example.com'}}));await act(async()=>input(tree,'Volunteer 2: Support desks & restricted notes').props.onChange());await act(async()=>button(tree,'+ Add another person').props.onClick())
  await act(async()=>input(tree,'Staff 1 team position Teacher').props.onChange())
  await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
@@ -38,7 +38,7 @@ test('default staff invite walks through position, contact, assignment and revie
  assert.equal(tree.root.findAllByType('table').length,0);assert.equal(input(tree,'Volunteer 1 name'),undefined)
  await act(async()=>input(tree,'Staff 1 team position Teacher').props.onChange());await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
  await act(async()=>input(tree,'Volunteer 1 name').props.onChange({target:{value:'Teacher Amina'}}));await act(async()=>input(tree,'Volunteer 1 email').props.onChange({target:{value:'teacher@example.com'}}));await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
- await act(async()=>input(tree,'Volunteer 1 classroom Room A').props.onChange());await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
+ await act(async()=>input(tree,'Volunteer 1 room Room A').props.onChange());await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
  assert.equal(writes.length,0);assert.match(text(tree.toJSON()),/Ready to invite Teacher/);assert.match(text(tree.toJSON()),/teacher@example.com/)
  await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}));assert.equal(writes.length,1);assert.equal(writes[0][0][0].staff_type,'teacher');assert.deepEqual(JSON.parse(JSON.stringify(writes[0][0][0].classrooms)),['Room A']);assert.equal(writes[0][1],true);await act(async()=>tree.unmount())
 })

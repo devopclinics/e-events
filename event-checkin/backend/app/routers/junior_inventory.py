@@ -106,7 +106,7 @@ class ActionIn(BaseModel):
 
 @router.post('/{item_id}/actions')
 async def inventory_action(event_id:str,item_id:str,body:ActionIn,db=Depends(get_db),actor=Depends(require_event_member)):
-    _,cfg,_,_=await allowed(event_id,actor,db,True);item=await get_item(db,event_id,item_id,True)
+    event,cfg,_,_=await allowed(event_id,actor,db,True);item=await get_item(db,event_id,item_id,True)
     previous=await db.scalar(select(Entry).where(Entry.item_id==item_id,Entry.request_id==body.request_id))
     if previous:
         # Compare submitted intent as well as the server-resolved recipient below.

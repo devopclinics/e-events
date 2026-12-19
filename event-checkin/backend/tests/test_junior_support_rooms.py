@@ -94,3 +94,15 @@ async def test_schedule_preparation_assigns_staff_without_converting_support_roo
     assert cfg['classrooms']==['Group A','Group B'] and cfg['support_rooms']==[ROOM]
     async with _Session() as db:
         assert ROOM in (await db.get(Profile,people['event_user_ids'][0])).classrooms
+
+@pytest.mark.asyncio
+async def test_inventory_can_be_issued_to_support_room_without_creating_classroom(ctx):
+    from test_junior_inventory import add as inventory_add,act as inventory_act
+    root=await room(ctx)
+    item,_=await inventory_add(ctx,root)
+    response,_=await inventory_act(ctx,root,item,1,'issue',2,responsible='Storage volunteer',classroom=ROOM)
+    assert response.status_code==200,response.text
+    ledger=(await ctx.client.get(root+'/inventory/'+item+'/ledger')).json()
+    assert ledger['outstanding'][0]['classroom']==ROOM
+    cfg=(await ctx.client.get(root+'/config')).json()
+    assert ROOM in cfg['support_rooms'] and ROOM not in cfg['classrooms']

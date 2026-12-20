@@ -63,7 +63,8 @@ async def transport(row):
     links.append(badge['name']+': https://festio.events/scan/'+guest.qr_token)
    body='Festio: JP child QR badges. Keep these links private.\n'+'\n'.join(links)+'\nStaff pickup checks still apply.'
    context=messaging._event_context.set(event.id)
-   try:result=await messaging.send_custom_sms(phone=person['phone'],body=body)
+   from .junior_notification_policy import guardian_sms_footer
+   try:result=await messaging.send_custom_sms(phone=person['phone'],body=body,include_footer=guardian_sms_footer(event))
    finally:messaging._event_context.reset(context)
    result=result if isinstance(result,dict) else {}
    return {'accepted':bool(result.get('provider_message_id')) and str(result.get('status','')).lower() not in ('failed','undelivered','error','rejected'),'provider_id':result.get('provider_message_id'),'provider':result.get('provider')}

@@ -24,3 +24,7 @@ def movement_sms(child, movement, local):
     if movement.programme_date!=local.date().isoformat():
         body+=f" Earlier programme day: {movement.programme_date}."
     return body
+
+
+def guardian_sms_footer(event):
+    return bool((getattr(event,'setup_preferences',None) or {}).get('junior_guardian_sms_footer',True))

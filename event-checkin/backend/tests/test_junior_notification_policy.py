@@ -74,10 +74,10 @@ def test_custom_policy_is_bounded_and_other_events_keep_defaults():
 @pytest.mark.asyncio
 async def test_admin_can_save_and_disable_channel_and_action_controls(ctx):
     root=await setup(ctx)
-    r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_badges_enabled':False,'guardian_channels':['sms'],'guardian_actions':['dropoff','release','outing_depart','outing_return']})
+    r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_sms_footer':False,'guardian_badges_enabled':False,'guardian_channels':['sms'],'guardian_actions':['dropoff','release','outing_depart','outing_return']})
     assert r.status_code==200,r.text
     config=(await ctx.client.get(root+'/config')).json()
-    assert config['guardian_badges_enabled'] is False
+    assert config['guardian_badges_enabled'] is False and config['guardian_sms_footer'] is False
     assert config['guardian_channels']==['sms'] and set(config['guardian_actions'])=={'dropoff','release','outing_depart','outing_return'}
     r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_channels':[],'guardian_actions':[]})
     assert r.status_code==200,r.text
@@ -85,3 +85,17 @@ async def test_admin_can_save_and_disable_channel_and_action_controls(ctx):
     assert config['guardian_channels']==[] and config['guardian_actions']==[]
     r=await ctx.client.put(root+'/config',json={'enabled':True,'guardian_channels':['fax']})
     assert r.status_code==422
+
+@pytest.mark.asyncio
+async def test_guardian_transport_obeys_footer_switch_without_altering_body(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.services.junior_notification_policy import guardian_sms_footer
+    assert guardian_sms_footer(SimpleNamespace(setup_preferences={})) is True
+    assert guardian_sms_footer(SimpleNamespace(setup_preferences={'junior_guardian_sms_footer':False})) is False
+    sender=AsyncMock(return_value={'provider_message_id':'fixture','status':'queued'})
+    monkeypatch.setattr(junior_outbox.messaging,'send_custom_sms',sender)
+    row=SimpleNamespace(channel='sms',event_id='fixture',recipient='+12025550146',body='Festio: JP - Drop-off confirmed.',_sms_include_footer=False)
+    assert (await junior_outbox.transport(row))['accepted']
+    assert sender.call_args.kwargs['include_footer'] is False
+    assert sender.call_args.kwargs['body']==row.body

@@ -16,7 +16,7 @@ from services.email_service import send_simple_email
 from services.outbound_safety import recipient_allowed
 from . import junior_guests as shared
 from ..junior_models import JuniorChild, JuniorMovement
-from .junior_notification_policy import guardian_actions, guardian_channels
+from .junior_notification_policy import guardian_actions, guardian_channels, guardian_sms_footer
 
 logger=logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ async def transport(row):
         if row.channel=='whatsapp':
             result=await messaging.send_custom_template_whatsapp(phone=row.recipient,template_ref=row._attention_template_ref,
                 params=row._attention_params,var_keys=row._attention_keys)
-        else:result=await messaging.send_custom_sms(phone=row.recipient,body=row.body)
+        else:result=await messaging.send_custom_sms(phone=row.recipient,body=row.body,include_footer=getattr(row,"_sms_include_footer",True))
     finally:
         messaging._event_context.reset(context)
     if not isinstance(result,dict):return {'accepted':False}
@@ -100,6 +100,7 @@ async def deliver(notification_id, sessions=None, sender=None):
         if not await reserve_message_credit(event,row.channel,db=db,reason='junior_parent_attention' if row.attention_request_id else 'junior_update',provider_message_id='junior:'+row.id):
             row.status='setup_required';row.error='Message credits required'
             await db.commit();return
+        row._sms_include_footer=guardian_sms_footer(event)
         row.ledger_id=last_credit_ledger_id(event)
         row.status='sending';row.attempted_at=datetime.utcnow()
         await db.commit()

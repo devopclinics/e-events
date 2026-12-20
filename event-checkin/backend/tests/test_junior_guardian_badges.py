@@ -111,6 +111,7 @@ async def test_sms_without_email_sends_only_selected_family_links_and_rechecks_p
  monkeypatch.setattr(messaging,'_channel_ready',lambda *a:True)
  async with _Session() as db:
   guardian=await db.scalar(select(Guest).where(Guest.email=='maryam@example.com'));guardian.email=None
+  event=await db.get(Event,ctx.ids['event_a']);event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_sms_footer':False}
   contacts=(await db.scalars(select(JuniorContact).where(JuniorContact.guardian_guest_id==guardian.id))).all()
   for c in contacts:c.email=None
   await db.commit()
@@ -131,6 +132,7 @@ async def test_sms_without_email_sends_only_selected_family_links_and_rechecks_p
  import re
  assert set(re.findall(r'https://festio.events/scan/([a-f0-9-]+)',sender.call_args.kwargs['body']))==expected
  assert 'Other Ward' not in sender.call_args.kwargs['body']
+ assert sender.call_args.kwargs['include_footer'] is False
  sender.reset_mock()
  async with _Session() as db:
   event=await db.get(Event,ctx.ids['event_a']);event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_badges_enabled':False};await db.commit()

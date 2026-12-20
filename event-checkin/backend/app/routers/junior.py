@@ -147,6 +147,7 @@ class ConfigIn(BaseModel):
     classrooms: list[str] = Field(default_factory=list, max_length=100)
     staff: dict[str, Role | Grant] = Field(default_factory=dict)
     notifications_enabled: bool = False
+    guardian_badges_enabled: bool | None = None
     guardian_channels: list[Literal['sms','email']] | None = Field(default=None,max_length=2)
     guardian_actions: list[Literal['dropoff','release','outing_depart','outing_return','classroom','clinic','other','return']] | None = Field(default=None,max_length=8)
     dropoff_start_date: date | None = None
@@ -177,7 +178,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
-        'notifications_enabled':bool(config and config.notifications_enabled),'guardian_channels':guardian_channels(event),'guardian_actions':sorted(guardian_actions(event)),'today':days.day(event),
+        'notifications_enabled':bool(config and config.notifications_enabled),'guardian_badges_enabled':bool((event.setup_preferences or {}).get('junior_guardian_badges_enabled',True)),'guardian_channels':guardian_channels(event),'guardian_actions':sorted(guardian_actions(event)),'today':days.day(event),
         'dropoff_start_date':config.dropoff_start_date if config else None,'programme_configured':bool(programme.settings(event).get('workflow_id')),'sessions_required':bool(programme.settings(event).get('sessions_required')),
         'available_staff':[{'id':u.id,'name':u.name,'view_only':eu.access_level=='view'} for eu,u in
             (await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event_id))).all()] if admin else []}
@@ -285,6 +286,8 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     existing.update(c for member in group_members for c in (member.baseline or {}).get('classrooms',[]))
     if not existing.issubset(set(classrooms)):
         raise HTTPException(409,'Reassign children before removing their classroom')
+    if body.guardian_badges_enabled is not None:
+        event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_badges_enabled':body.guardian_badges_enabled}
     if body.guardian_channels is not None or body.guardian_actions is not None:
         policy=dict((event.setup_preferences or {}).get('junior_guardian_delivery') or {})
         if body.guardian_channels is not None:policy['channels']=list(dict.fromkeys(body.guardian_channels))

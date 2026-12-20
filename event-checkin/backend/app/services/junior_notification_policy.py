@@ -20,7 +20,7 @@ def guardian_channels(event):
 def movement_sms(child, movement, local):
     labels={'dropoff':'Drop-off confirmed','release':'Pickup confirmed','outing_depart':'Outing departure confirmed','outing_return':'Returned from outing'}
     label=labels[movement.action]
-    body=f"Festio JP: {child.name}. {label}. {local:%b %d, %I:%M %p %Z}."
+    body=f"Festio: JP - {child.name}. {label}. {local:%b %d, %I:%M %p %Z}."
     if movement.programme_date!=local.date().isoformat():
         body+=f" Earlier programme day: {movement.programme_date}."
     return body

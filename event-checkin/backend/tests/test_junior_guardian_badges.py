@@ -101,3 +101,54 @@ async def test_preparing_identification_badges_does_not_require_or_grant_pickup_
  p=await preview(ctx,root);assert p['guardian_count']==2
  async with _Session() as db:
   contact=await db.get(JuniorContact,identity);assert not contact.adult_verified and not contact.pickup_authorized
+
+@pytest.mark.asyncio
+async def test_sms_without_email_sends_only_selected_family_links_and_rechecks_permission(ctx,monkeypatch):
+ from services import messaging
+ from app.models import Event
+ root=await prepared(ctx,monkeypatch)
+ monkeypatch.setattr(broadcasts,'can_use_paid_channels',lambda e:True)
+ monkeypatch.setattr(messaging,'_channel_ready',lambda *a:True)
+ async with _Session() as db:
+  guardian=await db.scalar(select(Guest).where(Guest.email=='maryam@example.com'));guardian.email=None
+  contacts=(await db.scalars(select(JuniorContact).where(JuniorContact.guardian_guest_id==guardian.id))).all()
+  for c in contacts:c.email=None
+  await db.commit()
+ p=(await ctx.client.post(root+'/badges/email/preview',json={'channel':'sms'})).json()
+ assert p['guardian_count']==1 and p['badge_count']==2 and p['deliveries'][0]['phone']=='+12025550146'
+ assert 'qr_token' not in str(p)
+ async with _Session() as db:assert await db.scalar(select(func.count()).select_from(Delivery))==0
+ body={'channel':'sms','request_id':str(uuid.uuid4()),'preview_token':p['preview_token'],'confirmed':True,'acknowledge_skips':True}
+ sent=await ctx.client.post(root+'/badges/email/send',json=body);assert sent.status_code==200,sent.text
+ assert (await ctx.client.post(root+'/badges/email/send',json=body)).json()==sent.json()
+ monkeypatch.setattr(badges,'AsyncSessionLocal',_Session)
+ sender=AsyncMock(return_value={'provider_message_id':'offline-sms','status':'queued','provider':'fixture'});monkeypatch.setattr(messaging,'send_custom_sms',sender)
+ async with _Session() as db:
+  row=await db.scalar(select(Delivery));assert row.channel=='sms' and row.recipient=='+12025550146'
+  expected=set((await db.scalars(select(Guest.qr_token).where(Guest.first_name=='Ward',Guest.last_name.in_(['One','Two'])))).all())
+  assert not any(t in str(row.context)+row.body for t in expected)
+ assert (await badges.transport(row))['accepted']
+ import re
+ assert set(re.findall(r'https://festio.events/scan/([a-f0-9-]+)',sender.call_args.kwargs['body']))==expected
+ assert 'Other Ward' not in sender.call_args.kwargs['body']
+ sender.reset_mock()
+ async with _Session() as db:
+  event=await db.get(Event,ctx.ids['event_a']);event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_badges_enabled':False};await db.commit()
+ await broadcasts.deliver(row.id,sessions=_Session,sender=sender);sender.assert_not_awaited()
+ assert not (await badges.transport(row))['accepted']
+ assert (await ctx.client.post(root+'/badges/email/preview',json={'channel':'sms'})).json()['guardian_count']==0
+
+@pytest.mark.asyncio
+async def test_sms_permission_and_conflicting_shared_phone_hold_badges(ctx,monkeypatch):
+ from services import messaging
+ root=await prepared(ctx,monkeypatch)
+ monkeypatch.setattr(broadcasts,'can_use_paid_channels',lambda e:True);monkeypatch.setattr(messaging,'_channel_ready',lambda *a:True)
+ async with _Session() as db:
+  other=await db.scalar(select(Guest).where(Guest.email=='other@example.com'));other.phone='+12025550146';other.sms_consent=True
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.guardian_guest_id==other.id));contact.phone=other.phone;contact.sms_consent=True;await db.commit()
+ p=(await ctx.client.post(root+'/badges/email/preview',json={'channel':'sms'})).json()
+ assert p['guardian_count']==0 and any('Phone shared' in x['reason'] for x in p['skipped'])
+ async with _Session() as db:
+  other=await db.scalar(select(Guest).where(Guest.email=='other@example.com'));other.phone='+12025550147';other.sms_consent=False
+  contact=await db.scalar(select(JuniorContact).where(JuniorContact.guardian_guest_id==other.id));contact.phone=other.phone;contact.sms_consent=False;await db.commit()
+ p=(await ctx.client.post(root+'/badges/email/preview',json={'channel':'sms'})).json();assert p['guardian_count']==1

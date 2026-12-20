@@ -11,44 +11,62 @@ from . import junior_guests as shared
 from services.email_service import send_simple_email
 
 def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
-async def audience(event,db):
+async def audience(event,db,channel="email"):
+ from .junior_broadcasts import phone
+ if not (event.setup_preferences or {}).get("junior_guardian_badges_enabled",True):return {},[{"name":"Guardian QR sharing","reason":"QR badge sharing is disabled in JP Settings"}]
  children=(await db.scalars(select(JuniorChild).where(JuniorChild.event_id==event.id,JuniorChild.retired_at.is_(None)).order_by(JuniorChild.id))).all()
  contacts=(await db.scalars(select(JuniorContact).where(JuniorContact.child_id.in_([c.id for c in children])).order_by(JuniorContact.id))).all() if children else []
  guests={g.id:g for g in (await db.scalars(select(Guest).where(Guest.event_id==event.id))).all()};groups={};skips=[]
- blocked_pairs={(c.guardian_guest_id,c.child_id) for c in contacts if not c.notify or not c.email or not guests.get(c.guardian_guest_id) or not guests[c.guardian_guest_id].email or c.email.strip().lower()!=guests[c.guardian_guest_id].email.strip().lower()}
+ def destination(c):
+  g=guests.get(c.guardian_guest_id)
+  return (phone(c.phone),phone(g.phone) if g else None) if channel=='sms' else ((c.email or '').strip().lower(),(g.email or '').strip().lower() if g else None)
+ blocked_pairs={(c.guardian_guest_id,c.child_id) for c in contacts if not c.notify or not all(destination(c)) or destination(c)[0]!=destination(c)[1] or (channel=='sms' and (not c.sms_consent or not getattr(guests.get(c.guardian_guest_id),'sms_consent',False)))}
  for child in children:
   child_guest=guests.get(child.guest_id);valid=False
   for c in [x for x in contacts if x.child_id==child.id]:
    guardian=guests.get(c.guardian_guest_id);reason=None
-   if not child_guest or not shared.is_junior(event,child_guest) or not child_guest.qr_token:reason='Child badge is unavailable'
+   if not child_guest or not shared.is_junior(event,child_guest) or not child_guest.qr_token or child_guest.rsvp_status=='declined':reason='Child badge is unavailable'
    elif not guardian or shared.is_junior(event,guardian):reason='Guardian link needs review'
-   elif not c.notify:reason='Guardian email permission is not recorded'
+   elif not c.notify:reason='Guardian '+channel+' permission is not recorded'
    elif (c.guardian_guest_id,c.child_id) in blocked_pairs:reason='Conflicting guardian permissions or contact links need review'
-   elif not guardian.email or not c.email or guardian.email.strip().lower()!=c.email.strip().lower():reason='Guardian email is missing or conflicts with Guest List'
-   if not reason:
+   elif channel=='sms' and not (c.sms_consent and guardian.sms_consent):reason='Guardian SMS permission is not recorded'
+   elif not all(destination(c)) or destination(c)[0]!=destination(c)[1]:reason='Guardian '+channel+' is missing or conflicts with Guest List'
+   if not reason and channel=='email':
     try:TypeAdapter(EmailStr).validate_python(guardian.email.strip())
     except ValueError:reason='Guardian email is invalid'
    if reason:skips.append({'child':child.name,'name':c.name,'reason':reason});continue
-   valid=True;g=groups.setdefault(guardian.id,{'id':guardian.id,'name':shared.person_name(guardian),'email':guardian.email.strip().lower(),'phone':None,'children':[],'badges':[],'verified':True,'notify':True,'sms':False,'whatsapp':False})
+   valid=True;g=groups.setdefault(guardian.id,{'id':guardian.id,'name':shared.person_name(guardian),'email':(guardian.email or '').strip().lower(),'phone':phone(guardian.phone),'children':[],'badges':[],'verified':True,'notify':True,'sms':bool(guardian.sms_consent),'whatsapp':False})
    if child.id not in {b['id'] for b in g['badges']}:
-    g['children'].append(shared.person_name(child_guest));g['badges'].append({'id':child.id,'guest_id':child_guest.id,'name':shared.person_name(child_guest),'proof':digest([child_guest.qr_token,c.id,c.relationship,c.notify])})
+    g['children'].append(shared.person_name(child_guest));g['badges'].append({'id':child.id,'guest_id':child_guest.id,'name':shared.person_name(child_guest),'proof':digest([child_guest.qr_token,c.id,c.relationship,c.notify,*([c.sms_consent,guardian.sms_consent,phone(guardian.phone)] if channel=='sms' else [])])})
   if not valid and not any(x['child']==child.name for x in skips):skips.append({'child':child.name,'name':'Unlinked child','reason':'No ready guardian link'})
  addresses={}
- for g in groups.values():addresses.setdefault(g['email'],[]).append(g['id'])
+ for g in groups.values():addresses.setdefault(g['phone'] if channel=='sms' else g['email'],[]).append(g['id'])
  for email,ids in addresses.items():
   if len(ids)>1:
    for gid in ids:
-    g=groups.pop(gid);skips.append({'name':g['name'],'child':', '.join(g['children']),'reason':'Email shared by separate guardian identities; review before sharing badges'})
+    g=groups.pop(gid);skips.append({'name':g['name'],'child':', '.join(g['children']),'reason':('Phone' if channel=='sms' else 'Email')+' shared by separate guardian identities; review before sharing badges'})
  for g in groups.values():
-  g['badges'].sort(key=lambda b:b['id']);g['children']=sorted(g['children']);g['proof']=digest({k:g[k] for k in ('id','name','email','badges')})
+  g['badges'].sort(key=lambda b:b['id']);g['children']=sorted(g['children']);g['proof']=digest({k:g[k] for k in ('id','name','email','badges',*(['phone'] if channel=='sms' else []))})
  skips.sort(key=lambda s:(s.get('name',''),s.get('child',''),s['reason']))
  return groups,skips
 
 async def transport(row):
  from . import junior_broadcasts as broadcasts
  async with AsyncSessionLocal() as db:
-  event=await db.get(Event,row.event_id);people,_=await audience(event,db);person=people.get(row.context['target_ids'][0])
+  event=await db.get(Event,row.event_id);people,_=await audience(event,db,row.channel);person=people.get(row.context['target_ids'][0])
   if not person or person['proof']!=row.context.get('badge_proof'):return {'accepted':False}
+  if row.channel=='sms':
+   from services import messaging
+   links=[]
+   for badge in person['badges']:
+    guest=await db.get(Guest,badge['guest_id'])
+    links.append(badge['name']+': https://festio.events/scan/'+guest.qr_token)
+   body='Festio: JP child QR badges. Keep these links private.\n'+'\n'.join(links)+'\nStaff pickup checks still apply.'
+   context=messaging._event_context.set(event.id)
+   try:result=await messaging.send_custom_sms(phone=person['phone'],body=body)
+   finally:messaging._event_context.reset(context)
+   result=result if isinstance(result,dict) else {}
+   return {'accepted':bool(result.get('provider_message_id')) and str(result.get('status','')).lower() not in ('failed','undelivered','error','rejected'),'provider_id':result.get('provider_message_id'),'provider':result.get('provider')}
   import qrcode
   images=[];attachments=[];cards=''
   for index,badge in enumerate(person['badges'],1):

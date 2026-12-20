@@ -74,9 +74,10 @@ def test_custom_policy_is_bounded_and_other_events_keep_defaults():
 @pytest.mark.asyncio
 async def test_admin_can_save_and_disable_channel_and_action_controls(ctx):
     root=await setup(ctx)
-    r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_channels':['sms'],'guardian_actions':['dropoff','release','outing_depart','outing_return']})
+    r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_badges_enabled':False,'guardian_channels':['sms'],'guardian_actions':['dropoff','release','outing_depart','outing_return']})
     assert r.status_code==200,r.text
     config=(await ctx.client.get(root+'/config')).json()
+    assert config['guardian_badges_enabled'] is False
     assert config['guardian_channels']==['sms'] and set(config['guardian_actions'])=={'dropoff','release','outing_depart','outing_return'}
     r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_channels':[],'guardian_actions':[]})
     assert r.status_code==200,r.text

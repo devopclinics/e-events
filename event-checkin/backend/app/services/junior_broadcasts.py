@@ -43,10 +43,10 @@ def phone(value):
  value=re.sub(r'[\s()-]','',value or '')
  return value if re.fullmatch(r'\+[1-9]\d{7,14}',value) else None
 
-async def targets(event,audience,db,child_id=None):
+async def targets(event,audience,db,child_id=None,badge_channel="email"):
  if audience=='parent_badges':
   from .junior_guardian_badges import audience as badge_audience
-  return (await badge_audience(event,db))[0]
+  return (await badge_audience(event,db,badge_channel))[0]
  if child_id:
   if audience!='parent':raise HTTPException(400,'A child filter is available only for parent messages')
   child=await db.get(JuniorChild,child_id)
@@ -217,13 +217,13 @@ async def deliver(identity,sessions=None,sender=None):
     try:await access(event.id,actor,db,row.audience,write=True)
     except HTTPException:reason='Messaging permission changed'
   if not reason:
-   try:current={row.context['uploaded_target']['id']:row.context['uploaded_target']} if row.audience=='phone_list' else await targets(event,row.audience,db,child_id=row.context.get('child_id'))
+   try:current={row.context['uploaded_target']['id']:row.context['uploaded_target']} if row.audience=='phone_list' else await targets(event,row.audience,db,child_id=row.context.get('child_id'),badge_channel=row.channel)
    except HTTPException:current={}
    for id in row.context['target_ids']:
     target=current.get(id)
     if not target:reason='Recipient is no longer in this audience';break
     if row.audience=='parent_reminder' and row.context.get('parent_snapshot',{}).get(id)!={k:target[k] for k in ('children','contact_ids','name')}:reason='Invitee registration or parent permissions changed. Review a fresh message.';break
-    if row.audience=='parent_badges' and target.get('proof')!=row.context.get('badge_proof'):reason='Guardian or child badge links changed. Preview a fresh email.';break
+    if row.audience=='parent_badges' and target.get('proof')!=row.context.get('badge_proof'):reason='Guardian or child badge links changed. Preview a fresh badge message.';break
     address=target['email'] if row.channel=='email' else target['phone']
     if (address or '').lower()!=row.recipient.lower():reason='Recipient contact changed';break
     reason=await blocker(event,target,row.channel,db,providers=sender is transport)

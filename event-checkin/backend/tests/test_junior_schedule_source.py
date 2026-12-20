@@ -138,3 +138,18 @@ async def test_private_reader_binding_cannot_be_supplied_or_reused_for_another_b
     assert result['status']=='connection_error';source.fetch_grid.assert_not_awaited()
     state=(await ctx.client.get(root+'/team/schedule')).json()
     assert not state['private_reader_approved'] and 'private_source_approval' not in state
+
+@pytest.mark.asyncio
+async def test_manual_draft_saved_during_google_read_is_preserved(ctx,monkeypatch):
+    root,conn=await prepare(ctx,monkeypatch);eid=ctx.ids['event_a']
+    manual=[row('one@example.com',task='Manual change during sync',start='11:00',end='12:00')]
+    async def read_while_editor_saves(connection):
+        async with _Session() as db:
+            record=await db.get(JuniorScheduleState,eid);state=dict(record.data)
+            state.update(draft_rows=manual,draft_revision=7,draft_updated_at='2026-12-20T12:00:00+00:00');record.data=state;await db.commit()
+        return [list(row('').keys()),list(row('one@example.com').values())]
+    source.fetch_grid.side_effect=read_while_editor_saves
+    assert (await source.refresh(eid,force=True))['status']=='festio_controls'
+    state=(await ctx.client.get(root+'/team/schedule')).json()
+    assert state['draft_rows']==manual and state['draft_revision']==7 and state['source_rows'][0]['task']=='Reception'
+    async with _Session() as db:assert await db.scalar(select(func.count()).select_from(Shift))==0

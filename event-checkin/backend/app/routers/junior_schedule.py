@@ -32,6 +32,8 @@ class Connection(BaseModel):
     sheet_name:str=Field(min_length=1,max_length=100)
     layout:Literal['master','template']='template'
     authority:Literal['review','sheet','festio']='review'
+    method:Literal['server','push']='push'
+    interval_minutes:int=Field(default=5,ge=1,le=60)
     enabled:bool=True
 class Push(BaseModel):
     spreadsheet_id:str=Field(max_length=100)
@@ -42,7 +44,8 @@ class Push(BaseModel):
 async def get_schedule(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True,write=False)
     state=service.state(event);state.pop('token_hash',None);state.pop('actor_id',None)
-    return {**state,'timezone':event.timezone or 'UTC','classrooms':staff_rooms(event,cfg),'support_rooms':support_rooms(event)}
+    from ..services.junior_schedule_source import reader_email
+    return {**state,'reader_email':reader_email(),'timezone':event.timezone or 'UTC','classrooms':staff_rooms(event,cfg),'support_rooms':support_rooms(event)}
 
 @router.post('/import')
 async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=Depends(require_event_member)):
@@ -87,15 +90,24 @@ async def connect(event_id:str,body:Connection,db=Depends(get_db),actor=Depends(
     if not match:raise HTTPException(400,'Use a Google Sheets spreadsheet link')
     state=service.state(event);old=state.get('connection',{})
     if state.get('applied') and old.get('spreadsheet_id') and old['spreadsheet_id']!=match[1]:raise HTTPException(409,'This event already has linked shifts from another sheet. Use a separate event or keep the original source.')
-    state['connection']={**body.model_dump(exclude={'spreadsheet_url'}),'spreadsheet_id':match[1],'spreadsheet_url':body.spreadsheet_url}
+    state['connection']={**body.model_dump(exclude={'spreadsheet_url'}),'method':body.method if 'method' in body.model_fields_set else old.get('method','push'),'interval_minutes':body.interval_minutes if 'interval_minutes' in body.model_fields_set else old.get('interval_minutes',5),'spreadsheet_id':match[1],'spreadsheet_url':body.spreadsheet_url}
     state['actor_id']=actor.id
+    state.pop('last_checked_at',None);state['check_lease_until']=0
     if not state.get('last_received_at'):state['status']='awaiting_connection'
     service.store(event,state);await db.commit();return {'saved':True}
+
+@router.post('/connection/check')
+async def check_connection(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+    await context(event_id,actor,db,admin=True)
+    await db.commit()
+    from ..services.junior_schedule_source import refresh
+    return await refresh(event_id,force=True)
 
 @router.post('/connection/script')
 async def connection_script(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True);state=service.state(event);connection=state.get('connection')
     if not connection:raise HTTPException(400,'Save a sheet connection first')
+    if connection.get('method','push')!='push':raise HTTPException(409,'This connection uses automatic server sync; no script is required')
     token=secrets.token_urlsafe(40);state['token_hash']=hashlib.sha256(token.encode()).hexdigest();service.store(event,state);await db.commit()
     from ..config import settings
     # Source-specific, private push: the owner authorizes Apps Script. No public sharing needed.
@@ -112,6 +124,7 @@ async def source(event_id:str,body:Push,authorization:str=Header(default=''),db=
     state=service.state(event) if event else {};connection=state.get('connection',{})
     supplied=hashlib.sha256(authorization.removeprefix('Bearer ').encode()).hexdigest()
     if not state.get('token_hash') or not hmac.compare_digest(supplied,state['token_hash']):raise HTTPException(401,'Invalid schedule connection')
+    if connection.get('method','push')!='push':raise HTTPException(409,'This connection uses server sync')
     if not connection.get('enabled'):raise HTTPException(409,'Schedule connection is paused')
     if body.spreadsheet_id!=connection.get('spreadsheet_id') or body.sheet_name!=connection.get('sheet_name'):raise HTTPException(403,'Schedule source does not match the connection')
     actor=await db.get(User,state['actor_id'])

@@ -88,10 +88,11 @@ async def _tick() -> None:
 
 async def run() -> None:
     logger.info("sync_poller started")
-    from .services import junior_participant_source,junior_outing_source,junior_team_source
+    from .services import junior_participant_source,junior_outing_source,junior_team_source,junior_schedule_source
     participant_checks = asyncio.create_task(junior_participant_source.run())
     outing_checks = asyncio.create_task(junior_outing_source.run())
     team_checks = asyncio.create_task(junior_team_source.run())
+    schedule_checks = asyncio.create_task(junior_schedule_source.run())
     try:
         while True:
             try:
@@ -100,6 +101,7 @@ async def run() -> None:
                 logger.exception("sync_poller tick crashed")
             await asyncio.sleep(TICK_SECONDS)
     finally:
+        schedule_checks.cancel()
         team_checks.cancel()
         participant_checks.cancel()
         outing_checks.cancel()

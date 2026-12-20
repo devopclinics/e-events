@@ -35,25 +35,33 @@ def _fetch_grid(connection):
     def request(*args,**kwargs):
         kwargs.setdefault('timeout',20);return transport(*args,**kwargs)
     credentials.refresh(request)
-    first=4 if connection.get('layout')=='master' else 1
-    cell_range="'"+tab.replace("'","''")+"'!A"+str(first)+':AN'+str(first+1999)
-    with AuthorizedSession(credentials) as session:
-        response=session.get('https://sheets.googleapis.com/v4/spreadsheets/'+spreadsheet+'/values/'+quote(cell_range,safe=''),params={'valueRenderOption':'FORMATTED_VALUE'},timeout=25,stream=True)
+    def read(session,url,params):
+        response=session.get(url,params=params,timeout=25,stream=True)
         chunks=[];size=0
         for chunk in response.iter_content(chunk_size=65536):
             size+=len(chunk)
             if size>2000000:raise HTTPException(400,'Schedule source exceeds the 2 MB limit')
             chunks.append(chunk)
         payload=json.loads(b''.join(chunks))
-    if response.status_code==403:
-        try:reasons=[d.get('reason') for d in payload.get('error',{}).get('details',[])]
-        except ValueError:reasons=[]
-        message='Enable the Google Sheets API in the Festio Google Cloud project' if 'SERVICE_DISABLED' in reasons else 'Share this private workbook with the Festio reader as Viewer'
-        raise HTTPException(409,message)
-    if response.status_code==404:raise HTTPException(409,'Workbook not found or not shared with the Festio reader')
-    if response.status_code==400:raise HTTPException(409,'Check the configured Google Sheet tab name')
-    if response.status_code!=200:raise HTTPException(409,'Google Sheets is unavailable; the previous snapshot is preserved')
-    values=payload.get('values',[])
+        if response.status_code==403:
+            reasons=[d.get('reason') for d in payload.get('error',{}).get('details',[])]
+            message='Enable the Google Sheets API in the Festio Google Cloud project' if 'SERVICE_DISABLED' in reasons else 'Share this private workbook with the Festio reader as Viewer'
+            raise HTTPException(409,message)
+        if response.status_code==404:raise HTTPException(409,'Workbook not found or not shared with the Festio reader')
+        if response.status_code==400:raise HTTPException(409,'Check the configured Google Sheet tab name')
+        if response.status_code!=200:raise HTTPException(409,'Google Sheets is unavailable; the previous snapshot is preserved')
+        return payload
+    base='https://sheets.googleapis.com/v4/spreadsheets/'+spreadsheet
+    with AuthorizedSession(credentials) as session:
+        metadata=read(session,base,{'fields':'sheets(properties(title,gridProperties))'})
+        selected=next((item.get('properties',{}) for item in metadata.get('sheets',[]) if item.get('properties',{}).get('title')==tab),None)
+        if not selected:raise HTTPException(409,'Check the configured Google Sheet tab name')
+        grid=selected.get('gridProperties',{});first=4 if connection.get('layout')=='master' else 1
+        last=min(int(grid.get('rowCount',0)),first+1999);columns=min(int(grid.get('columnCount',0)),40)
+        if last<first or columns<1:raise HTTPException(409,'The selected schedule tab is empty')
+        column=chr(64+columns) if columns<=26 else 'A'+chr(64+columns-26)
+        cell_range="'"+tab.replace("'","''")+"'!A"+str(first)+':'+column+str(last)
+        values=read(session,base+'/values/'+quote(cell_range,safe=''),{'valueRenderOption':'FORMATTED_VALUE'}).get('values',[])
     if not values or len(values)>2000 or any(not isinstance(row,list) or len(row)>40 for row in values):raise HTTPException(400,'The selected schedule range is empty or exceeds its limits')
     return values
 

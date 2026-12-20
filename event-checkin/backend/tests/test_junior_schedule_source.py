@@ -94,17 +94,19 @@ def test_authenticated_reader_limits_tab_range_and_reports_api_setup(monkeypatch
     factory=Mock(return_value=SimpleNamespace(refresh=Mock()))
     monkeypatch.setattr(service_account.Credentials,'from_service_account_info',factory)
     response=SimpleNamespace(status_code=200,content=b'[]',json=lambda:{'values':[['slot']]})
+    metadata=SimpleNamespace(status_code=200,iter_content=lambda **kwargs:[json.dumps({'sheets':[{'properties':{'title':"Staff's timetable",'gridProperties':{'rowCount':1021,'columnCount':26}}}]}).encode()])
     response.iter_content=lambda **kwargs:[json.dumps(response.json()).encode()]
-    session=Mock();session.__enter__=Mock(return_value=session);session.__exit__=Mock();session.get.return_value=response
+    session=Mock();session.__enter__=Mock(return_value=session);session.__exit__=Mock(return_value=False);session.get.side_effect=[metadata,response]
     monkeypatch.setattr(requests,'AuthorizedSession',lambda c:session)
     monkeypatch.setattr(source.settings,'firebase_credentials',json.dumps({'client_email':'reader@example.test'}))
     c={'spreadsheet_id':'selected-book','sheet_name':"Staff's timetable",'layout':'master'}
     assert source._fetch_grid(c)==[['slot']]
     assert factory.call_args.kwargs['scopes']==['https://www.googleapis.com/auth/spreadsheets.readonly']
     call=session.get.call_args
-    assert 'selected-book/values/' in call.args[0] and 'Staff%27%27s%20timetable' in call.args[0] and 'A4%3AAN2003' in call.args[0]
+    assert 'selected-book/values/' in call.args[0] and 'Staff%27%27s%20timetable' in call.args[0] and 'A4%3AZ1021' in call.args[0]
     assert call.kwargs['params']=={'valueRenderOption':'FORMATTED_VALUE'}
     response.status_code=403;response.json=lambda:{'error':{'details':[{'reason':'SERVICE_DISABLED'}],'message':'do not expose provider body'}}
+    session.get.side_effect=[response]
     with pytest.raises(HTTPException) as e:source._fetch_grid(c)
     assert e.value.detail=='Enable the Google Sheets API in the Festio Google Cloud project'
 

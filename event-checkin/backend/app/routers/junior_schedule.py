@@ -44,8 +44,10 @@ class Push(BaseModel):
 async def get_schedule(event_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
     event,cfg,_,_=await context(event_id,actor,db,admin=True,write=False)
     state=service.state(event);state.pop('token_hash',None);state.pop('actor_id',None)
-    from ..services.junior_schedule_source import reader_email
-    return {**state,'reader_email':reader_email(),'timezone':event.timezone or 'UTC','classrooms':staff_rooms(event,cfg),'support_rooms':support_rooms(event)}
+    from ..services.junior_schedule_source import reader_email,approved
+    private_approved=approved(event,state,state.get('connection',{}))
+    state.pop('private_source_approval',None)
+    return {**state,'private_reader_approved':private_approved,'reader_email':reader_email(),'timezone':event.timezone or 'UTC','classrooms':staff_rooms(event,cfg),'support_rooms':support_rooms(event)}
 
 @router.post('/import')
 async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=Depends(require_event_member)):
@@ -90,6 +92,10 @@ async def connect(event_id:str,body:Connection,db=Depends(get_db),actor=Depends(
     if not match:raise HTTPException(400,'Use a Google Sheets spreadsheet link')
     state=service.state(event);old=state.get('connection',{})
     if state.get('applied') and old.get('spreadsheet_id') and old['spreadsheet_id']!=match[1]:raise HTTPException(409,'This event already has linked shifts from another sheet. Use a separate event or keep the original source.')
+    method=body.method if 'method' in body.model_fields_set else old.get('method','push')
+    if method=='server':
+        from ..services.junior_schedule_source import approved
+        if not approved(event,state,{'spreadsheet_id':match[1]}):raise HTTPException(409,'This private workbook must be approved for this event before server sync')
     state['connection']={**body.model_dump(exclude={'spreadsheet_url'}),'method':body.method if 'method' in body.model_fields_set else old.get('method','push'),'interval_minutes':body.interval_minutes if 'interval_minutes' in body.model_fields_set else old.get('interval_minutes',5),'spreadsheet_id':match[1],'spreadsheet_url':body.spreadsheet_url}
     state['actor_id']=actor.id
     state.pop('last_checked_at',None);state['check_lease_until']=0

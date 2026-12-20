@@ -18,6 +18,11 @@ def reader_email():
     except (ValueError,TypeError):return None
 
 
+def approved(event,state,connection):
+    binding=state.get('private_source_approval') or {}
+    return binding.get('event_id')==event.id and binding.get('org_id')==event.org_id and binding.get('spreadsheet_id')==connection.get('spreadsheet_id')
+
+
 def _fetch_grid(connection):
     from google.oauth2 import service_account
     from google.auth.transport.requests import Request,AuthorizedSession
@@ -75,6 +80,10 @@ async def refresh(event_id,*,force=False,sessions=None):
         state=dict(record.data or {});connection=dict(state.get('connection') or {})
         if connection.get('method','push')!='server' or not connection.get('enabled'):return {'checked':False}
         if state.get('check_lease_until',0)>time.time() or not force and not due(state):return {'checked':False}
+        if not approved(event,state,connection):
+            state.update(status='connection_error',last_checked_at=datetime.now(timezone.utc).isoformat(),last_error='This private workbook is not approved for this event',check_lease_until=0)
+            record.data=state;await db.commit()
+            return {'checked':True,'status':'connection_error','error':state['last_error']}
         signature=schedule.digest(connection);actor_id=state.get('actor_id')
         try:
             from ..routers.junior_schedule import context
@@ -95,6 +104,9 @@ async def refresh(event_id,*,force=False,sessions=None):
         state=dict(record.data or {}) if record else {}
         if not event or not record or schedule.digest(state.get('connection',{}))!=signature:return {'checked':False,'connection_changed':True}
         if event.status!='active' or event.cancelled or not event.junior_program_enabled:return {'checked':False}
+        if not approved(event,state,connection):
+            state.update(status='connection_error',last_checked_at=datetime.now(timezone.utc).isoformat(),last_error='Workbook approval changed. Previous data is preserved.',check_lease_until=0)
+            record.data=state;await db.commit();return {'checked':True,'status':'connection_error','error':state['last_error']}
         if grid is not None:
             try:
                 from ..routers.junior_schedule import context

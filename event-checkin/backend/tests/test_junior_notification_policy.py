@@ -35,3 +35,52 @@ async def test_legacy_staff_notice_cannot_send_or_be_requeued(ctx,action):
         row=await db.get(JuniorNotification,rid);assert row.status=='paused' and row.attempted_at is None
     response=await ctx.client.post(root+'/notifications/'+rid+'/retry')
     assert response.status_code==409 and 'history' in response.json()['detail']
+
+@pytest.mark.asyncio
+async def test_sms_only_policy_limits_new_notices_and_legacy_delivery(ctx):
+    from app.models import Event
+    root=await setup(ctx)
+    async with _Session() as db:
+        event=await db.get(Event,ctx.ids['event_a'])
+        event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_delivery':{'actions':['dropoff','release','outing_depart','outing_return'],'channels':['sms']}}
+        await db.commit()
+    c=await child(ctx,root)
+    c=await drop(ctx,root,c)
+    notices=(await ctx.client.get(root+'/notifications')).json()
+    assert len(notices)==1 and notices[0]['channel']=='sms'
+    assert 'Drop-off confirmed' in notices[0]['body'] and 'Session:' not in notices[0]['body']
+    c=await act(ctx,root,c,'classroom')
+    assert len((await ctx.client.get(root+'/notifications')).json())==1
+    async with _Session() as db:
+        move=await db.scalar(select(JuniorMovement).where(JuniorMovement.child_id==c['id'],JuniorMovement.action=='classroom'))
+        original=await db.get(JuniorNotification,notices[0]['id'])
+        row=JuniorNotification(event_id=ctx.ids['event_a'],movement_id=move.id,contact_id=original.contact_id,channel='sms',recipient=original.recipient,body='Old classroom update',status='queued');db.add(row)
+        await db.commit();rid=row.id
+    async def forbidden(row):raise AssertionError('Routine updates must not send')
+    await junior_outbox.deliver(rid,sessions=_Session,sender=forbidden)
+    assert (await ctx.client.post(root+'/notifications/'+rid+'/retry')).status_code==409
+    async with _Session() as db:
+        row=await db.get(JuniorNotification,rid);assert row.status=='paused' and row.attempted_at is None
+
+
+def test_custom_policy_is_bounded_and_other_events_keep_defaults():
+    from types import SimpleNamespace
+    from app.services.junior_notification_policy import guardian_actions,guardian_channels,GUARDIAN_HANDOFF_ACTIONS
+    assert guardian_actions(SimpleNamespace(setup_preferences={}))==GUARDIAN_HANDOFF_ACTIONS
+    event=SimpleNamespace(setup_preferences={'junior_guardian_delivery':{'actions':['dropoff','release','screening'],'channels':['sms','unknown']}})
+    assert guardian_actions(event)=={'dropoff','release'}
+    assert guardian_channels(event)==('sms',)
+
+@pytest.mark.asyncio
+async def test_admin_can_save_and_disable_channel_and_action_controls(ctx):
+    root=await setup(ctx)
+    r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_channels':['sms'],'guardian_actions':['dropoff','release','outing_depart','outing_return']})
+    assert r.status_code==200,r.text
+    config=(await ctx.client.get(root+'/config')).json()
+    assert config['guardian_channels']==['sms'] and set(config['guardian_actions'])=={'dropoff','release','outing_depart','outing_return'}
+    r=await ctx.client.put(root+'/config',json={'enabled':True,'notifications_enabled':False,'guardian_channels':[],'guardian_actions':[]})
+    assert r.status_code==200,r.text
+    config=(await ctx.client.get(root+'/config')).json()
+    assert config['guardian_channels']==[] and config['guardian_actions']==[]
+    r=await ctx.client.put(root+'/config',json={'enabled':True,'guardian_channels':['fax']})
+    assert r.status_code==422

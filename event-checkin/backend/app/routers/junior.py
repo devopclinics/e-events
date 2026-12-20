@@ -94,10 +94,10 @@ async def audit(db, event, child, actor, action, *, request_id, before=None, **d
         actor_id=actor.id, occurred_at=days.utcnow(),programme_date=(child.programme_date if action not in ('intake','correction','contact','convention_checkin') else None) or days.day(event),wristbands={'screening':bool(child.screening_wristband_assigned),'allergy':bool(child.allergy and child.allergy_cleared),'accommodation':bool(child.accommodation and child.accommodation_cleared)}, **details)
     db.add(movement)
     await db.flush()
-    from ..services.junior_notification_policy import GUARDIAN_HANDOFF_ACTIONS
-    if action not in GUARDIAN_HANDOFF_ACTIONS:
+    from ..services.junior_notification_policy import guardian_actions, guardian_channels
+    if action not in guardian_actions(event):
         return movement
-    # A missing contact still produces two visible setup-required records.
+    # Missing contacts produce visible setup-required records for configured channels.
     contacts = list((await db.scalars(select(JuniorContact).where(
         JuniorContact.child_id == child.id, JuniorContact.notify.is_(True)))).all())
     config = await db.get(JuniorConfig,event.id)
@@ -123,7 +123,7 @@ async def audit(db, event, child, actor, action, *, request_id, before=None, **d
         body += f' Collected by {movement.adult_name} ({movement.relationship.replace("_", " ")}).'
     seen_recipients=set()
     for contact in contacts or [None]:
-        for channel in ('email','sms'):
+        for channel in guardian_channels(event):
             recipient = getattr(contact, 'email' if channel == 'email' else 'phone', None)
             if recipient and (channel,recipient.lower()) in seen_recipients:continue
             if recipient:seen_recipients.add((channel,recipient.lower()))
@@ -132,9 +132,13 @@ async def audit(db, event, child, actor, action, *, request_id, before=None, **d
                 error = 'Guardian contact details missing'
             elif channel == 'sms' and not contact.sms_consent:
                 error = 'Guardian SMS permission not recorded'
+            message_body=body
+            if channel=='sms' and guardian_channels(event)==('sms',) and action in ('dropoff','release','outing_depart','outing_return'):
+                from ..services.junior_notification_policy import movement_sms
+                message_body=movement_sms(child,movement,local)
             db.add(JuniorNotification(event_id=event.id,movement_id=movement.id,
                 contact_id=contact.id if contact else None,channel=channel,recipient=recipient,
-                body=body,status='setup_required' if error else ('queued' if config and config.notifications_enabled and not is_practice(event) else 'paused'),error=error))
+                body=message_body,status='setup_required' if error else ('queued' if config and config.notifications_enabled and not is_practice(event) else 'paused'),error=error))
     return movement
 
 
@@ -143,6 +147,8 @@ class ConfigIn(BaseModel):
     classrooms: list[str] = Field(default_factory=list, max_length=100)
     staff: dict[str, Role | Grant] = Field(default_factory=dict)
     notifications_enabled: bool = False
+    guardian_channels: list[Literal['sms','email']] | None = Field(default=None,max_length=2)
+    guardian_actions: list[Literal['dropoff','release','outing_depart','outing_return','classroom','clinic','other','return']] | None = Field(default=None,max_length=8)
     dropoff_start_date: date | None = None
 
 
@@ -162,6 +168,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
     readonly=readonly or bool(not admin and isinstance(grant,dict) and grant.get('read_only'))
     event_admin=actor.is_platform_superadmin or await _org_role(actor,event.org_id,db) in ('owner','admin') or bool(membership and membership.event_role=='manager' and not membership.guest_service_scoped)
     guest_access=event_admin or bool(membership and not membership.guest_service_scoped and (membership.can_view_guests or membership.can_manage_guests) and (membership.feature_permissions is None or membership.feature_permissions.get('guests') in ('view','manage')))
+    from ..services.junior_notification_policy import guardian_channels, guardian_actions
     practice=None
     if admin and not is_practice(event):
         candidates=(await db.scalars(select(Event).where(Event.org_id==event.org_id,Event.is_test.is_(True),Event.junior_program_enabled.is_(True),Event.cancelled.is_(False)))).all()
@@ -170,7 +177,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
-        'notifications_enabled':bool(config and config.notifications_enabled),'today':days.day(event),
+        'notifications_enabled':bool(config and config.notifications_enabled),'guardian_channels':guardian_channels(event),'guardian_actions':sorted(guardian_actions(event)),'today':days.day(event),
         'dropoff_start_date':config.dropoff_start_date if config else None,'programme_configured':bool(programme.settings(event).get('workflow_id')),'sessions_required':bool(programme.settings(event).get('sessions_required')),
         'available_staff':[{'id':u.id,'name':u.name,'view_only':eu.access_level=='view'} for eu,u in
             (await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event_id))).all()] if admin else []}
@@ -278,26 +285,37 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     existing.update(c for member in group_members for c in (member.baseline or {}).get('classrooms',[]))
     if not existing.issubset(set(classrooms)):
         raise HTTPException(409,'Reassign children before removing their classroom')
+    if body.guardian_channels is not None or body.guardian_actions is not None:
+        policy=dict((event.setup_preferences or {}).get('junior_guardian_delivery') or {})
+        if body.guardian_channels is not None:policy['channels']=list(dict.fromkeys(body.guardian_channels))
+        if body.guardian_actions is not None:policy['actions']=list(dict.fromkeys(body.guardian_actions))
+        event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_delivery':policy}
     if body.notifications_enabled and is_practice(event):raise HTTPException(409,'Guardian sending is disabled in practice events')
     if body.notifications_enabled:
         await shared.roster(event,db)
         from ..config import settings
         from services import messaging
-        if {'email','sms'} & set(event.blocked_messaging_channels or []):
+        from ..services.junior_notification_policy import guardian_channels
+        channels=guardian_channels(event)
+        if not channels:raise HTTPException(409,'Choose a guardian delivery channel first')
+        if set(channels) & set(event.blocked_messaging_channels or []):
             raise HTTPException(409,'A required guardian channel is blocked by the platform')
-        if not (settings.resend_api_key or settings.smtp_host or (settings.bird_email_api_base and settings.bird_access_key and settings.bird_workspace_id)):
+        if 'email' in channels and not (settings.resend_api_key or settings.smtp_host or (settings.bird_email_api_base and settings.bird_access_key and settings.bird_workspace_id)):
             raise HTTPException(409,'Verify the email provider before enabling guardian sending')
         contacts=(await db.scalars(select(JuniorContact).join(JuniorChild,JuniorChild.id==JuniorContact.child_id).where(
             JuniorChild.event_id==event_id,JuniorContact.notify.is_(True)))).all()
-        if not contacts or any(not c.email or not c.phone or not c.sms_consent for c in contacts):
+        if channels==('sms',):
+            if not any(c.phone and c.sms_consent and messaging._channel_ready('sms',c.phone) for c in contacts):
+                raise HTTPException(409,'At least one guardian needs a mobile number and recorded SMS permission')
+        elif not contacts or any(not c.email or not c.phone or not c.sms_consent for c in contacts):
             raise HTTPException(409,'Complete email, mobile and SMS permission for every designated guardian first')
-        if not all(messaging._channel_ready('sms',c.phone) for c in contacts):
+        if channels!=('sms',) and 'sms' in channels and not all(messaging._channel_ready('sms',c.phone) for c in contacts):
             raise HTTPException(409,'Verify SMS provider readiness before enabling guardian sending')
     if not config:
         config=JuniorConfig(event_id=event_id)
         db.add(config)
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='settings_updated',detail={
-        'enabled':body.enabled,'classrooms':classrooms,'staff':staff,'notifications_enabled':body.notifications_enabled}))
+        'enabled':body.enabled,'classrooms':classrooms,'staff':staff,'notifications_enabled':body.notifications_enabled,'guardian_delivery':(event.setup_preferences or {}).get('junior_guardian_delivery')}))
     event.junior_program_enabled=body.enabled
     config.classrooms=classrooms
     programme.sync_classroom_groups(event,classrooms,db,actor)
@@ -999,10 +1017,11 @@ async def retry_notice(event_id: str, notification_id: str, db=Depends(get_db), 
     if not row:raise HTTPException(404,'Notification not found')
     if row.attention_request_id:
         raise HTTPException(409,'Review the child’s current attention need and create a new parent attention request.')
-    from ..services.junior_notification_policy import GUARDIAN_HANDOFF_ACTIONS
+    from ..services.junior_notification_policy import guardian_actions, guardian_channels
     movement=await db.get(JuniorMovement,row.movement_id) if row.movement_id else None
-    if not movement or movement.action not in GUARDIAN_HANDOFF_ACTIONS:
+    if not movement or movement.action not in guardian_actions(event):
         raise HTTPException(409,'This staff update belongs in history and cannot be sent to guardians')
+    if row.channel not in guardian_channels(event):raise HTTPException(409,'This channel is disabled by the guardian movement policy')
     if row.status not in ('setup_required','paused') or row.attempted_at:
         raise HTTPException(409,'Only unattempted notices may be queued. Reconcile attempted provider outcomes first.')
     if (datetime.utcnow()-row.created_at).total_seconds()>86400:raise HTTPException(409,'This historical notice has expired')

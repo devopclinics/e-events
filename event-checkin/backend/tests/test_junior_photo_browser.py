@@ -55,6 +55,7 @@ async def test_photo_workflow_real_workspace_and_api(ctx,engine,width):
    await panel.get_by_role('button',name='Yes',exact=True).click()
    await expect(panel.get_by_role('button',name='Yes',exact=True)).to_have_attribute('aria-pressed','true')
    await expect(panel.get_by_role('button',name='Yes',exact=True)).to_be_enabled()
+   assert await panel.get_by_role('button',name='Yes',exact=True).evaluate('(el)=>getComputedStyle(el).backgroundColor')=='rgb(28, 80, 62)'
    await panel.screenshot(path=str(OUT/f'e2e-{engine}-{width}-compact.png'))
    await panel.get_by_role('button',name='No',exact=True).click()
    await expect(panel.get_by_role('button',name='No',exact=True)).to_have_attribute('aria-pressed','true')

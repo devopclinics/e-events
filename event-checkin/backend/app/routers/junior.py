@@ -656,9 +656,14 @@ async def photo_consent_save(event_id:str,child_id:str,body:PhotoConsentIn,db=De
     child=await child_for(event_id,child_id,db,True)
     if body.contact_id is None:
         contacts=(await db.scalars(select(JuniorContact).where(JuniorContact.child_id==child.id))).all()
-        links=(event.guardian_authorizations or {}).get(child.guest_id) or []
-        linked=next((c for link in links for c in contacts if c.guardian_guest_id==link.get('guardian_guest_id') and c.relationship.strip().casefold() in ('parent','guardian','legal_guardian','legal guardian')),None)
-        if not linked:raise HTTPException(422,'This child needs a linked parent or legal guardian')
+        if body.choice in ('yes','no'):
+            # Record the answer against the existing registered contact. An imported
+            # emergency-contact label neither grants nor removes pickup authority.
+            linked=next((c for c in contacts if c.guardian_guest_id),None)
+        else:
+            links=(event.guardian_authorizations or {}).get(child.guest_id) or []
+            linked=next((c for link in links for c in contacts if c.guardian_guest_id==link.get('guardian_guest_id') and c.relationship.strip().casefold() in ('parent','guardian','legal_guardian','legal guardian')),None)
+        if not linked:raise HTTPException(422,'This child needs a linked guardian contact')
         body=body.model_copy(update={'contact_id':linked.id})
     # A Yes/No click is the staff recording of the linked guardian's answer.
     # Older three-choice clients retain their explicit confirmation checks.
@@ -680,9 +685,10 @@ async def photo_consent_save(event_id:str,child_id:str,body:PhotoConsentIn,db=De
     if not contact or contact.child_id!=child.id or not contact.guardian_guest_id:raise HTTPException(422,'Choose a currently linked guardian')
     link=next((entry for entry in ((event.guardian_authorizations or {}).get(child.guest_id) or []) if entry.get('guardian_guest_id')==contact.guardian_guest_id),None)
     guardian=await shared.refresh_contact(event,child,contact,db)
-    if not link or not guardian:raise HTTPException(422,'Verify the current parent / legal guardian link in Guest List')
-    if contact.relationship.strip().casefold() not in ('parent','guardian','legal_guardian','legal guardian'):raise HTTPException(422,'A parent or legal guardian must make this choice; pickup authorization is not photo consent')
-    row=JuniorAudit(event_id=event_id,actor_id=actor.id,action='photo_consent',detail={**signature,'request_id':body.request_id,'guardian_name':contact.name,'wording':p['wording'],'previous_choice':photos.snapshot(getattr(child,'_photo_consent',None))['choice'],'guardian_confirmed':True,'guardian_authority_confirmed':True})
+    if not guardian:raise HTTPException(422,'Verify the existing guardian contact link in Guest List')
+    if body.choice not in ('yes','no'):
+        if not link or contact.relationship.strip().casefold() not in ('parent','guardian','legal_guardian','legal guardian'):raise HTTPException(422,'A parent or legal guardian must make this choice; pickup authorization is not photo consent')
+    row=JuniorAudit(event_id=event_id,actor_id=actor.id,action='photo_consent',detail={**signature,'request_id':body.request_id,'guardian_name':contact.name,'wording':p['wording'],'previous_choice':photos.snapshot(getattr(child,'_photo_consent',None))['choice'],'guardian_confirmed':True,'guardian_authority_confirmed':body.guardian_authority_confirmed is True,'contact_relationship':contact.relationship,'registered_contact_inherited':body.choice in ('yes','no')})
     db.add(row);tick(child);await db.flush();await db.commit()
     return {'photo_consent':photos.snapshot(row,True),'version':child.version}
 

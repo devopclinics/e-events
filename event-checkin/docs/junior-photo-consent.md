@@ -1,8 +1,8 @@
 # JP photography permission
 
-At child or family check-in, staff asks the linked parent or guardian: **May we take photographs of your child during JP activities?** Then click **Yes** or **No**. The answer saves immediately. There is no guardian selector, extra checkbox or separate save step. The existing parent/guardian link is used automatically; family check-in uses that family's linked guardian.
+At child or family check-in, staff asks the linked parent or guardian: **May we take photographs of your child during JP activities?** Then click **Yes** or **No**. The answer saves immediately. There is no guardian selector, extra checkbox or separate save step. The existing registered guardian contact link is used automatically; family check-in uses that family's linked guardian.
 
-Nothing is selected by default. Unanswered means no photo permission and never blocks attendance. Current answers appear on child cards, child records and classroom lists. Staff can change Yes to No with the guardian, including when new collection is paused. A child without a linked parent/legal guardian must have the link verified at the desk before staff records an answer.
+Nothing is selected by default. Unanswered means no photo permission and never blocks attendance. Current answers appear on child cards, child records and classroom lists. Staff can change Yes to No with the guardian, including when new collection is paused. A child without a linked guardian contact must have the link verified at the desk before staff records an answer. Imported emergency-contact labels are preserved; saving a photography answer does not grant pickup permission or mark legal authority verified.
 
 JP Settings → Photography permission controls whether new permissions can be collected and edits the short question. Turning collection off preserves existing answers and still allows No.
 

@@ -93,3 +93,19 @@ async def test_compact_yes_no_inherits_existing_guardian_without_extra_questions
  assert r.json()['photo_consent']['guardian_name']=='Maryam Yusuf'
  r=await ctx.client.put(url,json={'version':r.json()['version'],'request_id':str(uuid.uuid4()),'choice':'no','policy_revision':p['revision']})
  assert r.status_code==200 and not r.json()['photo_consent']['photography_allowed']
+
+@pytest.mark.asyncio
+async def test_compact_permission_inherits_imported_contact_without_granting_pickup(ctx):
+ root,c=await prepared(ctx)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.guardian_authorizations={}
+  contact=await db.get(JuniorContact,c['contacts'][0]['id']);contact.relationship='emergency contact';contact.pickup_authorized=False;contact.adult_verified=False;await db.commit()
+ p=(await ctx.client.get(root+'/config')).json()['photo_consent_policy']
+ r=await ctx.client.put(root+'/children/'+c['id']+'/photo-consent',json={'version':c['version'],'request_id':str(uuid.uuid4()),'choice':'yes','policy_revision':p['revision']})
+ assert r.status_code==200,r.text
+ assert r.json()['photo_consent']['guardian_name']=='Maryam Yusuf'
+ async with _Session() as db:
+  contact=await db.get(JuniorContact,c['contacts'][0]['id']);e=await db.get(Event,ctx.ids['event_a'])
+  assert contact.relationship=='emergency contact' and not contact.pickup_authorized and not contact.adult_verified and not e.guardian_authorizations
+  a=await db.scalar(select(JuniorAudit).where(JuniorAudit.action=='photo_consent'))
+  assert a.detail['registered_contact_inherited'] and not a.detail['guardian_authority_confirmed']

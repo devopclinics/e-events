@@ -7,6 +7,9 @@ playwright=pytest.importorskip('playwright.async_api')
 async_playwright=playwright.async_playwright
 expect=playwright.expect
 from test_junior_photo_consent import prepared
+from conftest import _Session
+from app.models import Event
+from app.junior_models import JuniorContact
 
 OUT=Path(os.environ.get('JUNIOR_PHOTO_QA_DIR','/tmp/festio-photo-consent-browser'))
 pytestmark=pytest.mark.skipif(not (OUT/'browser/app.js').exists(),reason='Build junior-platform-fixture.mjs with JUNIOR_PREVIEW_DIR=$JUNIOR_PHOTO_QA_DIR/browser first')
@@ -14,7 +17,13 @@ FRONT=Path(__file__).resolve().parents[2]/'frontend'
 @pytest.mark.asyncio
 @pytest.mark.parametrize('engine,width',[('chromium',1440),('chromium',390),('webkit',1440),('webkit',390)])
 async def test_photo_workflow_real_workspace_and_api(ctx,engine,width):
- root,c=await prepared(ctx);events=await ctx.client.get('/api/events');assert events.status_code==200
+ root,c=await prepared(ctx)
+ # Match the imported production data: a registered guardian contact, without
+ # inventing a parent/collector authorization or requiring a second selection.
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.guardian_authorizations={}
+  contact=await db.get(JuniorContact,c['contacts'][0]['id']);contact.relationship='emergency contact';contact.adult_verified=False;contact.pickup_authorized=False;await db.commit()
+ events=await ctx.client.get('/api/events');assert events.status_code==200
  event=next(e for e in events.json() if e['id']==ctx.ids['event_a']);event['id']='junior-qa-event'
  errors=[];bad=[]
  async with async_playwright() as p:
@@ -45,6 +54,7 @@ async def test_photo_workflow_real_workspace_and_api(ctx,engine,width):
    assert await panel.locator('select,input,form').count()==0
    await panel.get_by_role('button',name='Yes',exact=True).click()
    await expect(panel.get_by_role('button',name='Yes',exact=True)).to_have_attribute('aria-pressed','true')
+   await expect(panel.get_by_role('button',name='Yes',exact=True)).to_be_enabled()
    await panel.screenshot(path=str(OUT/f'e2e-{engine}-{width}-compact.png'))
    await panel.get_by_role('button',name='No',exact=True).click()
    await expect(panel.get_by_role('button',name='No',exact=True)).to_have_attribute('aria-pressed','true')

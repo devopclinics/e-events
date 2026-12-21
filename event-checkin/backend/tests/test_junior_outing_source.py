@@ -22,7 +22,7 @@ async def prepare(ctx,monkeypatch,rows=None):
  response=await ctx.client.post(root+'/outing-source/connection',json={'url':URL,'paid_authorizes':True,'allowed_groups':['D','E']});assert response.status_code==200,response.text
  return root,c,state,response.json()
 async def apply(ctx,root,data,**kw):
- body={'request_id':str(uuid.uuid4()),'fingerprint':data['preview']['fingerprint'],'name':'Outing test','outing_date':date.today().isoformat(),'reviewed':True,'acknowledge_holds':True,**kw}
+ body={'request_id':str(uuid.uuid4()),'fingerprint':data['preview']['fingerprint'],'name':'Outing test','outing_date':(await ctx.client.get(root+'/config')).json()['today'],'reviewed':True,'acknowledge_holds':True,**kw}
  return await ctx.client.post(root+'/outing-source/apply',json=body),body
 
 def test_parser_rejects_bad_duplicate_and_empty_sources():
@@ -131,7 +131,7 @@ async def test_paused_stale_and_unavailable_source_block_departures(ctx,monkeypa
 @pytest.mark.asyncio
 async def test_manual_roster_entries_are_never_deleted(ctx,monkeypatch):
  root,c,state,data=await prepare(ctx,monkeypatch);other=await child(ctx,root,name='Another Child')
- response=await ctx.client.post(root+'/outings',json={'name':'Manual trip','outing_date':date.today().isoformat(),'child_ids':[other['id']],'permission_verified':True});trip=response.json()['id']
+ response=await ctx.client.post(root+'/outings',json={'name':'Manual trip','outing_date':(await ctx.client.get(root+'/config')).json()['today'],'child_ids':[other['id']],'permission_verified':True});trip=response.json()['id']
  data=(await ctx.client.get(root+'/outing-source?outing_id='+trip)).json();assert data['preview']['manual_members_retained']==1
  response,_=await apply(ctx,root,data,outing_id=trip);assert response.status_code==200,response.text
  async with _Session() as db:

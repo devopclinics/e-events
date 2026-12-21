@@ -21,7 +21,7 @@ async def test_unknown_does_not_grant_permission_or_block_checkin(ctx):
  c=await act(ctx,root,c,'convention_checkin',identity_checked=True)
  assert c['convention_admitted'] and c['photo_consent']['choice']=='not_recorded'
 @pytest.mark.asyncio
-@pytest.mark.parametrize('choice,internal,public',[('declined',False,False),('internal',True,False),('public',True,True)])
+@pytest.mark.parametrize('choice,internal,public',[('declined',False,False),('internal',True,False),('public',True,True),('yes',True,False),('no',False,False)])
 async def test_choices_detail_roster_family_export_without_attendance_or_messages(ctx,choice,internal,public):
  root,c=await prepared(ctx);b=await body(ctx,root,c,choice)
  async with _Session() as db:before=[await db.scalar(select(func.count()).select_from(t)) for t in [JuniorMovement,JuniorNotification]]
@@ -29,7 +29,7 @@ async def test_choices_detail_roster_family_export_without_attendance_or_message
  for result in [r.json(),(await ctx.client.get(root+'/children/'+c['id'])).json(),next(x for x in (await ctx.client.get(root+'/children')).json() if x['id']==c['id'])]:
   p=result['photo_consent'];assert p['choice']==choice and p['internal_allowed']==internal and p['public_allowed']==public
  family=(await ctx.client.get(root+'/families/'+c['contacts'][0]['guardian_guest_id'])).json();assert family['children'][0]['photo_consent']['choice']==choice
- report=(await ctx.client.get(root+'/reports/export')).json();s=next(s for s in report['sections'] if s['key']=='photo_consent');assert s['rows'][0]['choice']==choice and report['summary']['photo_consent']=={choice:1}
+ report=(await ctx.client.get(root+'/reports/export')).json();s=next(s for s in report['sections'] if s['key']=='photo_consent');assert s['rows'][0]['choice']==('yes' if internal else 'no') and report['summary']['photo_consent']=={('yes' if internal else 'no'):1}
  async with _Session() as db:
   assert before==[await db.scalar(select(func.count()).select_from(t)) for t in [JuniorMovement,JuniorNotification]]
   row=await db.get(JuniorChild,c['id']);assert row.location=='not_arrived' and not (await db.get(Guest,row.guest_id)).admitted
@@ -80,5 +80,16 @@ async def test_unknown_report_and_roster_refresh_cannot_erase_consent(ctx):
  assert (await ctx.client.put(root+'/children/'+c['id']+'/photo-consent',json=await body(ctx,root,c,'internal'))).status_code==200
  async with _Session() as db:
   row=await db.get(JuniorChild,c['id']);row.registration_profile={'allergy':{'value':False}};await db.commit()
- r=(await ctx.client.get(root+'/reports')).json();rows=next(s['rows'] for s in r['sections'] if s['key']=='photo_consent');assert {x['choice'] for x in rows}=={'internal','not_recorded'}
+ r=(await ctx.client.get(root+'/reports')).json();rows=next(s['rows'] for s in r['sections'] if s['key']=='photo_consent');assert {x['choice'] for x in rows}=={'yes','not_recorded'}
  assert (await ctx.client.get(root+'/children/'+c['id'])).json()['photo_consent']['choice']=='internal'
+
+@pytest.mark.asyncio
+async def test_compact_yes_no_inherits_existing_guardian_without_extra_questions(ctx):
+ root,c=await prepared(ctx);p=(await ctx.client.get(root+'/config')).json()['photo_consent_policy']
+ url=root+'/children/'+c['id']+'/photo-consent'
+ r=await ctx.client.put(url,json={'version':c['version'],'request_id':str(uuid.uuid4()),'choice':'yes','policy_revision':p['revision']})
+ assert r.status_code==200,r.text
+ assert r.json()['photo_consent']['photography_allowed'] and not r.json()['photo_consent']['public_allowed']
+ assert r.json()['photo_consent']['guardian_name']=='Maryam Yusuf'
+ r=await ctx.client.put(url,json={'version':r.json()['version'],'request_id':str(uuid.uuid4()),'choice':'no','policy_revision':p['revision']})
+ assert r.status_code==200 and not r.json()['photo_consent']['photography_allowed']

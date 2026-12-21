@@ -40,35 +40,28 @@ async def test_photo_workflow_real_workspace_and_api(ctx,engine,width):
    await page.get_by_role('button',name='Open Amina Yusuf',exact=True).click()
    panel=page.get_by_role('region',name='Photography permission for Amina Yusuf')
    await expect(panel).to_be_visible()
-   await expect(panel.get_by_text('Photo permission not recorded · No photos',exact=True)).to_be_visible()
-   await expect(panel.locator('input[type=radio]:checked')).to_have_count(0)
-   await panel.get_by_label('Internal records and public sharing',exact=False).check()
-   await panel.get_by_label('Photography guardian',exact=True).select_option(c['contacts'][0]['id'])
-   await panel.get_by_label('I verified this person is the child’s parent or legal guardian.').check()
-   await panel.get_by_label('I explained the uses above and the guardian confirmed this choice.').check()
-   await panel.get_by_role('button',name='Save photography choice',exact=True).click()
-   await expect(panel.get_by_text('Photos: public sharing allowed',exact=True)).to_be_visible()
-   await page.screenshot(path=str(OUT/f'e2e-{engine}-{width}-public.png'))
-   await panel.get_by_text('Record or update with parent / legal guardian',exact=True).click()
-   await panel.get_by_label('No photos or video',exact=True).check()
-   await panel.get_by_label('Photography guardian',exact=True).select_option(c['contacts'][0]['id'])
-   await panel.get_by_label('I verified this person is the child’s parent or legal guardian.').check()
-   await panel.get_by_label('I explained the uses above and the guardian confirmed this choice.').check()
-   await panel.get_by_role('button',name='Save photography choice',exact=True).click()
-   await expect(panel.get_by_text('No photos / video',exact=True)).to_be_visible()
-   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['location']=='not_arrived' and detail['photo_consent']['choice']=='declined'
+   await expect(panel.get_by_role('button',name='Yes',exact=True)).to_have_attribute('aria-pressed','false')
+   await expect(panel.get_by_role('button',name='No',exact=True)).to_have_attribute('aria-pressed','false')
+   assert await panel.locator('select,input,form').count()==0
+   await panel.get_by_role('button',name='Yes',exact=True).click()
+   await expect(panel.get_by_role('button',name='Yes',exact=True)).to_have_attribute('aria-pressed','true')
+   await panel.screenshot(path=str(OUT/f'e2e-{engine}-{width}-compact.png'))
+   await panel.get_by_role('button',name='No',exact=True).click()
+   await expect(panel.get_by_role('button',name='No',exact=True)).to_have_attribute('aria-pressed','true')
+   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['location']=='not_arrived' and detail['photo_consent']['choice']=='no'
+   assert detail['photo_consent']['guardian_name']=='Maryam Yusuf'
    await page.get_by_role('button',name='Close child record',exact=True).click()
    await page.goto('https://festio.test/junior-platform?tab=reports')
    select=page.get_by_label('Report section',exact=True)
    await select.select_option('photo_consent')
-   filt=page.get_by_label('Filter photography permission',exact=True);await filt.select_option('declined')
+   filt=page.get_by_label('Filter photography permission',exact=True);await filt.select_option('no')
    await expect(page.locator('.jpr-record strong').filter(has_text='Amina Yusuf')).to_be_visible()
-   await filt.select_option('public');await expect(page.get_by_role('heading',name='No activity recorded yet')).to_be_visible()
-   await filt.select_option('declined')
+   await filt.select_option('yes');await expect(page.get_by_role('heading',name='No activity recorded yet')).to_be_visible()
+   await filt.select_option('no')
    async with page.expect_download() as download:
     await page.get_by_role('button',name='Export data as CSV',exact=True).click()
    file=await download.value;target=OUT/f'e2e-{engine}-{width}.csv';await file.save_as(target)
-   assert 'Photography permission' in target.read_text() and 'No photos or video' in target.read_text()
+   assert 'Photography permission' in target.read_text() and 'Photography permission' in target.read_text() and 'Maryam Yusuf' in target.read_text()
    await expect(page.get_by_role('button',name='Download report PDF',exact=True)).to_be_enabled(timeout=20000)
    async with page.expect_download() as download:
     await page.get_by_role('button',name='Download report PDF',exact=True).click()
@@ -80,27 +73,22 @@ async def test_photo_workflow_real_workspace_and_api(ctx,engine,width):
    await page.get_by_role('button',name='Find guardian',exact=True).click()
    await page.locator('.jpf-matches button').filter(has_text='Maryam Yusuf').click()
    family=page.get_by_role('region',name='Photography permission for Amina Yusuf')
-   await family.get_by_text('Record or update with parent / legal guardian',exact=True).click()
-   await family.get_by_label('Internal event records only',exact=False).check()
-   await family.get_by_label('Photography guardian',exact=True).select_option(c['contacts'][0]['id'])
-   await family.get_by_label('I verified this person is the child’s parent or legal guardian.').check()
-   await family.get_by_label('I explained the uses above and the guardian confirmed this choice.').check()
-   await family.get_by_role('button',name='Save photography choice',exact=True).click()
-   await expect(family.get_by_text('Photos: internal only',exact=True)).to_be_visible()
+   await family.get_by_role('button',name='Yes',exact=True).click()
+   await expect(family.get_by_role('button',name='Yes',exact=True)).to_have_attribute('aria-pressed','true')
    await page.get_by_role('checkbox',name='Select Amina Yusuf',exact=True).check()
    await page.get_by_label('I verified the selected children’s registration and physical presence.',exact=True).check()
    await page.get_by_role('button',name='Check in 1 children',exact=True).click()
    await expect(page.locator('.jpf-results')).to_contain_text('Checked in')
-   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['convention_admitted'] and detail['photo_consent']['choice']=='internal'
+   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['convention_admitted'] and detail['photo_consent']['choice']=='yes'
    await page.goto('https://festio.test/junior-platform?tab=settings')
-   toggle=page.get_by_label('Ask parents / legal guardians for photography permission at check-in',exact=True)
+   toggle=page.get_by_label('Show Yes / No photography permission at check-in',exact=True)
    await expect(toggle).to_be_checked();await toggle.uncheck()
    async with page.expect_response(lambda r:r.request.method=='PUT' and r.url.endswith('/config')) as response:
     await page.get_by_role('button',name='Save access, schedule & notifications',exact=True).click()
    assert (await response.value).status==200
    await expect(toggle).not_to_be_checked()
    cfg=(await ctx.client.get(root+'/config')).json();assert not cfg['photo_consent_policy']['enabled']
-   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['photo_consent']['choice']=='internal'
+   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['photo_consent']['choice']=='yes'
    await page.wait_for_load_state('networkidle')
    assert not errors,errors
    assert not bad,bad

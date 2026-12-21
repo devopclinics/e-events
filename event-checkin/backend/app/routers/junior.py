@@ -642,10 +642,10 @@ async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=D
 class PhotoConsentIn(BaseModel):
     version: int
     request_id: str = Field(min_length=8,max_length=80)
-    choice: Literal['declined','internal','public']
-    contact_id: str = Field(min_length=1,max_length=36)
-    guardian_confirmed: bool
-    guardian_authority_confirmed: bool
+    choice: Literal['yes','no','declined','internal','public']
+    contact_id: str | None = Field(default=None,min_length=1,max_length=36)
+    guardian_confirmed: bool | None = None
+    guardian_authority_confirmed: bool | None = None
     policy_revision: str = Field(min_length=64,max_length=64)
 
 
@@ -654,19 +654,28 @@ async def photo_consent_save(event_id:str,child_id:str,body:PhotoConsentIn,db=De
     event,_,role,_=await access(event_id,actor,db)
     if not (can(role,'checkin') or can(role,'children')):raise HTTPException(403,'Check-in or child-edit permission is required')
     child=await child_for(event_id,child_id,db,True)
+    if body.contact_id is None:
+        contacts=(await db.scalars(select(JuniorContact).where(JuniorContact.child_id==child.id))).all()
+        links=(event.guardian_authorizations or {}).get(child.guest_id) or []
+        linked=next((c for link in links for c in contacts if c.guardian_guest_id==link.get('guardian_guest_id') and c.relationship.strip().casefold() in ('parent','guardian','legal_guardian','legal guardian')),None)
+        if not linked:raise HTTPException(422,'This child needs a linked parent or legal guardian')
+        body=body.model_copy(update={'contact_id':linked.id})
+    # A Yes/No click is the staff recording of the linked guardian's answer.
+    # Older three-choice clients retain their explicit confirmation checks.
+    confirmed=(body.guardian_confirmed is not False and body.guardian_authority_confirmed is not False) if body.choice in ('yes','no') else (body.guardian_confirmed is True and body.guardian_authority_confirmed is True)
     # Event/child locks serialize edits and retries; a retry never overwrites a later choice.
     previous=(await db.scalars(select(JuniorAudit).where(JuniorAudit.event_id==event_id,JuniorAudit.action=='photo_consent'))).all()
     prior=next((r for r in previous if (r.detail or {}).get('request_id')==body.request_id),None)
     signature={'child_id':child.id,'choice':body.choice,'contact_id':body.contact_id,'policy_revision':body.policy_revision}
     if prior:
-        if any((prior.detail or {}).get(k)!=v for k,v in signature.items()) or not body.guardian_confirmed or not body.guardian_authority_confirmed:raise HTTPException(409,'This request was used for a different consent choice')
+        if any((prior.detail or {}).get(k)!=v for k,v in signature.items()) or not confirmed:raise HTTPException(409,'This request was used for a different consent choice')
         return {'photo_consent':photos.snapshot(getattr(child,'_photo_consent',None),True),'version':child.version}
     p=photos.policy(event)
     # Withdrawal remains available even when new consent collection is switched off.
-    if not p['enabled'] and body.choice!='declined':raise HTTPException(409,'Photo permission collection is paused. Existing restrictions still apply.')
+    if not p['enabled'] and body.choice not in ('declined','no'):raise HTTPException(409,'Photo permission collection is paused. Existing restrictions still apply.')
     if p['revision']!=body.policy_revision:raise HTTPException(409,'Permission wording changed. Refresh and review it with the guardian.')
     check_version(child,body.version)
-    if not body.guardian_confirmed or not body.guardian_authority_confirmed:raise HTTPException(422,'Confirm the parent or legal guardian made this choice')
+    if not confirmed:raise HTTPException(422,'Confirm the parent or legal guardian made this choice')
     contact=await db.get(JuniorContact,body.contact_id)
     if not contact or contact.child_id!=child.id or not contact.guardian_guest_id:raise HTTPException(422,'Choose a currently linked guardian')
     link=next((entry for entry in ((event.guardian_authorizations or {}).get(child.guest_id) or []) if entry.get('guardian_guest_id')==contact.guardian_guest_id),None)

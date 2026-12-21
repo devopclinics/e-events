@@ -6,8 +6,8 @@ import hashlib,json
 from sqlalchemy import select
 from ..junior_models import JuniorAudit
 
-CHOICES={'declined':'No photos or video','internal':'Internal event records only','public':'Internal records and public sharing','not_recorded':'Not recorded — no photos or video'}
-DEFAULT_WORDING='May we photograph or film your child during JP activities? Internal event records are restricted to authorized event staff. Public sharing includes Festio and event organizer websites, social media and promotional materials. Your choice will not affect participation. You can change or withdraw permission with the JP desk.'
+CHOICES={'yes':'Yes','no':'No','declined':'No photos or video','internal':'Internal event records only','public':'Internal records and public sharing','not_recorded':'Not recorded — no photos or video'}
+DEFAULT_WORDING='May we take photographs of your child during JP activities?'
 
 def policy(event):
     prefs=event.setup_preferences or {}
@@ -17,7 +17,7 @@ def policy(event):
 def snapshot(row=None,detail=False):
     d=(row.detail or {}) if row else {};choice=d.get('choice','not_recorded')
     if choice not in CHOICES:choice='not_recorded'
-    result={'choice':choice,'label':CHOICES[choice],'internal_allowed':choice in ('internal','public'),'public_allowed':choice=='public','recorded_at':row.created_at.isoformat()+'Z' if row else None}
+    result={'choice':choice,'label':CHOICES[choice],'photography_allowed':choice in ('yes','internal','public'),'internal_allowed':choice in ('yes','internal','public'),'public_allowed':choice=='public','recorded_at':row.created_at.isoformat()+'Z' if row else None}
     if detail and row:
         result.update(guardian_name=d.get('guardian_name'),contact_id=d.get('contact_id'),recorded_by=row.actor_id,wording=d.get('wording'),policy_revision=d.get('policy_revision'))
     return result

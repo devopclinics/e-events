@@ -43,6 +43,7 @@ def render(content, *, preview=False):
     register = unescape(safe_url((content.get('primary_action') or {}).get('url')))
     request_link = ''
     closed = content.get('registration_closed') is True
+    waiting_open = content.get('waiting_list_open') is True
     closed_url = register
     register_parts = urlsplit(register)
     if register_parts.hostname in ('festio.events','www.festio.events') and re.fullmatch(r'/rsvp/[0-9a-fA-F-]{36}/?',register_parts.path):
@@ -51,6 +52,7 @@ def render(content, *, preview=False):
         if closed:
             closed_url = f'/api/invitation-requests/public/{request_token}/form'
             request_link = f'<a class="button request-invitation" href="{closed_url}">Registration closed</a>'
+            if waiting_open:request_link=f'<a class="button request-invitation" data-invitation-request="/api/invitation-requests/public/{request_token}" href="{closed_url}">Join the waiting list</a>'
 
     html = html.replace('@@REQUEST_INVITATION@@', request_link)
     recovery = safe_url(content.get('guesthub_url'))
@@ -97,14 +99,18 @@ def render(content, *, preview=False):
     if closed or content.get('hide_registration_counts') is True:
         html = re.sub(r'<p\b[^>]*data-registration-availability="[^"]*"[^>]*>.*?</p>', '', html, flags=re.S)
     if closed:
-        html = re.sub(r'<a([^>]*?) href="@@REGISTER@@">.*?</a>', lambda m: '<a'+m.group(1)+' href="'+escape(closed_url, quote=True)+'">Registration closed</a>', html, flags=re.S)
+        cta='Join the waiting list' if waiting_open else 'Registration closed'
+        html = re.sub(r'<a([^>]*?) href="@@REGISTER@@">.*?</a>', lambda m: '<a'+m.group(1)+' href="'+escape(closed_url, quote=True)+'">'+cta+'</a>', html, flags=re.S)
         html = html.replace('<strong>Not on the invitation list?</strong>', '<strong>Registration closed</strong>').replace('Share your name and phone number for the event team to review.', 'New registrations and waiting-list requests are now closed. Confirmed guest passes remain valid.').replace('<li>Invitation-only registration</li>', '<li>Registration closed</li>')
+    if closed and waiting_open:
+        html=html.replace('<strong>Registration closed</strong>','<strong>Join the waiting list</strong>').replace('New registrations and waiting-list requests are now closed. Confirmed guest passes remain valid.','Registration remains closed. Join the waiting list for organizer review; a place is not guaranteed. Confirmed guest passes remain valid.').replace('<li>Registration closed</li>','<li>Waiting-list requests open</li>').replace('<body class="flyer"','<body data-waiting-list-only="true" class="flyer"').replace('<body>','<body data-waiting-list-only="true">')
     for key, value in values.items():
         html = html.replace('@@' + key + '@@', escape(str(value), quote=True))
     html = html.replace('@@RECOVERY@@', '<a href="' + recovery + '">Already registered? Open GuestHub</a>' if recovery and not preview else '')
     if preview or not register:
         html = re.sub(r'<a([^>]*?) href="' + re.escape(escape(register, quote=True)) + r'">([^<]*Register[^<]*|Find your starting point|Find your invitation[^<]*)</a>', r'<span\1 aria-disabled="true">Registration unavailable in preview</span>', html, flags=re.I)
     if preview:
-        html = html.replace('<body>', '<body><div class="concept-bar">Draft preview · registration is disabled</div>').replace('<body class="flyer" data-invite-only="true">', '<body class="flyer" data-invite-only="true"><div class="concept-bar">Draft preview · registration is disabled</div>')
+        if closed:html=re.sub(r'<a([^>]*?) href="'+re.escape(escape(closed_url,quote=True))+r'">.*?</a>',r'<span\1 aria-disabled="true">Registration unavailable in preview</span>',html,flags=re.S)
+        html=re.sub(r'(<body\b[^>]*>)',r'\1<div class="concept-bar">Draft preview · registration is disabled</div>',html,count=1)
     # Site-supplied text is escaped before fixed trusted assets are inserted.
     return html.replace('@@CSS@@', CSS).replace('@@JS@@', JS)

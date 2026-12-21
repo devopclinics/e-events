@@ -104,3 +104,22 @@ def test_count_hiding_does_not_close_an_open_event():
     html=render_site(c,'modern-professional')
     assert 'Limited to 130' not in html and 'data-registration-availability=' not in html
     assert '>Find your invitation</a>' in html
+
+def test_closed_registration_can_offer_waitlist_requests_without_counts():
+    token='9e42acb4-2055-40f3-86cf-cbd6ec09c952'
+    c=content();c.update(readiness_flyer_update=True,registration_closed=True,waiting_list_open=True,hide_registration_counts=True,primary_action={'label':'Find invitation','url':f'https://festio.events/rsvp/{token}'})
+    html=render_site(c,'modern-professional')
+    assert '>Join the waiting list</a>' in html
+    assert 'data-waiting-list-only="true"' in html
+    assert 'data-registration-availability=' not in html and 'Limited to 130' not in html
+    assert 'Registration remains closed. Join the waiting list' in html
+    assert 'Confirmed guest passes remain valid.' in html
+    assert f'href="/api/invitation-requests/public/{token}/form"' in html
+
+def test_waiting_list_preview_cannot_open_the_live_request_form():
+    token='9e42acb4-2055-40f3-86cf-cbd6ec09c952'
+    c=content();c.update(readiness_flyer_update=True,registration_closed=True,waiting_list_open=True,hide_registration_counts=True,primary_action={'label':'Find invitation','url':f'https://festio.events/rsvp/{token}'})
+    html=render_site(c,'modern-professional',preview=True)
+    assert 'Draft preview · registration is disabled' in html
+    assert f'href="/api/invitation-requests/public/{token}/form"' not in html
+    assert 'Registration unavailable in preview' in html

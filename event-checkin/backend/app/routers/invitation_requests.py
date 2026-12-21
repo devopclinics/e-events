@@ -35,6 +35,7 @@ class Question(BaseModel):
         return v
 class Configuration(BaseModel):
     enabled:bool=False
+    waitlist_only:bool=False
     title:str=Field(default='Request an invitation',min_length=1,max_length=120)
     introduction:str=Field(default='Tell us a little about yourself. The event team will review your request before sending an invitation.',max_length=1000)
     require_adult:bool=True
@@ -52,9 +53,13 @@ async def admin(event_id,actor,db,write=False):
 def registration_closed(e):
     return e.rsvp_deadline is not None and datetime.utcnow() >= e.rsvp_deadline
 
+def requests_closed(e):
+    c=config(e)
+    return registration_closed(e) and not (c.get('enabled') and c.get('waitlist_only'))
+
 async def public_event(token,db,*,allow_closed=False):
     e=await db.scalar(select(Event).where(Event.rsvp_token==token,Event.status=='active'))
-    if e and registration_closed(e):
+    if e and requests_closed(e):
         if allow_closed:return e
         raise HTTPException(410,'Registration closed. We are no longer accepting registrations or waiting-list requests.')
     if not e or not config(e).get('enabled'):raise HTTPException(404,'Invitation requests are not available')
@@ -70,7 +75,7 @@ async def options(event_id:str,db=Depends(get_db),actor=Depends(require_event_me
         deliveries={d.communication_id:{'status':d.status,'error':d.error,'channels':d.channels_sent} for d in (await db.scalars(select(Delivery).where(Delivery.communication_id.in_(ids)))).all()}
     from ..services.capacity_waitlist import full
     waiting=await full(db,e)
-    return {'capacity_waitlist_active':waiting,'capacity':e.rsvp_capacity,'configuration':c,'revision':revision(c),'public_url':public_url(e),'requests':[{'id':r.id,'first_name':r.first_name,'last_name':r.last_name,'phone':r.phone,'answers':r.answers,'questions':r.questions,'status':r.status,'intake_mode':r.intake_mode,'created_at':r.created_at,'reviewed_at':r.reviewed_at,'reviewed_by':r.reviewed_by,'guest_id':r.guest_id,'delivery':deliveries.get(r.communication_id)} for r in rows]}
+    return {'registration_closed':registration_closed(e),'capacity_waitlist_active':waiting,'capacity':e.rsvp_capacity,'configuration':c,'revision':revision(c),'public_url':public_url(e),'requests':[{'id':r.id,'first_name':r.first_name,'last_name':r.last_name,'phone':r.phone,'answers':r.answers,'questions':r.questions,'status':r.status,'intake_mode':r.intake_mode,'created_at':r.created_at,'reviewed_at':r.reviewed_at,'reviewed_by':r.reviewed_by,'guest_id':r.guest_id,'delivery':deliveries.get(r.communication_id)} for r in rows]}
 
 @router.put('/events/{event_id}/configuration')
 async def configure(event_id:str,body:Configuration,db=Depends(get_db),actor=Depends(require_event_member)):
@@ -85,14 +90,16 @@ async def configure(event_id:str,body:Configuration,db=Depends(get_db),actor=Dep
 async def public_config(token:str,db=Depends(get_db)):
     e=await public_event(token,db);c=config(e)
     from ..services.capacity_waitlist import full
-    waiting=await full(db,e)
+    waiting=c.get('waitlist_only') or await full(db,e)
+    if c.get('waitlist_only'):
+        return {'event_name':e.name,'configuration':{**c,'title':'Join the waiting list'},'revision':revision(c),'intake_mode':'waiting_list'}
     effective={**c,'title':'Join the waiting list','introduction':f'All {e.rsvp_capacity} places are confirmed. Submit a waiting-list request for the event team to review. If approved, you will receive a personal link to complete your waiting-list registration. A place is not guaranteed.'} if waiting else c
     return {'event_name':e.name,'configuration':effective,'revision':revision(c),'intake_mode':'waiting_list' if waiting else 'invitation'}
 
 @router.get('/public/{token}/form',response_class=HTMLResponse)
 async def form(token:str,db=Depends(get_db)):
     e=await public_event(token,db,allow_closed=True)
-    if registration_closed(e):
+    if requests_closed(e):
         return HTMLResponse(closed_registration_page(e.name,e.rsvp_token),status_code=410,headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
     return HTMLResponse((Path(__file__).parent.parent/'invitation_request.html').read_text(),headers={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"})
 
@@ -110,7 +117,7 @@ class Submission(BaseModel):
 async def submit(token:str,body:Submission,db=Depends(get_db)):
     e=await public_event(token,db)
     e=await db.scalar(select(Event).where(Event.id==e.id).with_for_update().execution_options(populate_existing=True))
-    if registration_closed(e):raise HTTPException(410,'Registration closed. We are no longer accepting registrations or waiting-list requests.')
+    if requests_closed(e):raise HTTPException(410,'Registration closed. We are no longer accepting registrations or waiting-list requests.')
     c=config(e)
     if not c.get('enabled'):raise HTTPException(404,'Invitation requests are not available')
     if body.website:return {'received':True}
@@ -126,7 +133,11 @@ async def submit(token:str,body:Submission,db=Depends(get_db)):
         choices=['Yes','No'] if q['type']=='yes_no' else q.get('options',[]) if q['type']=='select' else None
         if len(answer)>2000 or answer and choices is not None and answer not in choices:raise HTTPException(422,'Check answer: '+q['label'])
     from ..services.capacity_waitlist import full
-    intake_mode='waiting_list' if await full(db,e) else 'invitation'
+    intake_mode='waiting_list' if c.get('waitlist_only') or await full(db,e) else 'invitation'
+    if c.get('waitlist_only'):
+        confirmed_phones=(await db.scalars(select(Guest.phone).where(Guest.event_id==e.id,Guest.rsvp_status=='confirmed'))).all()
+        if any(phone_key(value)==phone_key(phone) for value in confirmed_phones):
+            return {'received':True,'intake_mode':'waiting_list'}
     existing=await db.scalar(select(Application).where(Application.event_id==e.id,Application.phone==phone))
     if not existing:
         db.add(Application(event_id=e.id,first_name=body.first_name.strip(),last_name=body.last_name.strip(),phone=phone,answers=body.answers,questions=questions,sms_permission=True,adult_confirmed=body.adult_confirmed,intake_mode=intake_mode));await db.commit()

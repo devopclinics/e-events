@@ -115,3 +115,45 @@ async def test_configuration_refreshes_locked_event_before_revision_check(ctx):
         with pytest.raises(HTTPException) as exc:
             await router.configure(eid,router.Configuration(**old,revision=rev),db,ctx.ids['user_a'])
         assert exc.value.status_code==409
+
+@pytest.mark.asyncio
+async def test_waitlist_only_reopens_requests_without_registration_or_messages(ctx):
+    from datetime import timedelta
+    eid,url,public,_=await setup(ctx)
+    async with _Session() as db:
+        e=await db.get(Event,eid);e.rsvp_deadline=datetime.utcnow()-timedelta(days=1);e.rsvp_capacity=100;await db.commit()
+        before=await db.scalar(select(func.count()).select_from(Guest))
+    opts=(await ctx.client.get(url)).json()
+    c={**opts['configuration'],'waitlist_only':True,'revision':opts['revision'],'title':'Join the waiting list','introduction':'Registration is closed. Request a place for review; no place is guaranteed.'}
+    assert (await ctx.client.put(url+'/configuration',json=c)).status_code==200
+    p=await ctx.client.get(public);assert p.status_code==200,p.text
+    assert p.json()['intake_mode']=='waiting_list' and p.json()['configuration']['title']=='Join the waiting list'
+    assert (await ctx.client.get(public+'/form')).status_code==200
+    assert (await ctx.client.post(public,json=body(p.json()['revision']))).json()['intake_mode']=='waiting_list'
+    assert (await ctx.client.post(public,json=body(p.json()['revision']))).status_code==200
+    async with _Session() as db:
+        requests=(await db.scalars(select(Application))).all();assert len(requests)==1 and requests[0].status=='pending' and requests[0].intake_mode=='waiting_list' and requests[0].guest_id is None
+        assert await db.scalar(select(func.count()).select_from(Guest))==before
+        assert not await db.scalar(select(Communication.id))
+        e=await db.get(Event,eid);assert e.rsvp_deadline<datetime.utcnow()
+    assert (await ctx.client.post(url+'/review',json={'ids':[requests[0].id],'decision':'approve','confirmed':True})).status_code==409
+    opts=(await ctx.client.get(url)).json()
+    assert (await ctx.client.put(url+'/configuration',json={**opts['configuration'],'waitlist_only':False,'revision':opts['revision']})).status_code==200
+    assert (await ctx.client.get(public)).status_code==410
+    assert (await ctx.client.get(public+'/form')).status_code==410
+    assert (await ctx.client.post(public,json=body(p.json()['revision'],'8325550199'))).status_code==410
+
+@pytest.mark.asyncio
+async def test_waitlist_only_does_not_requeue_an_already_confirmed_guest(ctx):
+    from datetime import timedelta
+    eid,url,public,_=await setup(ctx)
+    async with _Session() as db:
+        e=await db.get(Event,eid);e.rsvp_deadline=datetime.utcnow()-timedelta(days=1)
+        db.add(Guest(event_id=eid,first_name='Amina',last_name='Example',phone='+18325550123',rsvp_status='confirmed'));await db.commit()
+    opts=(await ctx.client.get(url)).json()
+    assert (await ctx.client.put(url+'/configuration',json={**opts['configuration'],'waitlist_only':True,'revision':opts['revision']})).status_code==200
+    p=(await ctx.client.get(public)).json()
+    assert (await ctx.client.post(public,json=body(p['revision']))).json()=={'received':True,'intake_mode':'waiting_list'}
+    async with _Session() as db:
+        assert not await db.scalar(select(Application.id)) and not await db.scalar(select(Communication.id))
+        assert (await db.scalar(select(Guest).where(Guest.phone=='+18325550123'))).rsvp_status=='confirmed'

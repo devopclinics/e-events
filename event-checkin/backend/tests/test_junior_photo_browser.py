@@ -3,7 +3,9 @@ import json,mimetypes,os
 from pathlib import Path
 from urllib.parse import urlparse
 import pytest
-from playwright.async_api import async_playwright,expect
+playwright=pytest.importorskip('playwright.async_api')
+async_playwright=playwright.async_playwright
+expect=playwright.expect
 from test_junior_photo_consent import prepared
 
 OUT=Path(os.environ.get('JUNIOR_PHOTO_QA_DIR','/tmp/festio-photo-consent-browser'))

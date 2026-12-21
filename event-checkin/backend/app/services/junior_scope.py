@@ -44,6 +44,21 @@ async def enforce(event_id:str,request:Request,db=Depends(get_db),actor=Depends(
             target=body.get('classroom') if isinstance(body,dict) else None
             if target and target not in rooms:raise HTTPException(403,'Choose one of your assigned classrooms')
         return
+    # Relief remains limited to assigned rooms; handlers also check ownership.
+    if request.method=='POST' and tail=='/team/relief':
+        body=await request.json()
+        shift=await db.get(JuniorVolunteerShift,body.get('outgoing_shift_id')) if isinstance(body,dict) else None
+        if not shift or shift.event_id!=event_id or shift.event_user_id!=eu.id or (shift.plan or {}).get('classroom') not in rooms:
+            raise HTTPException(404,'Shift not found in your classrooms')
+        return
+    relief_match=re.fullmatch(r'/team/relief/([^/]+)/(arrive|return|cancel)',tail)
+    if request.method=='POST' and relief_match:
+        from . import junior_schedule
+        await junior_schedule.load_state(event,db)
+        relief=next((r for r in junior_schedule.state(event).get('reliefs',[]) if r['id']==relief_match.group(1)),None)
+        if not relief or relief.get('classroom') not in rooms:
+            raise HTTPException(404,'Relief request not found in your classrooms')
+        return
     # Own shifts and handovers remain available only for assigned rooms.
     if tail=='/team/mine' or re.fullmatch(r'/team/shifts/[^/]+/(?:checkin|checkout)',tail) or tail.startswith('/team/handovers'):
         duties=(await db.scalars(select(JuniorVolunteerShift).where(JuniorVolunteerShift.event_id==event_id,JuniorVolunteerShift.event_user_id==eu.id,JuniorVolunteerShift.enabled.is_(True)))).all()

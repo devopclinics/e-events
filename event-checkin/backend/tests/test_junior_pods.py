@@ -115,3 +115,25 @@ async def test_gala_childcare_task_uses_total_capacity_without_classroom_role_ta
     root=await setup(ctx);await add(ctx,root,[person('gala@example.com')],notify_email=False)
     row={'row_id':'gala','date':'2026-12-25','start':'18:00','end':'20:00','timezone':'UTC','classroom':'','task':'Gala childcare','staff':'gala@example.com','required_staff':'2','required_leads':'0','required_support':'0'}
     response=await ctx.client.post(root+'/team/schedule/preview',json={'rows':[row]});assert response.status_code==200,response.text;assert response.json()['issues']==0 and response.json()['vacancies']==1
+
+@pytest.mark.asyncio
+async def test_assigned_classroom_teacher_relief_preserves_scope_and_dispatch(ctx):
+    from test_junior_access_profiles import save
+    root=await setup(ctx)
+    result,_=await add(ctx,root,[person('scoped-lead@example.com',staff_type='teacher'),person('cover@example.com',staff_type='teacher')],notify_email=False)
+    ids=result['event_user_ids'];accounts=await users(ids)
+    lead=(await shifts(ctx,root,[ids[0]],reminders_enabled=False))[0][0]
+    floater=(await shifts(ctx,root,[ids[1]],classroom=None,station='Floater relief',reminders_enabled=False))[0][0]
+    assert (await save(ctx,root,ids[0],'classroom_staff',scope='assigned')).status_code==200
+    for user,shift in zip(accounts,[lead,floater]):
+        ctx.login(user);assert (await ctx.client.post(root+f"/team/shifts/{shift['id']}/checkin",json={'version':1,'physically_present':True})).status_code==200
+    ctx.login(accounts[0])
+    assert (await ctx.client.post(root+'/team/relief',json={'request_id':key(),'outgoing_shift_id':floater['id'],'version':1})).status_code==404
+    r=await ctx.client.post(root+'/team/relief',json={'request_id':key(),'outgoing_shift_id':lead['id'],'version':1});assert r.status_code==200,r.text
+    url=root+'/team/relief/'+r.json()['id']
+    assert (await ctx.client.post(url+'/dispatch',json={'version':1,'incoming_shift_id':floater['id']})).status_code==403
+    ctx.login(ctx.ids['user_a']);assert (await ctx.client.post(url+'/dispatch',json={'version':1,'incoming_shift_id':floater['id']})).status_code==200
+    ctx.login(accounts[1]);mine=(await ctx.client.get(root+'/team/mine')).json();rel=mine['shifts'][0]['squad']['reliefs'][0]
+    assert (await ctx.client.post(url+'/arrive',json={'version':2,'physically_present':True,'headcount':0,'snapshot_token':rel['current_snapshot']['token']})).status_code==200
+    ctx.login(accounts[0]);r=await ctx.client.post(url+'/return',json={'version':3,'physically_present':True});assert r.status_code==200,r.text
+    assert (await ctx.client.post(root+'/team/relief/'+key()+'/return',json={'version':1,'physically_present':True})).status_code==404

@@ -11,6 +11,7 @@ from ..auth import require_event_member, _org_role
 from ..models import Event, EventUser, User, Guest
 from ..services import junior_guests as shared
 from ..services import junior_days as days
+from ..services import junior_photo_consent as photos
 from ..services import junior_safety as safety
 from ..services.junior_history import page as history_page,correction_details
 from ..services import junior_programme as programme
@@ -53,6 +54,7 @@ def output_child(child, role):
             'allergy_cleared','accommodation_cleared','screening_wristband_assigned','version','updated_at','session_id')
     result = {k: getattr(child,k) for k in keys}
     result.update(days.view(child))
+    result['photo_consent']=photos.snapshot(getattr(child,'_photo_consent',None))
     result['convention_admitted']=bool(getattr(child,'_convention_admitted',False))
     if can(role,'support'):
         result.update(allergy_notes=child.allergy_notes, accommodation_notes=child.accommodation_notes)
@@ -74,6 +76,7 @@ async def child_for(event_id, child_id, db, lock=False):
     if not scope_visible(child,db):raise HTTPException(404,'Child not found in your assigned classrooms')
     if not await shared.refresh_child(event,child,db):raise HTTPException(409,'This child is no longer linked to an active junior in Guest List')
     await shared.refresh_contacts(event,child,db)
+    child._photo_consent=(await photos.records(db,event_id)).get(child.id)
     return child
 
 
@@ -147,6 +150,8 @@ class ConfigIn(BaseModel):
     classrooms: list[str] = Field(default_factory=list, max_length=100)
     staff: dict[str, Role | Grant] = Field(default_factory=dict)
     notifications_enabled: bool = False
+    photo_consent_enabled: bool | None = None
+    photo_consent_wording: str | None = Field(default=None,min_length=30,max_length=2000)
     guardian_badges_enabled: bool | None = None
     guardian_sms_footer: bool | None = None
     guardian_channels: list[Literal['sms','email']] | None = Field(default=None,max_length=2)
@@ -175,7 +180,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
     if admin and not is_practice(event):
         candidates=(await db.scalars(select(Event).where(Event.org_id==event.org_id,Event.is_test.is_(True),Event.junior_program_enabled.is_(True),Event.cancelled.is_(False)))).all()
         practice=next((e.id for e in candidates if is_practice(e) and e.setup_preferences.get('junior_practice_source')==event_id),None)
-    return {'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
+    return {'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
@@ -287,6 +292,11 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     existing.update(c for member in group_members for c in (member.baseline or {}).get('classrooms',[]))
     if not existing.issubset(set(classrooms)):
         raise HTTPException(409,'Reassign children before removing their classroom')
+    if body.photo_consent_enabled is not None:
+        event.setup_preferences={**(event.setup_preferences or {}),'junior_photo_consent_enabled':body.photo_consent_enabled}
+    if body.photo_consent_wording is not None:
+        if len(body.photo_consent_wording.strip())<30:raise HTTPException(422,'Explain how photos will be used')
+        event.setup_preferences={**(event.setup_preferences or {}),'junior_photo_consent_wording':body.photo_consent_wording.strip()}
     if body.guardian_sms_footer is not None:
         event.setup_preferences={**(event.setup_preferences or {}),'junior_guardian_sms_footer':body.guardian_sms_footer}
     if body.guardian_badges_enabled is not None:
@@ -539,9 +549,11 @@ async def family_detail(event_id:str,guardian_id:str,db=Depends(get_db),actor=De
     if not group:raise HTTPException(404,'No currently linked children found for this guardian')
     from ..services import junior_screening
     children=[]
+    photo_records=await photos.records(db,event_id)
     for child,contact in group['children'].values():
+        child._photo_consent=photo_records.get(child.id)
         row=output_child(child,role)
-        row['family_contact']={'id':contact.id,'name':contact.name,'relationship':contact.relationship}
+        row['family_contact']={'id':contact.id,'name':contact.name,'relationship':contact.relationship,'adult_verified':bool(contact.adult_verified),'guardian_guest_id':contact.guardian_guest_id}
         row['screening_profile']=await junior_screening.profile(event,child,db,restricted=can(role,'support'))
         children.append(row)
     await db.commit()
@@ -572,6 +584,8 @@ async def children(event_id: str, db=Depends(get_db), actor=Depends(require_even
         rows=[c for c in rows if c.id in matching and await shared.refresh_child(event,c,db)]
     from ..services.junior_outing_source import child_qualifications
     qualifications=await child_qualifications(event,db)
+    photo_records=await photos.records(db,event_id)
+    for child in rows:child._photo_consent=photo_records.get(child.id)
     await db.commit()
     return [{**output_child(c,role),**({'outing_qualification':qualifications[c.id]} if c.id in qualifications else {})} for c in rows]
 
@@ -609,6 +623,7 @@ async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=D
     qrcode.make(guest.qr_token).save(image,format='PNG')
     result['badge_data_url']='data:image/png;base64,'+base64.b64encode(image.getvalue()).decode()
     contacts=(await db.scalars(select(JuniorContact).where(JuniorContact.child_id==child_id))).all()
+    result['photo_consent']=photos.snapshot(getattr(child,'_photo_consent',None),detail=can(role,'checkin') or can(role,'children'))
     result['contacts']=[{k:getattr(c,k) for k in
         (('id','guardian_guest_id','name','relationship','adult_verified','pickup_authorized','email','phone','sms_consent','notify')
          if can(role,'children') or can(role,'messages') else ('id','guardian_guest_id','name','relationship','adult_verified','pickup_authorized'))} for c in contacts]
@@ -622,6 +637,45 @@ async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=D
     result['history_next_cursor']=next_cursor
     await db.commit()
     return result
+
+
+class PhotoConsentIn(BaseModel):
+    version: int
+    request_id: str = Field(min_length=8,max_length=80)
+    choice: Literal['declined','internal','public']
+    contact_id: str = Field(min_length=1,max_length=36)
+    guardian_confirmed: bool
+    guardian_authority_confirmed: bool
+    policy_revision: str = Field(min_length=64,max_length=64)
+
+
+@router.put('/children/{child_id}/photo-consent')
+async def photo_consent_save(event_id:str,child_id:str,body:PhotoConsentIn,db=Depends(get_db),actor=Depends(require_event_member)):
+    event,_,role,_=await access(event_id,actor,db)
+    if not (can(role,'checkin') or can(role,'children')):raise HTTPException(403,'Check-in or child-edit permission is required')
+    child=await child_for(event_id,child_id,db,True)
+    # Event/child locks serialize edits and retries; a retry never overwrites a later choice.
+    previous=(await db.scalars(select(JuniorAudit).where(JuniorAudit.event_id==event_id,JuniorAudit.action=='photo_consent'))).all()
+    prior=next((r for r in previous if (r.detail or {}).get('request_id')==body.request_id),None)
+    signature={'child_id':child.id,'choice':body.choice,'contact_id':body.contact_id,'policy_revision':body.policy_revision}
+    if prior:
+        if any((prior.detail or {}).get(k)!=v for k,v in signature.items()) or not body.guardian_confirmed or not body.guardian_authority_confirmed:raise HTTPException(409,'This request was used for a different consent choice')
+        return {'photo_consent':photos.snapshot(getattr(child,'_photo_consent',None),True),'version':child.version}
+    p=photos.policy(event)
+    # Withdrawal remains available even when new consent collection is switched off.
+    if not p['enabled'] and body.choice!='declined':raise HTTPException(409,'Photo permission collection is paused. Existing restrictions still apply.')
+    if p['revision']!=body.policy_revision:raise HTTPException(409,'Permission wording changed. Refresh and review it with the guardian.')
+    check_version(child,body.version)
+    if not body.guardian_confirmed or not body.guardian_authority_confirmed:raise HTTPException(422,'Confirm the parent or legal guardian made this choice')
+    contact=await db.get(JuniorContact,body.contact_id)
+    if not contact or contact.child_id!=child.id or not contact.guardian_guest_id:raise HTTPException(422,'Choose a currently linked guardian')
+    link=next((entry for entry in ((event.guardian_authorizations or {}).get(child.guest_id) or []) if entry.get('guardian_guest_id')==contact.guardian_guest_id),None)
+    guardian=await shared.refresh_contact(event,child,contact,db)
+    if not link or not guardian:raise HTTPException(422,'Verify the current parent / legal guardian link in Guest List')
+    if contact.relationship.strip().casefold() not in ('parent','guardian','legal_guardian','legal guardian'):raise HTTPException(422,'A parent or legal guardian must make this choice; pickup authorization is not photo consent')
+    row=JuniorAudit(event_id=event_id,actor_id=actor.id,action='photo_consent',detail={**signature,'request_id':body.request_id,'guardian_name':contact.name,'wording':p['wording'],'previous_choice':photos.snapshot(getattr(child,'_photo_consent',None))['choice'],'guardian_confirmed':True,'guardian_authority_confirmed':True})
+    db.add(row);tick(child);await db.flush();await db.commit()
+    return {'photo_consent':photos.snapshot(row,True),'version':child.version}
 
 
 @router.get('/children/{child_id}/history')

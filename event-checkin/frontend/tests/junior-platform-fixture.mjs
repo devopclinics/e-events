@@ -4,7 +4,7 @@ import fs from 'node:fs'
 const out=process.env.JUNIOR_PREVIEW_DIR
 if(!out)throw new Error('JUNIOR_PREVIEW_DIR required')
 fs.mkdirSync(out,{recursive:true})
-await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{BrowserRouter,Routes,Route}from'react-router-dom';import Page from './src/pages/JuniorPlatformPage';import Guests from './src/pages/GuestsRedesignPage';import './src/pages/redesign/RedesignShell.css';localStorage.setItem('eq.currentEventId','junior-qa-event');createRoot(document.getElementById('root')).render(<BrowserRouter><Routes><Route path="/guests-redesign" element={<Guests/>}/><Route path="*" element={<Page/>}/></Routes></BrowserRouter>);`,resolveDir:process.cwd(),loader:'jsx'},
+await build({nodePaths:(process.env.JUNIOR_TEST_NODE_PATH||'').split(':').filter(Boolean),stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{BrowserRouter,Routes,Route}from'react-router-dom';import Page from './src/pages/JuniorPlatformPage';import Guests from './src/pages/GuestsRedesignPage';import './src/pages/redesign/RedesignShell.css';localStorage.setItem('eq.currentEventId','junior-qa-event');createRoot(document.getElementById('root')).render(<BrowserRouter><Routes><Route path="/guests-redesign" element={<Guests/>}/><Route path="*" element={<Page/>}/></Routes></BrowserRouter>);`,resolveDir:process.cwd(),loader:'jsx'},
   outfile:out+'/app.js',bundle:true,jsx:'automatic',loader:{'.css':'css','.svg':'dataurl'},define:{'process.env.NODE_ENV':'"production"','import.meta.env':'{}'},
   plugins:[{name:'local-only-api-and-identity',setup(b){
     b.onResolve({filter:/\/api$/},()=>({path:'api',namespace:'junior-fixture'}))

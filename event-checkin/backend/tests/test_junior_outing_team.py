@@ -60,7 +60,8 @@ def test_classroom_movement_permission_records_outings_without_pickup_or_admin()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('width',[390,1440])
-async def test_outing_team_component_saves_against_real_api(ctx,width):
+@pytest.mark.parametrize('browser_name',['chromium','webkit'])
+async def test_outing_team_component_saves_against_real_api(ctx,width,browser_name):
  import os
  from pathlib import Path
  fixture_path=os.environ.get('JP_OUTING_UI_FIXTURE')
@@ -69,7 +70,7 @@ async def test_outing_team_component_saves_against_real_api(ctx,width):
  root,c,oid,shift,user=await fixture(ctx)
  initial=next(x for x in (await ctx.client.get(root+'/outings')).json() if x['id']==oid)
  async with async_playwright() as pw:
-  browser=await pw.chromium.launch();page=await browser.new_page(viewport={'width':width,'height':900});errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
+  browser=await getattr(pw,browser_name).launch();page=await browser.new_page(viewport={'width':width,'height':900});errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
   async def api(path,method,body):
    r=await ctx.client.request(method,root+path,json=body)
    if r.status_code not in (200,201):raise RuntimeError(r.text)
@@ -78,7 +79,7 @@ async def test_outing_team_component_saves_against_real_api(ctx,width):
   await page.goto(Path(fixture_path).as_uri());await page.get_by_role('button',name='Manage outing team').click()
   await page.get_by_role('checkbox',name='One volunteer').click();await page.get_by_role('button',name='Save outing team').click()
   await expect(page.get_by_text('1 assigned · 0 checked in',exact=True)).to_be_visible();await expect(page.get_by_text('Not arrived',exact=True)).to_be_visible()
-  await page.screenshot(path=str(Path(fixture_path).parent.parent/f'crew-{width}.png'),full_page=True)
+  await page.screenshot(path=str(Path(fixture_path).parent.parent/f'crew-{browser_name}-{width}.png'),full_page=True)
   assert not errors,errors
   result=(await ctx.client.get(root+'/outings')).json()[0];assert result['staff_team']['scheduled_count']==1 and result['departed']==result['returned']==0
   await browser.close()

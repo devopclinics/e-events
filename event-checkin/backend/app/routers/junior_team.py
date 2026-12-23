@@ -356,6 +356,8 @@ async def checkout(event_id:str,shift_id:str,body:CheckIn,db=Depends(get_db),act
     if not body.physically_present or body.version!=s.version:raise HTTPException(409,'Confirm the current shift and physical handoff')
     if not s.checked_in_at:raise HTTPException(409,'Record shift check-in first')
     if not s.checked_out_at:
+        from ..services.junior_outing_team import checkout_guard
+        await checkout_guard(event,s,db)
         from ..services import junior_schedule as schedule,junior_pods
         await schedule.load_state(event,db)
         if any(r['outgoing_shift_id']==s.id or r.get('incoming_shift_id')==s.id for r in junior_pods.active_reliefs(schedule.state(event))):raise HTTPException(409,'Finish or cancel the active relief request before leaving your shift')

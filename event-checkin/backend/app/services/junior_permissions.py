@@ -28,7 +28,7 @@ def principal(value,owner=False):
 def can(role,permission):
     p=role if isinstance(role,Principal) else principal(role)
     if not p:return False
-    if permission=='outing_movement':return 'checkin' in p.permissions or 'outings' in p.permissions
+    if permission=='outing_movement':return bool(p.permissions & {'checkin','outings','movements'})
     if permission in ('dropoff','pickup','movements'):return permission in p.permissions or 'checkin' in p.permissions
     if permission in ('reports','export_reports'):return permission in p.permissions or (p.legacy and 'reconcile' in p.permissions)
     if permission=='checkin':return bool(p.permissions & {'checkin','dropoff','pickup','movements'})

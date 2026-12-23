@@ -1044,12 +1044,14 @@ async def outings(event_id: str, db=Depends(get_db), actor=Depends(require_event
     event,_,role,_=await access(event_id,actor,db,write=False)
     if not can(role,'view_children'):raise HTTPException(403,'Permission to view children is required')
     await shared.roster(event,db)
+    from ..services import junior_outing_team
     result=[]
     for outing in (await db.scalars(select(JuniorOuting).where(JuniorOuting.event_id==event_id))).all():
         members=(await db.execute(select(JuniorOutingMember,JuniorChild.name).join(JuniorChild,JuniorChild.id==JuniorOutingMember.child_id).where(JuniorOutingMember.outing_id==outing.id))).all()
         result.append({'id':outing.id,'name':outing.name,'date':outing.outing_date,'closed':outing.closed,'expected':len(members),
             'departed':sum(bool(m.departed_at) for m,_ in members),'returned':sum(bool(m.returned_at) for m,_ in members),
             'outstanding':[{'id':m.child_id,'name':name} for m,name in members if m.departed_at and not m.returned_at],
+            'staff_team':await junior_outing_team.summary(event,outing,db),
             'members':[{'id':m.child_id,'name':name,'departed_at':m.departed_at,'returned_at':m.returned_at,'source_managed':m.source_managed,'source_authorized':m.source_authorized} for m,name in members]})
     await db.commit()
     return result
@@ -1157,3 +1159,6 @@ router.include_router(team_source_router)
 
 from .junior_guardian_badges import router as guardian_badges_router
 router.include_router(guardian_badges_router)
+
+from .junior_outing_team import router as outing_team_router
+router.include_router(outing_team_router)

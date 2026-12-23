@@ -90,6 +90,14 @@ async def build(event,cfg,role,db,on=None):
     trips=[t for t in trips if not selected or t.outing_date==selected];trip_map={t.id:t for t in trips}
     members=list((await db.scalars(select(JuniorOutingMember).where(JuniorOutingMember.outing_id.in_(list(trip_map))))).all()) if trip_map else []
     sections.append(section('outings','Outing register',[('day','Outing date'),('outing','Outing'),('child','Child'),('status','Status'),('departed','Departed','datetime'),('returned','Returned','datetime')],[{'day':trip_map[m.outing_id].outing_date,'outing':trip_map[m.outing_id].name,'child':names.get(m.child_id,'Historical child'),'status':'Returned' if m.returned_at else 'Away' if m.departed_at else 'On roster','departed':iso(m.departed_at),'returned':iso(m.returned_at)} for m in members]))
+    if can(role,'volunteers'):
+        from . import junior_outing_team
+        team_rows=[]
+        for trip in trips:
+            crew=await junior_outing_team.summary(event,trip,db)
+            for person in crew['members']:
+                team_rows.append({'day':trip.outing_date,'outing':trip.name,'staff':person['name'],'status':person['status'],'starts':person.get('starts_at'),'ends':person.get('ends_at'),'arrival':person.get('checked_in_at'),'finished':person.get('checked_out_at')})
+        sections.append(section('outing_team','Outing chaperone team',[('day','Outing date'),('outing','Outing'),('staff','Staff member'),('status','Status'),('starts','Scheduled start','datetime'),('ends','Scheduled finish','datetime'),('arrival','Checked in','datetime'),('finished','Checked out','datetime')],team_rows))
     prefs=programme.settings(event);workflow=next((w for w in workflows if w.id==prefs.get('workflow_id')),None)
     linked=[s for s in steps if s.workflow_id==prefs.get('workflow_id') and s.enabled and programme.metadata(s)] if programme.can_preview(event,workflow,role.admin) else []
     plan=[programme.step_out(s,event) for s in linked];dates.update(s['date'] for s in plan if s['date']);plan=[s for s in plan if not selected or s['date']==selected]

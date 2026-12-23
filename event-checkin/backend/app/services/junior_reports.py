@@ -96,8 +96,8 @@ async def build(event,cfg,role,db,on=None):
         for trip in trips:
             crew=await junior_outing_team.summary(event,trip,db)
             for person in crew['members']:
-                team_rows.append({'day':trip.outing_date,'outing':trip.name,'staff':person['name'],'status':person['status'],'starts':person.get('starts_at'),'ends':person.get('ends_at'),'arrival':person.get('checked_in_at'),'finished':person.get('checked_out_at')})
-        sections.append(section('outing_team','Outing chaperone team',[('day','Outing date'),('outing','Outing'),('staff','Staff member'),('status','Status'),('starts','Scheduled start','datetime'),('ends','Scheduled finish','datetime'),('arrival','Checked in','datetime'),('finished','Checked out','datetime')],team_rows))
+                team_rows.append({'day':trip.outing_date,'outing':trip.name,'staff':person['name'],'status':person['status'],'handover_room':person.get('handover_classroom') or '', 'handover_note':crew.get('handover_note',''),'starts':person.get('starts_at'),'ends':person.get('ends_at'),'arrival':person.get('checked_in_at'),'finished':person.get('checked_out_at')})
+        sections.append(section('outing_team','Outing chaperone team',[('day','Outing date'),('outing','Outing'),('staff','Staff member'),('status','Status'),('handover_room','Return classroom'),('handover_note','Return instructions'),('starts','Scheduled start','datetime'),('ends','Scheduled finish','datetime'),('arrival','Checked in','datetime'),('finished','Checked out','datetime')],team_rows))
     prefs=programme.settings(event);workflow=next((w for w in workflows if w.id==prefs.get('workflow_id')),None)
     linked=[s for s in steps if s.workflow_id==prefs.get('workflow_id') and s.enabled and programme.metadata(s)] if programme.can_preview(event,workflow,role.admin) else []
     plan=[programme.step_out(s,event) for s in linked];dates.update(s['date'] for s in plan if s['date']);plan=[s for s in plan if not selected or s['date']==selected]

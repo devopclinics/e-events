@@ -26,7 +26,8 @@ async def members(event,outing,db,ids):
 async def summary(event,outing,db):
     await schedule.load_state(event,db);record=schedule.state(event).get('outing_teams',{}).get(outing.id,{})
     people=await members(event,outing,db,record.get('shift_ids',[]))
-    return {'timezone':event.timezone or 'UTC','version':record.get('version',0),'source_label':record.get('source_label',''),'members':people,'scheduled_count':len(people),'on_duty_count':sum(bool(p['valid'] and p.get('checked_in_at') and not p.get('checked_out_at')) for p in people),'assignments_valid':bool(people) and all(p['valid'] for p in people)}
+    for person in people:person['handover_classroom']=record.get('handover_classrooms',{}).get(person['shift_id'])
+    return {'timezone':event.timezone or 'UTC','version':record.get('version',0),'source_label':record.get('source_label',''),'handover_note':record.get('handover_note',''),'handover_classrooms':record.get('handover_classrooms',{}),'members':people,'scheduled_count':len(people),'on_duty_count':sum(bool(p['valid'] and p.get('checked_in_at') and not p.get('checked_out_at')) for p in people),'assignments_valid':bool(people) and all(p['valid'] for p in people)}
 
 async def checkout_guard(event,shift,db):
     await schedule.load_state(event,db)

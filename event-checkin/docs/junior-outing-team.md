@@ -1,6 +1,6 @@
 # Outing staff and checkout
 
-Create and publish each chaperone's outing shift in Team → Plan shifts, using a task without a classroom. Open the outing and choose **Manage outing team** to link those shifts. Only staff with outing-management permission can change this assignment. The selected shifts must be active, belong to this event and start on the outing's local date. The team cannot be edited after departures have been recorded; the roster and staff history remain intact.
+Create and publish each chaperone's outing shift in Team → Plan shifts, using a task without a classroom. Open the outing and choose **Manage outing team** to link those shifts. Only staff with outing-management permission can change this assignment. The selected shifts must be active, belong to this event and start on the outing's local date. Return instructions and each teacher's receiving classroom can be saved in the same team settings; these are a planned handover phase, not a second overlapping shift or a recorded child return. The team cannot be edited after departures have been recorded; the roster and staff history remain intact.
 
 The outing displays names, local shift times and actual check-in/checkout status. Assigning staff never checks them in and never records a child's departure. Staff check in from My shifts when physically present. The administrator's JP Report includes the chaperone schedule and recorded attendance; standard report exports retain that section.
 

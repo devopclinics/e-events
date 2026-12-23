@@ -17,10 +17,12 @@ async def fixture(ctx):
 async def test_assign_outing_team_is_versioned_scoped_and_has_no_movements(ctx):
  root,c,oid,shift,user=await fixture(ctx);url=root+'/outings/'+oid+'/team'
  options=await ctx.client.get(url+'/options');assert options.status_code==200;assert options.json()['members'][0]['shift_id']==shift['id']
- r=await ctx.client.put(url,json={'version':0,'shift_ids':[shift['id']],'source_label':'Final Teacher Schedule F21'});assert r.status_code==200,r.text
+ r=await ctx.client.put(url,json={'version':0,'shift_ids':[shift['id']],'source_label':'Final Teacher Schedule F21','handover_note':'Return handover 3–4 pm','handover_classrooms':{shift['id']:'Group A'}});assert r.status_code==200,r.text
+ assert r.json()['handover_note']=='Return handover 3–4 pm' and r.json()['members'][0]['handover_classroom']=='Group A'
  assert r.json()['scheduled_count']==1 and r.json()['on_duty_count']==0 and r.json()['assignments_valid']
  assert (await ctx.client.put(url,json={'version':0,'shift_ids':[shift['id']]})).status_code==409
  assert (await ctx.client.put(url,json={'version':1,'shift_ids':['foreign']})).status_code==409
+ assert (await ctx.client.put(url,json={'version':1,'shift_ids':[shift['id']],'handover_classrooms':{shift['id']:'Foreign room'}})).status_code==400
  assert (await ctx.client.put(url,json={'version':1,'shift_ids':[shift['id'],shift['id']]})).status_code==400
  before=(await ctx.client.get(root+'/outings')).json()[0];assert before['departed']==before['returned']==0;assert before['staff_team']['members'][0]['name']=='One volunteer'
  ctx.login(user);assert (await ctx.client.put(url,json={'version':1,'shift_ids':[]})).status_code==403

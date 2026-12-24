@@ -47,3 +47,24 @@ test('Duplicate classroom rows are explained and never silently merged on submit
  assert.match(text(tree.toJSON()),/unique name/);assert.equal(button(tree,'Save classrooms').props.disabled,true)
  await act(async()=>{await tree.root.findByType('form').props.onSubmit({preventDefault(){}})});assert.equal(writes,0);await act(async()=>tree.unmount())
 })
+test('Rename previews linked assignments, invalidates edits and applies the reviewed operation',async()=>{
+ let tree;const writes=[];let reloads=0
+ const call=async(path,method,body)=>{writes.push({path,method,body});return {fingerprint:'f'.repeat(64),classrooms:['Congress I'],changes:body.changes,counts:{children:13,staff_profiles:32,future_shifts:73,team_groups:1,team_memberships:20,inventory_locations:0},blockers:[]}}
+ await act(async()=>{tree=create(React.createElement(Component,{config,call,reload:async()=>{reloads++},busy:false}))})
+ await act(async()=>button(tree,'Rename classroom').props.onClick())
+ const name=()=>tree.root.findByProps({'aria-label':'New classroom name 1'})
+ await act(async()=>name().props.onChange({target:{value:'Congress II'}}))
+ const form=()=>tree.root.findAllByType('form').at(-1)
+ await act(async()=>form().props.onSubmit({preventDefault(){}}));assert.match(text(tree.toJSON()),/13 children · 32 staff profiles · 73 future shifts/)
+ await act(async()=>name().props.onChange({target:{value:'Congress I'}}));assert.equal(button(tree,'Apply classroom rename'),undefined)
+ await act(async()=>form().props.onSubmit({preventDefault(){}}));await act(async()=>button(tree,'Apply classroom rename').props.onClick())
+ assert.equal(writes.length,3);assert.equal(writes[2].path,'/classrooms/rename/apply');assert.equal(writes[2].body.fingerprint,'f'.repeat(64));assert.equal(writes[2].body.changes[0].target,'Congress I');assert.ok(writes[2].body.request_id);assert.equal(reloads,1);assert.match(text(tree.toJSON()),/Classrooms renamed/)
+ await act(async()=>tree.unmount())
+})
+test('Rename blockers keep apply disabled and preserve the current room list',async()=>{
+ let tree
+ await act(async()=>{tree=create(React.createElement(Component,{config,call:async()=>({changes:[{source:'Room A',target:'New room'}],counts:{},blockers:['Finish child pickup first']}),reload:async()=>{},busy:false}))})
+ await act(async()=>button(tree,'Rename classroom').props.onClick());await act(async()=>tree.root.findByProps({'aria-label':'New classroom name 1'}).props.onChange({target:{value:'New room'}}))
+ await act(async()=>tree.root.findAllByType('form').at(-1).props.onSubmit({preventDefault(){}}));assert.equal(button(tree,'Apply classroom rename').props.disabled,true);assert.match(text(tree.toJSON()),/Finish child pickup first/)
+ await act(async()=>button(tree,'Cancel rename').props.onClick());assert.equal(tree.root.findAllByType('input')[0].props.value,'Room A');await act(async()=>tree.unmount())
+})

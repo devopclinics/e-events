@@ -63,7 +63,7 @@ async def import_schedule(event_id:str,body:ImportIn,db=Depends(get_db),actor=De
             sheet=workbook['Master Copy'] if 'Master Copy' in workbook.sheetnames else workbook.active
             grid=[list(r) for r in sheet.iter_rows(min_row=1,max_row=min(sheet.max_row,2001),max_col=min(sheet.max_column,41),values_only=True)]
         else:grid=list(csv.reader(io.StringIO(body.content.lstrip('\ufeff'))))
-        rows=service.parse_grid(grid,event.timezone or 'UTC',support_room_names=support_rooms(event))
+        rows=service.canonical_rows(event,service.parse_grid(grid,event.timezone or 'UTC',support_room_names=support_rooms(event)))
     except HTTPException:raise
     except Exception:raise HTTPException(400,'Could not read this file. Upload a CSV or XLSX schedule template.')
     return {'rows':rows,'preview':await service.preview(event,cfg,db,rows)}
@@ -137,7 +137,7 @@ async def source(event_id:str,body:Push,authorization:str=Header(default=''),db=
     if not actor or not actor.is_active:raise HTTPException(403,'Reconnect with an active administrator')
     _,cfg,_,_=await context(event_id,actor,db,admin=True)
     try:
-        rows=service.parse_grid(body.grid,event.timezone or 'UTC',support_room_names=support_rooms(event));report=await service.preview(event,cfg,db,rows)
+        rows=service.canonical_rows(event,service.parse_grid(body.grid,event.timezone or 'UTC',support_room_names=support_rooms(event)));report=await service.preview(event,cfg,db,rows)
         state.update(last_received_at=datetime.now(timezone.utc).isoformat(),status='needs_review' if report['issues'] else 'ready',source_rows=rows,source_fingerprint=service.digest(rows),source_issues=report['issues']);service.store(event,state)
         if connection['authority']=='sheet' and not report['issues']:
             await service.apply(event,cfg,db,actor,rows,report['fingerprint'],update_draft=False);state=service.state(event);state['status']='synced';service.store(event,state)
@@ -154,7 +154,7 @@ async def prepare_classrooms(event_id:str,body:Rows,db=Depends(get_db),actor=Dep
     from ..junior_models import JuniorVolunteerProfile as Profile
     event,cfg,_,_=await context(event_id,actor,db,admin=True)
     report=await service.preview(event,cfg,db,body.rows)
-    rooms=list(dict.fromkeys(str(r.get('classroom') or '').strip() for r in body.rows if r.get('classroom')))
+    rooms=list(dict.fromkeys(r['classroom'] for r in service.canonical_rows(event,body.rows) if r['classroom']))
     if len(rooms)>30 or any(len(room)>100 for room in rooms):raise HTTPException(400,'Use up to 30 classrooms with names of at most 100 characters')
     if any(room.casefold() in {r.casefold() for r in support_rooms(event)} and room not in support_rooms(event) for room in rooms):raise HTTPException(400,'Use the exact configured support room name')
     before=list(cfg.classrooms or []);combined=list(dict.fromkeys(before+[room for room in rooms if room not in support_rooms(event)]))
@@ -184,7 +184,7 @@ async def save_draft(event_id:str,body:DraftIn,db=Depends(get_db),actor=Depends(
     current=service.state(event)
     if current.get('draft_revision',0)!=body.expected_revision:raise HTTPException(409,'Another editor saved this draft. Reload it before replacing their changes.')
     if any(set(row)-set(service.HEADERS) for row in body.rows):raise HTTPException(400,'Use schedule template fields only')
-    current.update(draft_rows=body.rows,draft_revision=body.expected_revision+1,draft_updated_at=datetime.now(timezone.utc).isoformat())
+    current.update(draft_rows=service.canonical_rows(event,body.rows),draft_revision=body.expected_revision+1,draft_updated_at=datetime.now(timezone.utc).isoformat())
     service.store(event,current)
     db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='staff_schedule_draft_saved',detail={'rows':len(body.rows),'revision':body.expected_revision+1}))
     await db.commit();return {'revision':body.expected_revision+1,'saved':len(body.rows)}

@@ -195,6 +195,40 @@ class ClassroomIn(BaseModel):
     expected_classrooms: list[str] = Field(max_length=100)
 
 
+class ClassroomRename(BaseModel):
+    source: str = Field(min_length=1,max_length=100)
+    target: str = Field(min_length=1,max_length=100)
+    merge_empty: bool = False
+
+
+class ClassroomRenamePreview(BaseModel):
+    changes: list[ClassroomRename] = Field(min_length=1,max_length=100)
+
+
+class ClassroomRenameApply(ClassroomRenamePreview):
+    fingerprint: str = Field(min_length=64,max_length=64)
+    request_id: str = Field(min_length=8,max_length=80)
+
+
+@router.post('/classrooms/rename/preview')
+async def classrooms_rename_preview(event_id: str, body: ClassroomRenamePreview, db=Depends(get_db), actor=Depends(require_event_member)):
+    from ..services import junior_room_renames as renames
+    event,config,_,admin=await access(event_id,actor,db,enabled=False)
+    if not admin:raise HTTPException(403,'Only the event administrator can rename classrooms')
+    report,_=await renames.plan(event,config,db,[c.model_dump() for c in body.changes])
+    return report
+
+
+@router.post('/classrooms/rename/apply')
+async def classrooms_rename_apply(event_id: str, body: ClassroomRenameApply, db=Depends(get_db), actor=Depends(require_event_member)):
+    from ..services import junior_room_renames as renames
+    event,config,_,admin=await access(event_id,actor,db,enabled=False)
+    if not admin:raise HTTPException(403,'Only the event administrator can rename classrooms')
+    result=await renames.apply(event,config,db,actor,[c.model_dump() for c in body.changes],body.fingerprint,body.request_id)
+    await db.commit()
+    return result
+
+
 class SupportRoomsIn(BaseModel):
     support_rooms: list[str] = Field(max_length=100)
     expected_support_rooms: list[str] = Field(max_length=100)
@@ -234,6 +268,8 @@ async def classrooms_put(event_id: str, body: ClassroomIn, db=Depends(get_db), a
     if body.expected_classrooms!=before:
         raise HTTPException(409,'Classrooms changed elsewhere. Reload saved classrooms, review your changes and save again.')
     classrooms=list(dict.fromkeys(x.strip() for x in body.classrooms if x.strip()))
+    from ..services.junior_room_renames import validate_new_names
+    validate_new_names(event,classrooms)
     if {x.casefold() for x in classrooms}&{x.casefold() for x in support_rooms(event)}:raise HTTPException(409,'Support rooms are not classrooms; configure them separately')
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')
@@ -249,7 +285,7 @@ async def classrooms_put(event_id: str, body: ClassroomIn, db=Depends(get_db), a
     existing.update(c for profile in profiles for c in (profile.classrooms or []))
     existing.update(shift.plan['classroom'] for shift in shifts if shift.plan.get('classroom'))
     if existing & (set(before)-set(classrooms)):
-        raise HTTPException(409,'Reassign children, volunteers and active shifts before removing their classroom')
+        raise HTTPException(409,'This classroom is in use. Use Rename classroom below to update its linked assignments together.')
     if not config:config=JuniorConfig(event_id=event_id);db.add(config)
     config.classrooms=classrooms
     programme.sync_classroom_groups(event,classrooms,db,actor)
@@ -281,6 +317,8 @@ async def config_put(event_id: str, body: ConfigIn, db=Depends(get_db), actor=De
     if not set(body.staff).issubset(assigned):
         raise HTTPException(400,'Junior staff must already be assigned to this event')
     classrooms = list(dict.fromkeys(x.strip() for x in (body.classrooms if 'classrooms' in body.model_fields_set else (config.classrooms if config else [])) if x.strip()))
+    from ..services.junior_room_renames import validate_new_names
+    validate_new_names(event,classrooms)
     if {x.casefold() for x in classrooms}&{x.casefold() for x in support_rooms(event)}:raise HTTPException(409,'Support rooms are not classrooms; configure them separately')
     if any(len(x)>100 for x in classrooms):
         raise HTTPException(400,'Classroom names must be at most 100 characters')

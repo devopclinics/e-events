@@ -1,5 +1,6 @@
 """Reviewed, event-scoped staff schedule imports. Never imports child support notes."""
 from .junior_rooms import staff_rooms
+from .junior_room_renames import canonical_rows
 import csv,io,json,hashlib,re,uuid
 from datetime import datetime,timedelta,timezone
 from zoneinfo import ZoneInfo
@@ -79,6 +80,7 @@ def local_time(day,value,tz):
     raise ValueError('Use a valid date and time, such as 2026-12-25 and 08:00')
 
 async def preview(event,cfg,db,rows,*,cancel_removed=False,allow_empty=False):
+    rows=canonical_rows(event,rows)
     if not rows and not allow_empty:raise HTTPException(400,'Use at least one schedule row')
     if len(rows)>LIMIT:raise HTTPException(400,f'Use at most {LIMIT} schedule rows')
     staff=(await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event.id))).all()
@@ -170,9 +172,10 @@ async def preview(event,cfg,db,rows,*,cancel_removed=False,allow_empty=False):
     keys={a['key'] for r in result for a in r['assignments']}
     omitted=sum(key not in keys for key in linked)
     if removal_issues and result:result[0]['issues'].extend(removal_issues)
-    return {'rows':result,'issues':sum(bool(r['issues']) for r in result)+(1 if removal_issues and not result else 0),'removal_issues':removal_issues,'omitted_assignments':omitted,'removed':removed,'vacancies':vacancies,'staff':options,'fingerprint':digest({'rows':rows,'shifts':sorted((s.id,s.version,s.enabled,bool(s.checked_in_at)) for s in existing),'linked':linked})}
+    return {'rows':result,'issues':sum(bool(r['issues']) for r in result)+(1 if removal_issues and not result else 0),'removal_issues':removal_issues,'omitted_assignments':omitted,'removed':removed,'vacancies':vacancies,'staff':options,'fingerprint':digest({'classrooms':cfg.classrooms,'aliases':(event.setup_preferences or {}).get('junior_classroom_aliases',{}),'rows':rows,'shifts':sorted((s.id,s.version,s.enabled,bool(s.checked_in_at)) for s in existing),'linked':linked})}
 
 async def apply(event,cfg,db,actor,rows,expected,*,cancel_removed=False,update_draft=True,allow_empty=False):
+    rows=canonical_rows(event,rows)
     from ..routers.junior_volunteers import ShiftIn,save_shift
     from .junior_team import operation_id
     report=await preview(event,cfg,db,rows,cancel_removed=cancel_removed,allow_empty=allow_empty)

@@ -3,3 +3,9 @@
 .jp-workspace .jp-volunteer-entry-table{min-width:1250px}.jp-volunteer-entry-table th:nth-child(5){width:220px}.jp-volunteer-entry-table th:nth-child(6){width:180px}.jp-permission-choices .jp-check{font-size:13px;line-height:1.5;white-space:normal}.jp-entry-table .jp-permission-choices{min-width:0;margin:8px 0;padding:8px;max-height:300px;overflow-y:auto}.jp-permission-choices>p{font-size:12px}
 /* Every column is assigned space, including classrooms after Team position. */
 .jp-workspace .jp-volunteer-entry-table{min-width:1560px}.jp-workspace .jp-volunteer-entry-table th:nth-child(1){width:180px}.jp-workspace .jp-volunteer-entry-table th:nth-child(2){width:240px}.jp-workspace .jp-volunteer-entry-table th:nth-child(3){width:185px}.jp-workspace .jp-volunteer-entry-table th:nth-child(4){width:150px}.jp-workspace .jp-volunteer-entry-table th:nth-child(5){width:180px}.jp-workspace .jp-volunteer-entry-table th:nth-child(6){width:260px}.jp-workspace .jp-volunteer-entry-table th:nth-child(7){width:240px}.jp-workspace .jp-volunteer-entry-table th:last-child{width:100px}.jp-workspace .jp-entry-table td:last-child button{white-space:nowrap}.jp-entry-classrooms .jp-check{white-space:normal;word-break:normal;overflow-wrap:break-word}.jp-entry-classrooms .jp-check>input{flex:0 0 18px!important;width:18px!important;height:18px!important;min-height:18px!important}
+
+.jp-classroom-rename { margin-top: 1rem; padding: 1rem; border: 1px solid #cbd5e1; border-radius: 12px; min-width: 0; }
+.jp-classroom-rename fieldset { display: grid; gap: .75rem; min-width: 0; margin: .75rem 0; padding: .75rem; border: 1px solid #cbd5e1; border-radius: 8px; }
+.jp-classroom-rename label { display: grid; gap: .35rem; min-width: 0; }
+.jp-classroom-rename input:not([type=checkbox]), .jp-classroom-rename select { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.jp-classroom-rename li { overflow-wrap: anywhere; }

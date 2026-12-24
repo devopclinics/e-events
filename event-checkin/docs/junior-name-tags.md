@@ -29,3 +29,30 @@ Name and participant ID are always displayed. Classroom/group and QR are optiona
 ## Verification
 
 `node tests/junior-name-tags.test.mjs` checks Chromium and WebKit at phone/desktop widths, all four previews, red/black and monochrome rendering, both paper profiles, PDF dimensions, real names/IDs, long/Unicode names, classroom filtering, stale-room rejection, popup fallback, missing QR recovery and nested dialogs. `JP_TAG_ARTIFACT_DIR` saves synthetic rendered cards/PDFs. `JP_TAG_BROWSERS=chromium` can limit the browser set; `JP_TAG_WEBKIT_EXECUTABLE` supports an existing configured WebKit runtime. Physical output still requires a sample on the supplied printer and stock.
+
+## Renaming a classroom
+
+Use **Juniors → Settings → Classrooms → Rename classroom** for an existing room.
+Choose its current name, enter the new name, then select **Preview rename**.
+Review the linked child, staff, shift, team-group, membership and inventory counts,
+then select **Apply classroom rename**. Add another rename to apply related changes
+in one transaction. Save or reset ordinary classroom-list edits before opening this tool.
+
+Renaming updates current assignments and future unattended shifts. Name tags use the
+updated child classroom automatically. Programme group mappings and managed team
+membership baselines are updated together. The old full label becomes an event-local
+schedule alias, so connected sheets, CSV imports and saved drafts resolve to the
+current name without creating the old classroom again. Repeated renames retain the
+alias chain. To use a previous name again, rename the current classroom back to it.
+
+An existing destination requires explicit **Merge the existing empty duplicate
+classroom** selection and must have no active assignments, schedule rows, staff
+scopes, other programme-group mapping or outstanding inventory. This fixes an
+accidentally added duplicate; it does not combine two occupied classrooms.
+
+Finish pickup, staff checkout, pending handovers and outstanding stock returns first.
+An in-flight reminder or queued staff message containing the old name also blocks
+renaming. A stale preview must be reviewed again. Apply is audited and retryable
+without duplicating updates or sending messages. Attendance, movement and inventory
+transaction history, sent messages, child screening and guardian records are retained.
+A classroom rename does not select children for special accommodation.

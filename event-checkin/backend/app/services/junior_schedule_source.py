@@ -121,7 +121,7 @@ async def refresh(event_id,*,force=False,sessions=None):
                 actor=await db.get(User,actor_id)
                 if not actor or not actor.is_active:raise HTTPException(409,'Reconnect with an active event administrator')
                 event,cfg,_,_=await context(event_id,actor,db,admin=True)
-                rows=schedule.parse_grid(grid,event.timezone or 'UTC',support_room_names=support_rooms(event))
+                rows=schedule.canonical_rows(event,schedule.parse_grid(grid,event.timezone or 'UTC',support_room_names=support_rooms(event)))
                 report=await schedule.preview(event,cfg,db,rows)
                 state.update(source_rows=rows,source_fingerprint=schedule.digest(rows),source_issues=report['issues'],last_received_at=datetime.now(timezone.utc).isoformat(),status='needs_review' if report['issues'] else 'ready')
                 schedule.store(event,state)

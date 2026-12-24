@@ -52,3 +52,26 @@ async def status(event_id:str,operation_id:str,db=Depends(get_db),actor=Depends(
  await access(event_id,actor,db);audit=await db.get(JuniorAudit,operation_id)
  if not audit or audit.event_id!=event_id or audit.action!='guardian_qr_email':raise HTTPException(404,'QR email batch not found')
  rows=(await db.scalars(select(Delivery).where(Delivery.event_id==event_id,Delivery.operation_id==operation_id,Delivery.audience=='parent_badges'))).all();return {'deliveries':[{'name':r.recipient_name,'status':r.status,'error':r.error} for r in rows]}
+
+class SamplePreview(BaseModel):
+ pass
+class SampleSend(BaseModel):
+ request_id:str=Field(min_length=8,max_length=80)
+ channel:Literal['email','sms']='email'
+ test_phone:str|None=Field(default=None,max_length=30)
+ phone_confirmed:bool=False
+@router.post('/render')
+async def render_sample(event_id:str,body:SamplePreview,db=Depends(get_db),actor=Depends(require_event_member)):
+ from ..services import junior_message_samples as samples
+ event,*_=await access(event_id,actor,db)
+ return samples.preview(event,actor)
+@router.post('/test')
+async def send_sample(event_id:str,body:SampleSend,db=Depends(get_db),actor=Depends(require_event_member)):
+ from ..services import junior_message_samples as samples
+ event,*_=await access(event_id,actor,db,True)
+ return await samples.queue(db,event,actor,body)
+@router.get('/sample-status/{operation_id}')
+async def sample_status(event_id:str,operation_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+ from ..services import junior_message_samples as samples
+ event,*_=await access(event_id,actor,db)
+ return await samples.status(db,event,actor,operation_id)

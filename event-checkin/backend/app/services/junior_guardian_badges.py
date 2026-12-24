@@ -73,6 +73,22 @@ async def transport(row):
   for index,badge in enumerate(person['badges'],1):
    guest=await db.get(Guest,badge['guest_id']);image=io.BytesIO();qrcode.make(guest.qr_token).save(image,format='PNG');content=image.getvalue();cid='ward-'+badge['id'];filename='festio-'+(re.sub(r'[^a-zA-Z0-9]+','-',badge['name']).strip('-')[:60] or 'child')+'-badge-'+str(index)+'.png';images.append((filename,content,cid));attachments.append((filename,content,'image/png'))
    cards+='<section style="border:1px solid #e4ddcf;border-radius:10px;padding:16px;margin:14px 0"><h3>'+escape(badge['name'])+'</h3><img width="180" height="180" alt="Child identification QR" src="cid:'+cid+'"></section>'
-  html='<html><body style="background:#faf6ee;font-family:Arial;color:#211a13"><div style="max-width:600px;margin:24px auto;background:#fffdf9;padding:28px;border-radius:14px"><h2 style="color:#174f40">Festio Juniors</h2><h1 style="font-size:24px">Your children’s QR badges</h1><p>'+escape(event.name)+'</p><p>Hello '+escape(person['name'])+',</p><p>These QR badges belong to the children linked to you below. Keep this email private and have the relevant badge ready when staff request it.</p>'+cards+'<p>A QR identifies a child. Staff still verify the authorized adult and complete the required drop-off, screening and pickup checks.</p></div></body></html>'
+  html=email_content(event,person,cards)
   accepted=await send_simple_email(person['email'],row.subject,html,event_id=event.id,message_kind='jp-broadcast:'+row.id,inline_images=images,attachments=attachments)
   return {'accepted':bool(accepted)}
+
+
+def email_content(event,person,cards):
+ return '<html><body style="background:#faf6ee;font-family:Arial;color:#211a13"><div style="max-width:600px;margin:24px auto;background:#fffdf9;padding:28px;border-radius:14px"><h2 style="color:#174f40">Festio Juniors</h2><h1 style="font-size:24px">Your children’s QR badges</h1><p>'+escape(event.name)+'</p><p>Hello '+escape(person['name'])+',</p><p>These QR badges belong to the children linked to you below. Keep this email private and have the relevant badge ready when staff request it.</p>'+cards+'<p>A QR identifies a child. Staff still verify the authorized adult and complete the required drop-off, screening and pickup checks.</p></div></body></html>'
+
+
+def sample(event,names=None,guardian='Sample guardian'):
+ """Same badge layout, with unmistakably invalid QR payloads and no child tokens."""
+ import base64,qrcode
+ images=[];cards=''
+ for index,name in enumerate(names or ['Sample child'],1):
+  output=io.BytesIO();qrcode.make('FESTIO-JP-SAMPLE-NOT-A-VALID-BADGE').save(output,format='PNG')
+  content=output.getvalue();src='data:image/png;base64,'+base64.b64encode(content).decode()
+  cards+='<section style="border:1px solid #e4ddcf;border-radius:10px;padding:16px;margin:14px 0"><h3>'+escape(name)+'</h3><img width="180" height="180" alt="Sample QR — not valid for check-in" src="'+src+'"><p style="color:#965225">SAMPLE ONLY · Not valid for check-in or pickup</p></section>'
+  images.append(('sample-child-'+str(index)+'.png',content,'image/png'))
+ return email_content(event,{'name':guardian},cards),images

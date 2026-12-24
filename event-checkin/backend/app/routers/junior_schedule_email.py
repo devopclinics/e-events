@@ -46,3 +46,28 @@ async def status(event_id:str,request_id:str,db=Depends(get_db),actor=Depends(re
  ids=[x['id'] for x in audit.detail['result']['messages']]
  rows=(await db.scalars(select(Message).where(Message.event_id==event_id,Message.id.in_(ids)))).all()
  return {'messages':[{'id':m.id,'status':m.status,'error':m.error} for m in rows]}
+
+class Render(BaseModel):
+ event_user_id:str=Field(min_length=1,max_length=36)
+class Test(Render):
+ request_id:str=Field(min_length=8,max_length=80)
+ fingerprint:str=Field(min_length=64,max_length=64)
+@router.post('/email/render')
+async def render(event_id:str,body:Render,db=Depends(get_db),actor=Depends(require_event_member)):
+ from ..services import junior_message_samples as samples
+ event,*_=await context(event_id,actor,db,write=False)
+ value=await scoped(db,event,[body.event_user_id])
+ if not value['recipients']:raise HTTPException(409,'This person has no published shifts')
+ return {**samples.preview(event,actor,value['recipients'][0]),'fingerprint':value['fingerprint']}
+@router.post('/email/test')
+async def test_email(event_id:str,body:Test,db=Depends(get_db),actor=Depends(require_event_member)):
+ from ..services import junior_message_samples as samples
+ event,*_=await context(event_id,actor,db)
+ value=await scoped(db,event,[body.event_user_id])
+ if value['fingerprint']!=body.fingerprint or not value['recipients']:raise HTTPException(409,'Schedule changed. Refresh the preview first.')
+ return await samples.queue(db,event,actor,body,person=value['recipients'][0])
+@router.get('/email/sample-status/{operation_id}')
+async def sample_status(event_id:str,operation_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+ from ..services import junior_message_samples as samples
+ event,*_=await context(event_id,actor,db,write=False)
+ return await samples.status(db,event,actor,operation_id)

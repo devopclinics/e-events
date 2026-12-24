@@ -185,6 +185,9 @@ def public_plan(value,fingerprint):
   'deliveries':[{k:v for k,v in row.items() if k not in ('recipient','context')}|{'recipient':masked(row['recipient']),**({'previous_reminders':row['context'].get('parent_history',[])} if value['audience']=='parent_reminder' else {}),**({'body':messaging._brand_sms(row['body'],include_footer=row['context'].get('sms_include_footer',True),include_prefix=row['context'].get('sms_include_prefix',True))} if value['audience'] in ('phone_list','parent_reminder') and row['channel']=='sms' else {})} for row in value['deliveries']]}
 
 async def transport(row):
+ if row.context.get('kind')=='jp_sample':
+  from .junior_message_samples import transport as sample_transport
+  return await sample_transport(row)
  if row.audience=='parent_badges':
   from .junior_guardian_badges import transport as badge_transport
   return await badge_transport(row)
@@ -217,7 +220,11 @@ async def deliver(identity,sessions=None,sender=None):
     try:await access(event.id,actor,db,row.audience,write=True)
     except HTTPException:reason='Messaging permission changed'
   if not reason:
-   try:current={row.context['uploaded_target']['id']:row.context['uploaded_target']} if row.audience=='phone_list' else await targets(event,row.audience,db,child_id=row.context.get('child_id'),badge_channel=row.channel)
+   try:
+    if row.context.get('kind')=='jp_sample':
+     from .junior_message_samples import target as sample_target
+     current=sample_target(row,event,actor)
+    else:current={row.context['uploaded_target']['id']:row.context['uploaded_target']} if row.audience=='phone_list' else await targets(event,row.audience,db,child_id=row.context.get('child_id'),badge_channel=row.channel)
    except HTTPException:current={}
    for id in row.context['target_ids']:
     target=current.get(id)

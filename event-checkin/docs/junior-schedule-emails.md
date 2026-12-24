@@ -7,3 +7,9 @@ Emails use the person's teacher/volunteer designation and the event timezone. Th
 Draft, pending, paused and other people's assignments are excluded. Child details and support notes are not included. A queued message is cancelled if its reviewed assignments or recorded handover instructions change before delivery. Existing queued snapshots from before this template release retain their original assignment checks. Queue/provider delivery reporting remains available in the existing email status controls.
 
 This is a snapshot. Staff should open My shifts for the latest published version. Physical check-in and handover still require staff action. Publishing a revised schedule does not automatically send a replacement email; review and send it explicitly when ready.
+
+## Preview and test without sending a batch
+
+Open **Email schedule** or **Email all schedules**, choose a recipient and review the actual email layout. **Send test email to myself** queues only a labelled copy to the signed-in operator email shown beside the control. It does not queue the staff batch. Open **Send children’s QR badges** for an email or SMS sample; sample badges use a fictional child and cannot be used for check-in or pickup. For SMS, enter your own international-format number and confirm it belongs to you. Refresh the preview to prepare a new test after correcting setup. Queued, provider-accepted and delivered are separate states. Tests respect messaging access, event channel restrictions, provider setup and credits; there is a limit of ten samples per operator/event per hour.
+
+Overlapping calendar cards now get a minimum readable height. Scroll within the timeline to view additional rooms and overlapping tracks. The existing full-day and six-hour views, drafting, drag assignment and time editing retain their behavior.

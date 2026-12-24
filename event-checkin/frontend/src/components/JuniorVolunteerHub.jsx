@@ -17,7 +17,7 @@ const readable=s=>String(s||'').replaceAll('_',' ')
 const request=()=>crypto.randomUUID()
 export default function JuniorVolunteerHub({eventId,call,busy,timezone,role,config,refreshAccess,onCompose}){
  const supervisor=juniorCan(config,'volunteers'),readonly=config.read_only
- const [tab,setTab]=useState(supervisor?(new URLSearchParams(window.location.search).get('team_tab')==='planner'?'planner':'team'):'mine'),[team,setTeam]=useState(null),[mine,setMine]=useState(null),[dashboard,setDashboard]=useState(null),[selected,setSelected]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false)
+ const [tab,setTab]=useState(supervisor?(['planner','mine'].includes(new URLSearchParams(window.location.search).get('team_tab'))?new URLSearchParams(window.location.search).get('team_tab'):'team'):'mine'),[team,setTeam]=useState(null),[mine,setMine]=useState(null),[dashboard,setDashboard]=useState(null),[selected,setSelected]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false)
  const [syncOpen,setSyncOpen]=useState(false)
  const [accessIds,setAccessIds]=useState(null),[invitationIds,setInvitationIds]=useState(null),[groupFilter,setGroupFilter]=useState('all')
  const [classes,setClasses]=useState([]),[notify,setNotify]=useState(true),[staffFilter,setStaffFilter]=useState('all'),[search,setSearch]=useState(''),[inviteOpen,setInviteOpen]=useState(false)

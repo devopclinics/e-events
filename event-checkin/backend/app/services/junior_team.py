@@ -275,9 +275,9 @@ async def deliver(message_id,sessions=None,sender=None):
         elif row.created_at<datetime.utcnow()-timedelta(days=2):reason='This staff update has expired; send a new current update';status='expired'
         elif not recipient_allowed('email',user.email):reason='Recipient blocked by outbound policy'
         if not reason and row.kind=='schedule':
-            from .junior_schedule_email import snapshot
+            from .junior_schedule_email import snapshot,matches_reviewed
             current=await snapshot(db,event,{row.event_user_id})
-            if current['recipients']!=[json.loads(row.body)]:reason='Schedule changed after review. Preview and send the current schedule.';status='cancelled'
+            if not matches_reviewed(current['recipients'][0] if current['recipients'] else None,json.loads(row.body)):reason='Schedule changed after review. Preview and send the current schedule.';status='cancelled'
         if reason:row.status=status;row.error=reason;await db.commit();return
         # Custom staff broadcasts use the existing email credit ledger. Access and duty
         # notifications follow the existing transactional Team invitation policy.

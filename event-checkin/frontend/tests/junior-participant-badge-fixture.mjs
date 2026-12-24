@@ -1,0 +1,8 @@
+// Uses the production web QR decoder with a local test image and isolated API.
+import {build} from 'esbuild'
+import fs from 'node:fs'
+const out=process.env.JP_PARTICIPANT_QR_DIR
+if(!out)throw new Error('JP_PARTICIPANT_QR_DIR required')
+fs.mkdirSync(out,{recursive:true})
+await build({stdin:{contents:`import {Html5Qrcode} from 'html5-qrcode';const decoder=new Html5Qrcode('reader');document.getElementById('file').addEventListener('change',async e=>{try{const raw=await decoder.scanFile(e.target.files[0],false);document.getElementById('decoded').textContent=raw;const result=await window.RESOLVE(raw);document.getElementById('child').textContent=result.child_id}catch(error){document.getElementById('error').textContent=error.message||String(error)}});`,resolveDir:process.cwd(),loader:'js'},outfile:out+'/fixture.js',bundle:true,define:{'process.env.NODE_ENV':JSON.stringify('production')}})
+fs.writeFileSync(out+'/index.html',`<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Printed participant QR test</title><style>body{font:16px/1.5 Arial;margin:20px;color:#174f40}input{max-width:100%}p{overflow-wrap:anywhere}</style><h1>Printed participant badge</h1><p>Synthetic decoder test. Scanning identifies a record; it does not check anyone in.</p><label>Printed participant QR image<input id='file' type='file' accept='image/*'></label><div id='reader'></div><p>Decoded ID: <strong id='decoded'></strong></p><p>Matched child: <span id='child'></span></p><p id='error' role='alert'></p><script src='fixture.js'></script></html>`)

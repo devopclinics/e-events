@@ -477,15 +477,31 @@ async def resolve_badge(event_id: str, body: ResolveIn, db=Depends(get_db), acto
     if token.startswith('festio-jp:'):
         child=await child_for(event_id,token[len('festio-jp:'):],db)
     else:
-        if '://' in token:token=urlsplit(token).path.rstrip('/').split('/')[-1]
+        plain_id='://' not in token
+        if not plain_id:token=urlsplit(token).path.rstrip('/').split('/')[-1]
         guest=await db.scalar(select(Guest).where(Guest.event_id==event_id,or_(Guest.qr_token==token,Guest.invite_token==token)))
-        if not guest:raise HTTPException(404,'Badge not found in this event’s Guest List')
-        if db.info.get('junior_allowed_rooms') is not None:
-            linked=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
-            if not linked or not scope_visible(linked,db):raise HTTPException(404,'Child not found in your assigned classrooms')
-        if not shared.is_junior(event,guest):raise HTTPException(409,'This guest is not marked as a junior. Ask intake to review their Guest List record.')
-        await shared.roster(event,db)
-        child=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
+        if guest:
+            if db.info.get('junior_allowed_rooms') is not None:
+                linked=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
+                if not linked or not scope_visible(linked,db):raise HTTPException(404,'Child not found in your assigned classrooms')
+            if not shared.is_junior(event,guest):raise HTTPException(409,'This guest is not marked as a junior. Ask intake to review their Guest List record.')
+            await shared.roster(event,db)
+            child=await db.scalar(select(JuniorChild).where(JuniorChild.event_id==event_id,JuniorChild.guest_id==guest.id))
+        else:
+            # Printed participant IDs identify an existing child; they are not
+            # admission or pickup credentials. Never create or fuzzy-match a child.
+            from sqlalchemy import func
+            matches=(await db.scalars(select(JuniorChild).where(
+                JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),
+                func.lower(func.trim(JuniorChild.reference))==token.lower()
+            ).limit(2))).all() if plain_id else []
+            if not matches:raise HTTPException(404,'Badge or participant ID not found in this event’s Junior Platform roster')
+            if len(matches)!=1:raise HTTPException(409,'Participant ID matches more than one child. Ask intake to resolve the duplicate ID.')
+            child=matches[0]
+            if not scope_visible(child,db):raise HTTPException(404,'Child not found in your assigned classrooms')
+            guest=await db.get(Guest,child.guest_id) if child.guest_id else None
+            if not guest or guest.event_id!=event_id or not shared.is_junior(event,guest):
+                raise HTTPException(409,'This participant ID is no longer linked to an active junior. Ask intake to review the record.')
     if child and not scope_visible(child,db):raise HTTPException(404,'Child not found in your assigned classrooms')
     if not child or child.retired_at:raise HTTPException(409,'This badge belongs to a retained historical child record. Ask an administrator to review the current child.')
     await db.commit()

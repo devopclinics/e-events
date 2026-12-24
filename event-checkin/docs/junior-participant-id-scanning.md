@@ -1,0 +1,7 @@
+# Printed participant ID badges in JP
+
+Printed QR codes containing the existing participant ID (for example `ME-4677`) can be scanned in Junior Platform. The ID is matched to one active child in the current event. Matching accepts surrounding whitespace and letter case differences; it does not use partial or name matching. Unknown, retired, unlinked and ambiguous IDs require intake review. IDs in other events and children outside the staff member's assigned classrooms remain inaccessible. Existing Festio QR tokens, invitation tokens, scan links and internal JP badges continue to work.
+
+Use Children → Scan badge, then confirm the displayed child before taking any action. Staff can also type the participant ID in the existing Children search and press Enter when exactly one result is shown. Clear location/classroom filters if the intended child is hidden. In an outing, use Scan outing badge or Find outing attendee; choose All attendees or Not departed when the default Awaiting return filter hides a child. The child must already belong to that outing roster.
+
+Scanning only opens the child's record. It does not admit the child, record JP drop-off, change location, approve an outing or authorize pickup. Continue the existing registration, screening, permission and physical handoff checks. Printed participant IDs are identifiers, not authentication or pickup credentials. No badge reprinting or token rotation is required for QR codes containing the saved participant ID. External URL/JSON formats containing IDs are not inferred.

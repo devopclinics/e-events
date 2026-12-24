@@ -7,7 +7,9 @@ from . import junior_team as team,junior_broadcasts as broadcasts
 from .junior_practice import is_practice
 from services.email_service import send_simple_email
 
-SAMPLE_TEXT='TEST ONLY — Festio JP child QR badges.\nSample child: [sample QR link — not valid]\nStaff pickup checks still apply.'
+from .junior_guardian_badges import sms_body
+
+SAMPLE_TEXT='TEST ONLY — '+sms_body(['Sample child: [sample QR link — not valid]','Sample sibling: [sample QR link — not valid]'])
 
 def preview(event,actor,person=None):
  from .junior_guardian_badges import sample

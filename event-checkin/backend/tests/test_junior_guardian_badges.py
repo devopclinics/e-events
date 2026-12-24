@@ -38,6 +38,9 @@ async def test_send_requires_review_is_idempotent_and_renders_private_pngs(ctx,m
  monkeypatch.setattr(qrcode,'make',record)
  assert (await badges.transport(row))['accepted'];assert set(encoded)==expected_tokens;sender.assert_awaited_once();args=sender.call_args
  assert 'Ward One' in args.args[2] and 'Ward Two' in args.args[2] and 'Other Ward' not in args.args[2]
+ assert badges.USAGE_NOTICE in args.args[2] and badges.REGULAR_PLATFORM_NOTICE in args.args[2]
+ assert 'Each child has a separate, named badge.' in args.args[2]
+ assert 'Junior Platform check-in ONLY' in args.args[1]
  assert len(args.kwargs['attachments'])==2 and all(data.startswith(b'\x89PNG') for _,data,_ in args.kwargs['attachments'])
  status=await ctx.client.get(root+'/badges/email/status/'+first.json()['operation_id']);assert status.status_code==200
 @pytest.mark.asyncio
@@ -132,6 +135,10 @@ async def test_sms_without_email_sends_only_selected_family_links_and_rechecks_p
  import re
  assert set(re.findall(r'https://festio.events/scan/([a-f0-9-]+)',sender.call_args.kwargs['body']))==expected
  assert 'Other Ward' not in sender.call_args.kwargs['body']
+ assert badges.USAGE_NOTICE in sender.call_args.kwargs['body'] and badges.REGULAR_PLATFORM_NOTICE in sender.call_args.kwargs['body']
+ assert 'Ward One:' in sender.call_args.kwargs['body'] and 'Ward Two:' in sender.call_args.kwargs['body']
+ assert sender.await_count==1
+ assert p['usage_notice']==badges.USAGE_NOTICE and badges.REGULAR_PLATFORM_NOTICE in p['deliveries'][0]['sms_preview']
  assert sender.call_args.kwargs['include_footer'] is False
  sender.reset_mock()
  async with _Session() as db:
@@ -154,3 +161,13 @@ async def test_sms_permission_and_conflicting_shared_phone_hold_badges(ctx,monke
   other=await db.scalar(select(Guest).where(Guest.email=='other@example.com'));other.phone='+12025550147';other.sms_consent=False
   contact=await db.scalar(select(JuniorContact).where(JuniorContact.guardian_guest_id==other.id));contact.phone=other.phone;contact.sms_consent=False;await db.commit()
  p=(await ctx.client.post(root+'/badges/email/preview',json={'channel':'sms'})).json();assert p['guardian_count']==1
+
+
+def test_two_child_samples_and_sms_share_the_live_checkin_notice():
+ from types import SimpleNamespace
+ from app.services.junior_message_samples import SAMPLE_TEXT
+ content,images=badges.sample(SimpleNamespace(name='Sample event'))
+ assert len(images)==2 and 'Sample child' in content and 'Sample sibling' in content
+ for value in (content,SAMPLE_TEXT):
+  assert badges.USAGE_NOTICE in value and badges.REGULAR_PLATFORM_NOTICE in value
+ assert 'Sample child:' in SAMPLE_TEXT and 'Sample sibling:' in SAMPLE_TEXT

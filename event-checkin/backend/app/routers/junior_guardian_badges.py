@@ -30,7 +30,7 @@ async def plan(event,ids,db,channel="email"):
   if reason:skips.append({'name':person['name'],'child':', '.join(person['children']),'reason':reason});continue
   deliveries.append({'guardian_id':person['id'],'name':person['name'],'email':person['email'],'phone':person['phone'],'children':person['children'],'proof':person['proof']})
  deliveries.sort(key=lambda p:p['guardian_id']);value={'event_name':event.name,'channel':channel,'deliveries':deliveries,'skipped':skips};return value,service.digest(value)
-def public(value,token):return {**value,'deliveries':[{k:v for k,v in p.items() if k!='proof'} for p in value['deliveries']],'preview_token':token,'guardian_count':len(value['deliveries']),'badge_count':sum(len(p['children']) for p in value['deliveries'])}
+def public(value,token):return {**value,'usage_notice':service.USAGE_NOTICE,'regular_platform_notice':service.REGULAR_PLATFORM_NOTICE,'deliveries':[{**{k:v for k,v in p.items() if k!='proof'},'sms_preview':service.sms_body([name+': [private child link]' for name in p['children']])} for p in value['deliveries']],'preview_token':token,'guardian_count':len(value['deliveries']),'badge_count':sum(len(p['children']) for p in value['deliveries'])}
 @router.post('/preview')
 async def preview(event_id:str,body:Preview,db=Depends(get_db),actor=Depends(require_event_member)):
  event,*_=await access(event_id,actor,db);value,token=await plan(event,body.guardian_ids,db,body.channel);return public(value,token)
@@ -45,7 +45,7 @@ async def send(event_id:str,body:Send,db=Depends(get_db),actor=Depends(require_e
  if not value['deliveries']:raise HTTPException(409,'No guardian '+body.channel+' recipients are ready')
  rows=[]
  for p in value['deliveries']:
-  row=Delivery(event_id=event.id,operation_id=key,audience='parent_badges',channel=body.channel,recipient=p['email'] if body.channel=='email' else p['phone'],recipient_name=p['name'],subject=('Your children’s QR badges · '+event.name).replace('\r',' ').replace('\n',' ')[:160],body='Your children’s Festio Juniors QR badges: '+', '.join(p['children'])+'. Pickup checks remain required.',context={'target_ids':[p['guardian_id']],'kind':'guardian_badges','badge_proof':p['proof']},actor_id=actor.id,status='paused' if is_practice(event) else 'queued');db.add(row);rows.append(row)
+  row=Delivery(event_id=event.id,operation_id=key,audience='parent_badges',channel=body.channel,recipient=p['email'] if body.channel=='email' else p['phone'],recipient_name=p['name'],subject=('Junior Platform check-in ONLY · Children’s QR badges · '+event.name).replace('\r',' ').replace('\n',' ')[:160],body=service.USAGE_NOTICE+'. '+service.REGULAR_PLATFORM_NOTICE+' Your children’s QR badges: '+', '.join(p['children'])+'. Pickup checks remain required.',context={'target_ids':[p['guardian_id']],'kind':'guardian_badges','badge_proof':p['proof']},actor_id=actor.id,status='paused' if is_practice(event) else 'queued');db.add(row);rows.append(row)
  await db.flush();result={'operation_id':key,'delivery_count':len(rows),'delivery_ids':[r.id for r in rows],'status':'paused' if is_practice(event) else 'queued'};team.finish(db,event,actor,'guardian_qr_email',key,fingerprint,result);await db.commit();return result
 @router.get('/status/{operation_id}')
 async def status(event_id:str,operation_id:str,db=Depends(get_db),actor=Depends(require_event_member)):

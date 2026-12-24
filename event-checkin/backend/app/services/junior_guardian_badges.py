@@ -10,6 +10,12 @@ from ..database import AsyncSessionLocal
 from . import junior_guests as shared
 from services.email_service import send_simple_email
 
+USAGE_NOTICE='JUNIOR PLATFORM CHECK-IN ONLY'
+REGULAR_PLATFORM_NOTICE='Not for regular Platform check-in. Use your regular Platform pass for that.'
+
+def sms_body(links):
+ return 'Festio: '+USAGE_NOTICE+'.\n'+REGULAR_PLATFORM_NOTICE+'\nKeep these links private.\n'+'\n'.join(links)+'\nEach child has a separate badge. Staff pickup checks still apply.'
+
 def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True).encode()).hexdigest()
 async def audience(event,db,channel="email"):
  from .junior_broadcasts import phone
@@ -61,7 +67,7 @@ async def transport(row):
    for badge in person['badges']:
     guest=await db.get(Guest,badge['guest_id'])
     links.append(badge['name']+': https://festio.events/scan/'+guest.qr_token)
-   body='Festio: JP child QR badges. Keep these links private.\n'+'\n'.join(links)+'\nStaff pickup checks still apply.'
+   body=sms_body(links)
    context=messaging._event_context.set(event.id)
    from .junior_notification_policy import guardian_sms_footer
    try:result=await messaging.send_custom_sms(phone=person['phone'],body=body,include_footer=guardian_sms_footer(event))
@@ -79,14 +85,14 @@ async def transport(row):
 
 
 def email_content(event,person,cards):
- return '<html><body style="background:#faf6ee;font-family:Arial;color:#211a13"><div style="max-width:600px;margin:24px auto;background:#fffdf9;padding:28px;border-radius:14px"><h2 style="color:#174f40">Festio Juniors</h2><h1 style="font-size:24px">Your children’s QR badges</h1><p>'+escape(event.name)+'</p><p>Hello '+escape(person['name'])+',</p><p>These QR badges belong to the children linked to you below. Keep this email private and have the relevant badge ready when staff request it.</p>'+cards+'<p>A QR identifies a child. Staff still verify the authorized adult and complete the required drop-off, screening and pickup checks.</p></div></body></html>'
+ return '<html><body style="background:#faf6ee;font-family:Arial;color:#211a13"><div style="max-width:600px;margin:24px auto;background:#fffdf9;padding:28px;border-radius:14px"><h2 style="color:#174f40">Festio Juniors</h2><h1 style="font-size:24px">Your children’s QR badges</h1><p>'+escape(event.name)+'</p><div style="background:#fff3d6;border:1px solid #d3b16a;border-radius:8px;padding:14px;margin:16px 0"><strong>'+escape(USAGE_NOTICE)+'</strong><br>'+escape(REGULAR_PLATFORM_NOTICE)+'</div><p>Hello '+escape(person['name'])+',</p><p>These QR badges belong to the children linked to you below. Each child has a separate, named badge. Show the correct child’s badge at Junior Platform check-in. Keep this email private.</p>'+cards+'<p>A QR identifies a child. Staff still verify the authorized adult and complete the required drop-off, screening and pickup checks.</p></div></body></html>'
 
 
 def sample(event,names=None,guardian='Sample guardian'):
  """Same badge layout, with unmistakably invalid QR payloads and no child tokens."""
  import base64,qrcode
  images=[];cards=''
- for index,name in enumerate(names or ['Sample child'],1):
+ for index,name in enumerate(names or ['Sample child','Sample sibling'],1):
   output=io.BytesIO();qrcode.make('FESTIO-JP-SAMPLE-NOT-A-VALID-BADGE').save(output,format='PNG')
   content=output.getvalue();src='data:image/png;base64,'+base64.b64encode(content).decode()
   cards+='<section style="border:1px solid #e4ddcf;border-radius:10px;padding:16px;margin:14px 0"><h3>'+escape(name)+'</h3><img width="180" height="180" alt="Sample QR — not valid for check-in" src="'+src+'"><p style="color:#965225">SAMPLE ONLY · Not valid for check-in or pickup</p></section>'

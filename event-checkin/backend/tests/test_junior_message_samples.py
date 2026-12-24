@@ -58,8 +58,8 @@ async def test_badge_sample_works_without_ready_guardians_and_does_not_expose_ba
  email=AsyncMock(return_value=True);monkeypatch.setattr(samples,'send_simple_email',email)
  result=await samples.transport(row);assert result['accepted'] and email.await_count==1
  args=email.await_args;assert args.args[0]==ctx.ids['user_a'].email and args.args[1].startswith('TEST ONLY')
- assert 'Sample child' in args.args[2] and 'cid:sample-ward-1' in args.args[2]
- assert len(args.kwargs['attachments'])==1 and args.kwargs['attachments'][0][1].startswith(b'\x89PNG')
+ assert 'Sample child' in args.args[2] and 'Sample sibling' in args.args[2] and 'cid:sample-ward-1' in args.args[2] and 'cid:sample-ward-2' in args.args[2]
+ assert len(args.kwargs['attachments'])==2 and args.kwargs['attachments'][0][1].startswith(b'\x89PNG')
 
 @pytest.mark.asyncio
 async def test_sample_sms_requires_own_number_confirmation_and_keeps_guardian_batch_empty(ctx,monkeypatch):

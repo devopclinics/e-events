@@ -39,12 +39,14 @@ async def test_festio_tokens_urls_and_internal_badges_remain_compatible(ctx):
 @pytest.mark.asyncio
 async def test_participant_id_lookup_is_exact_and_event_bound(ctx):
  root,c=await assigned(ctx)
+ blank=await child(ctx,root,name='No participant ID')
  async with _Session() as db:
+  blank_row=await db.get(JuniorChild,blank['id']);blank_row.reference=''
   other_event=Event(org_id=ctx.ids['org_b'],name='Other event',couples_name='Other',event_date=datetime(2026,12,25),checkin_base_url='http://test');db.add(other_event);await db.flush()
   other_guest=Guest(event_id=other_event.id,first_name='Other event',last_name='child',is_junior=True,rsvp_guest_type='junior')
   db.add(other_guest);await db.flush()
   db.add(JuniorChild(event_id=other_event.id,guest_id=other_guest.id,name='Other event child',reference='ME-9999',age_group='Group A',classroom='Group A'));await db.commit()
- for token in ['ME-467','4677','NE-4677','ME-9999','https://unrecognized.example/ME-4677']:
+ for token in ['   ','ME-467','4677','NE-4677','ME-9999','https://unrecognized.example/ME-4677']:
   r=await ctx.client.post(root+'/resolve',json={'token':token});assert r.status_code==404,(token,r.text)
  ctx.login(ctx.ids['user_b']);assert (await ctx.client.post(root+'/resolve',json={'token':'ME-4677'})).status_code in (403,404)
 

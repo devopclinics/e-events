@@ -494,7 +494,7 @@ async def resolve_badge(event_id: str, body: ResolveIn, db=Depends(get_db), acto
             matches=(await db.scalars(select(JuniorChild).where(
                 JuniorChild.event_id==event_id,JuniorChild.retired_at.is_(None),
                 func.lower(func.trim(JuniorChild.reference))==token.lower()
-            ).limit(2))).all() if plain_id else []
+            ).limit(2))).all() if plain_id and token else []
             if not matches:raise HTTPException(404,'Badge or participant ID not found in this event’s Junior Platform roster')
             if len(matches)!=1:raise HTTPException(409,'Participant ID matches more than one child. Ask intake to resolve the duplicate ID.')
             child=matches[0]

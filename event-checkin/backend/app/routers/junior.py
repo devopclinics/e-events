@@ -180,7 +180,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
     if admin and not is_practice(event):
         candidates=(await db.scalars(select(Event).where(Event.org_id==event.org_id,Event.is_test.is_(True),Event.junior_program_enabled.is_(True),Event.cancelled.is_(False)))).all()
         practice=next((e.id for e in candidates if is_practice(e) and e.setup_preferences.get('junior_practice_source')==event_id),None)
-    return {'quick_checkin_enabled':(event.setup_preferences or {}).get('junior_quick_checkin_enabled') is True,'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
+    return {'dropoff_classroom_receipt_enabled':(event.setup_preferences or {}).get('junior_dropoff_classroom_receipt_enabled') is True,'quick_checkin_enabled':(event.setup_preferences or {}).get('junior_quick_checkin_enabled') is True,'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
@@ -208,6 +208,20 @@ async def quick_checkin_put(event_id: str, body: QuickCheckinIn, db=Depends(get_
         db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='quick_checkin_setting_updated',detail={'before':before,'enabled':body.enabled}))
         await db.commit()
     return {'quick_checkin_enabled':body.enabled}
+
+
+@router.put('/dropoff-classroom-receipt')
+async def dropoff_classroom_receipt_put(event_id: str, body: QuickCheckinIn, db=Depends(get_db), actor=Depends(require_event_member)):
+    event,_,_,admin=await access(event_id,actor,db,enabled=False)
+    if not admin:raise HTTPException(403,'Only the event administrator can configure drop-off classroom receipt')
+    key='junior_dropoff_classroom_receipt_enabled'
+    before=(event.setup_preferences or {}).get(key) is True
+    if before!=body.expected_enabled:raise HTTPException(409,'Drop-off classroom receipt changed elsewhere. Refresh before saving.')
+    if before!=body.enabled:
+        event.setup_preferences={**(event.setup_preferences or {}),key:body.enabled}
+        db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='dropoff_classroom_receipt_setting_updated',detail={'before':before,'enabled':body.enabled}))
+        await db.commit()
+    return {'dropoff_classroom_receipt_enabled':body.enabled}
 
 
 class ClassroomIn(BaseModel):
@@ -941,6 +955,11 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         if programme.settings(event).get('sessions_required') and not body.session_id:raise HTTPException(409,'Choose the programme session for this drop-off')
         if body.session_id:selected_session=await programme.validate_session(event,child,body.session_id,db)
     elif body.session_id and body.session_id!=child.session_id:raise HTTPException(409,'This child is in a different custody session')
+    complete_classroom=a=='dropoff' and (event.setup_preferences or {}).get('junior_dropoff_classroom_receipt_enabled') is True
+    if complete_classroom:
+        if not can(role,'movements'):raise HTTPException(403,'Classroom movement permission is required for drop-off with classroom receipt')
+        if not config or not child.classroom or child.classroom not in config.classrooms:
+            raise HTTPException(409,'Confirm classroom assignment at the help desk before drop-off')
     newly_admitted=False
     if a in ('dropoff','convention_checkin'):
         guest=await db.get(Guest,child.guest_id)
@@ -1081,6 +1100,11 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         details={'adult_name':contact.name,'relationship':contact.relationship,'phone':contact.phone,'contact_id':contact.id}
     tick(child)
     await audit(db,event,child,actor,a,request_id=body.request_id,before=before,**details)
+    if complete_classroom and child.location=='reception' and child.allergy is not None and child.accommodation is not None and child.screening_wristband_assigned and not ((child.allergy and not child.allergy_cleared) or (child.accommodation and not child.accommodation_cleared)):
+        import uuid
+        child.location='classroom'
+        receipt_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'jp-dropoff-classroom:'+event_id+':'+child_id+':'+body.request_id))
+        await audit(db,event,child,actor,'classroom',request_id=receipt_id,before='reception',notes='Classroom handover completed with physical drop-off.')
     await db.commit()
     if newly_admitted:
         from . import broadcast

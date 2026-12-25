@@ -16,9 +16,12 @@ pytestmark=pytest.mark.skipif(not (OUT/'browser/app.js').exists(),reason='Build 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('engine,width',[('chromium',1440),('chromium',390),('webkit',1440),('webkit',390)])
-async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,width):
+@pytest.mark.parametrize('auto_classroom',[False,True])
+async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,width,auto_classroom):
  root,clock=await clock_setup(ctx,monkeypatch);clock[0]=datetime(2026,12,25,15)
  c=await child(ctx,root)
+ if auto_classroom:
+  response=await ctx.client.put(root+'/dropoff-classroom-receipt',json={'enabled':True,'expected_enabled':False});assert response.status_code==200,response.text
  async with _Session() as db:
   kid=await db.get(JuniorChild,c['id']);kid.reference='ME-4677'
   cfg=await db.get(JuniorConfig,ctx.ids['event_a']);cfg.dropoff_start_date='2026-12-25'
@@ -88,10 +91,14 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await page.get_by_role('button',name='Confirm drop-off',exact=True).click()
    await expect(page.locator('.jp-quick-wait')).to_contain_text('already recorded')
    assert [a['action'] for a in actions]==['convention_checkin','dropoff']
-   await close();await station('classroom');await find()
-   await page.get_by_role('button',name='Confirm classroom arrival',exact=True).click();assert len(actions)==2
-   await expect(page.locator('.jp-notice').filter(has_text='Assigned classroom:')).to_contain_text('Group A')
-   await physical();await page.get_by_role('button',name='Confirm classroom arrival',exact=True).click();await expect(page.locator('.jp-quick-wait')).to_contain_text('already recorded')
+   if not auto_classroom:
+    await close();await station('classroom');await find()
+    await page.get_by_role('button',name='Confirm classroom arrival',exact=True).click();assert len(actions)==2
+    await expect(page.locator('.jp-notice').filter(has_text='Assigned classroom:')).to_contain_text('Group A')
+    await physical();await page.get_by_role('button',name='Confirm classroom arrival',exact=True).click();await expect(page.locator('.jp-quick-wait')).to_contain_text('already recorded')
+   else:
+    saved=(await ctx.client.get(root+'/children/'+c['id'])).json();assert saved['location']=='classroom' and saved['classroom']=='Group A'
+    assert not any(a['action']=='classroom' for a in actions)
    await close();await station('movements');await find()
    await form.get_by_label('Accompanying adult',exact=True).fill('QA Volunteer')
    await physical();await page.get_by_role('button',name='Confirm clinic departure',exact=True).click()
@@ -121,7 +128,7 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await expect(page.get_by_role('switch',name='Enable optional quick check-in',exact=True)).to_be_visible()
    await navigate('quick_checkin');await expect(page.get_by_role('heading',name='Quick check-in',exact=True)).to_have_count(0)
    assert (await ctx.client.get(root+'/children/'+c['id'])).json()['location']=='released'
-   assert [a['action'] for a in actions]==['convention_checkin','dropoff','classroom','clinic','return','release']
+   assert [a['action'] for a in actions]==['convention_checkin','dropoff',*([] if auto_classroom else ['classroom']),'clinic','return','release']
    assert len({a['request_id'] for a in actions})==len(actions)
    assert not errors,errors
   except Exception:

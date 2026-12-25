@@ -116,9 +116,20 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await expect(page.get_by_role('button',name='Confirm verified pickup',exact=True)).to_have_count(0)
    await close();await station('movements');await find();await physical();await page.get_by_role('button',name='Confirm return to JP',exact=True).click()
    await expect(page.get_by_role('button',name='Confirm clinic departure',exact=True)).to_be_visible()
+   if auto_classroom:
+    from app.junior_models import JuniorContact
+    from app.services import junior_guests as shared
+    async with _Session() as db:
+     contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==c['id']));event_row=await db.get(Event,ctx.ids['event_a']);kid=await db.get(JuniorChild,c['id'])
+     shared.set_authorization(event_row,kid,contact.guardian_guest_id,contact.relationship,False);contact.pickup_authorized=False;contact.adult_verified=False;await db.commit()
    await close();await station('pickup');await find()
+   detail=(await ctx.client.get(root+'/children/'+c['id'])).json();saved_parent=detail['contacts'][0]
+   await expect(page.get_by_role('combobox',name='Authorized collector',exact=True)).to_have_value(saved_parent['id'])
+   await expect(page.get_by_role('textbox',name='Collector full name',exact=True)).to_have_count(0)
+   await expect(page.get_by_role('textbox',name='Collector phone number',exact=True)).to_have_count(0)
+   await expect(page.get_by_role('group',name='Authorized collector',exact=True)).to_contain_text('Maryam Yusuf')
+   before_pickup=len(actions);await page.get_by_role('button',name='Confirm verified pickup',exact=True).click();await page.wait_for_timeout(100);assert len(actions)==before_pickup
    await page.screenshot(path=str(OUT/f'quick-pickup-{engine}-{width}.png'))
-   await page.get_by_role('combobox',name='Authorized collector',exact=True).select_option(label='Maryam Yusuf · parent')
    collector=page.locator('.jp-movement-form').get_by_role('checkbox');assert await collector.count()>0
    # Same existing collector control and identity verification as standard pickup.
    for box in await collector.all():

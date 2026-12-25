@@ -906,6 +906,9 @@ class ActionIn(BaseModel):
     adult_verified: bool = False
     contact_id: str | None = None
     new_collector: PickupCollectorIn | None = None
+    verify_existing_collector: bool = False
+    collector_adult_verified: bool = False
+    collector_authorization_confirmed: bool = False
     identity_checked: bool = False
     allergy: bool | None = None
     accommodation: bool | None = None
@@ -931,6 +934,10 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         if body.action!='release':raise HTTPException(400,'New collector details are only used for final pickup')
         if not can(role,'children'):raise HTTPException(403,'Add/correct children and guardians permission is required to authorize a new collector')
         if body.contact_id:raise HTTPException(400,'Choose an existing collector or enter a new collector, not both')
+    if body.verify_existing_collector:
+        if body.action!='release' or body.new_collector or not body.contact_id:raise HTTPException(400,'Choose a saved collector for pickup verification')
+        if not can(role,'children'):raise HTTPException(403,'Add/correct children and guardians permission is required to verify a saved collector')
+        if not body.collector_adult_verified or not body.collector_authorization_confirmed:raise HTTPException(400,'Confirm the saved collector is an adult and authorized by the parent or guardian')
     child=await child_for(event_id,child_id,db,True)
     prior=await db.scalar(select(JuniorMovement).where(JuniorMovement.event_id==event_id,JuniorMovement.request_id==body.request_id))
     if prior:
@@ -1093,6 +1100,13 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
             db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='collector_authorized_at_pickup',detail={'child_id':child.id,'contact_id':contact.id,'authorization_confirmed':True,'adult_verified':True}))
         else:
             contact=await db.scalar(select(JuniorContact).where(JuniorContact.child_id==child_id,JuniorContact.id==body.contact_id))
+        if contact and body.verify_existing_collector:
+            guardian=await db.get(Guest,contact.guardian_guest_id) if contact.guardian_guest_id else None
+            if not guardian or guardian.event_id!=event_id or shared.is_junior(event,guardian):raise HTTPException(409,'The saved adult guardian link is no longer valid. Refresh or ask the help desk.')
+            contact.name=shared.person_name(guardian);contact.email=guardian.email;contact.phone=guardian.phone
+            contact.adult_verified=True;contact.pickup_authorized=True;contact.verified_by=actor.id
+            shared.set_authorization(event,child,guardian.id,contact.relationship,True)
+            db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='collector_authorized_at_pickup',detail={'child_id':child.id,'contact_id':contact.id,'existing_contact':True,'authorization_confirmed':True,'adult_verified':True}))
         if not contact or not contact.pickup_authorized or not contact.adult_verified:
             raise HTTPException(409,'An authorized adult collector is required. Ask the help desk to resolve missing authorization.')
         if not body.identity_checked:raise HTTPException(400,'Staff must verify the collecting adult in person')

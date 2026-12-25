@@ -100,6 +100,19 @@ async def test_photo_workflow_real_workspace_and_api(ctx,engine,width):
    await expect(toggle).not_to_be_checked()
    cfg=(await ctx.client.get(root+'/config')).json();assert not cfg['photo_consent_policy']['enabled']
    detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['photo_consent']['choice']=='yes'
+   await page.goto('https://festio.test/junior-platform?tab=children')
+   await page.get_by_role('searchbox',name='Find child',exact=True).fill('Amina')
+   await page.get_by_role('button',name='Open Amina Yusuf',exact=True).click()
+   await expect(page.get_by_role('region',name='Photography permission for Amina Yusuf')).to_have_count(0)
+   await expect(page.get_by_role('group',name='Photography permission',exact=True)).to_have_count(0)
+   await page.get_by_role('button',name='Close child record',exact=True).click()
+   await page.get_by_role('button',name='Check in a family',exact=True).click()
+   await page.get_by_label('Guardian name, phone or email',exact=True).fill('Maryam')
+   await page.get_by_role('button',name='Find guardian',exact=True).click()
+   await page.locator('.jpf-matches button').filter(has_text='Maryam Yusuf').click()
+   await expect(page.get_by_role('region',name='Photography permission for Amina Yusuf')).to_have_count(0)
+   await expect(page.get_by_role('group',name='Photography permission',exact=True)).to_have_count(0)
+   assert (await ctx.client.get(root+'/children/'+c['id'])).json()['photo_consent']['choice']=='yes'
    await page.wait_for_load_state('networkidle')
    assert not errors,errors
    assert not bad,bad

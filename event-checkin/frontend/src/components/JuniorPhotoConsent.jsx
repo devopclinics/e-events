@@ -21,6 +21,7 @@ export default function JuniorPhotoConsent({child,config,call,onSaved,contacts=c
   catch(e){setError(e.message||'Could not save. Please refresh and retry.')}
   finally{busy.current=false;setSaving(false)}
  }
+ if(!policy.enabled)return pending?null:<JuniorPhotoBadge consent={child.photo_consent}/>
  return <section className="jp-photo" aria-label={'Photography permission for '+child.name}>
  <div className="jp-photo-row"><strong title={policy.wording}>Photography allowed?</strong>{canEdit?<div className="jp-photo-options" role="group" aria-label="Photography permission">{[['yes','Yes'],['no','No']].map(([value,label])=><button key={value} type="button" aria-pressed={!pending&&(value==='yes'?yes:!yes)} disabled={saving||disabled||!guardian||value==='yes'&&!policy.enabled} title={guardian?'Record '+guardian.name+'’s answer':'A linked guardian contact is needed'} onClick={()=>save(value)}>{label}</button>)}</div>:<JuniorPhotoBadge consent={child.photo_consent}/>}</div>
  {saving&&<small role="status">Saving…</small>}

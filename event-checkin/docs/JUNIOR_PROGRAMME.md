@@ -155,3 +155,37 @@ Set the event-scoped `dropoff_start_date` to the first JP day (NCNMO: 2026-12-25
 The reusable staff app is Festio Juniors. `/junior-platform` remains the full Festio workspace; `/juniors/` offers a simplified installable view with the same authenticated event-scoped APIs and permissions. The dedicated manifest has its own ID and `/juniors/` scope, separate from GuestHub. Installation is browser-dependent. A scoped service worker provides only a reconnect page, never a child-record cache or offline movement queue.
 
 An explicit practice event uses `is_test=true` plus `setup_preferences.junior_practice_source` referencing the scheduled event. Rehearsal copies identities and guardian policies, not admission, custody, medical notes, QR tokens, communication contacts or billing state. Its schedule starts before today so convention check-in and daily drop-off can both be practised now. For an arrival-only rehearsal, set its drop-off start date to tomorrow, then return it to today to continue. The scheduled event remains unchanged. Guardian and volunteer sending are blocked in settings and again at delivery even if flags are misconfigured. New practice records are isolated in their own shared Guest List; staff still need access to that event.
+
+## Optional quick check-in
+
+An administrator can offer **Quick check-in (optional)** in JP Settings. It is off
+by default and has its own switch; it does not change the standard landing page,
+admission rules, attendance, custody, notifications, classroom assignments or roles.
+Its audited setting is `junior_quick_checkin_enabled` in the event preferences;
+`PUT /quick-checkin` requires the current `expected_enabled` value so a stale
+settings screen cannot silently overwrite another administrator's choice.
+
+Staff opt in from Children → **Try optional quick check-in**, or More → Quick
+check-in (optional). Choose the station once for that desk: arrival / daily
+drop-off, support / classroom receipt, departures / returns, or authorized pickup.
+Scan an existing participant-ID or JP QR, or search a name / guardian phone when
+permitted. Lookup only identifies the record. The next action is drawn from the
+child's current location and the staff member's existing permissions. No save
+occurs until the staff member reviews and confirms the existing action form.
+
+Daily screening is reconfirmed with the adult and standard wristbands must be
+physically checked each day. Saved guardian details are reused. Support needs
+remain referrals by default in the quick view; authorized support staff can
+explicitly complete them using the existing restricted fields. Classroom and
+movement forms require a witnessed-handover confirmation in the quick view.
+Pickup still requires choosing an authorized adult and checking identity. An away
+child must return before release. Open prior-day custody and deliberate same-day
+re-entry use the standard record. Retry IDs and row-version checks are shared with
+the standard process; there is no parallel attendance store or offline queue.
+
+The sibling button opens the established family check-in. The teacher / volunteer
+button opens **My shifts** and its existing attendance and handover controls.
+**Open standard child record** keeps the same child and switches to the full view;
+**Use standard process** returns to normal child search. Turning the feature off
+hides its entry points and leaves all recorded operations available in the
+standard process. Other events remain off unless explicitly enabled.

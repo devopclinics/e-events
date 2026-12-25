@@ -180,7 +180,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
     if admin and not is_practice(event):
         candidates=(await db.scalars(select(Event).where(Event.org_id==event.org_id,Event.is_test.is_(True),Event.junior_program_enabled.is_(True),Event.cancelled.is_(False)))).all()
         practice=next((e.id for e in candidates if is_practice(e) and e.setup_preferences.get('junior_practice_source')==event_id),None)
-    return {'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
+    return {'quick_checkin_enabled':(event.setup_preferences or {}).get('junior_quick_checkin_enabled') is True,'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
@@ -188,6 +188,26 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
         'dropoff_start_date':config.dropoff_start_date if config else None,'programme_configured':bool(programme.settings(event).get('workflow_id')),'sessions_required':bool(programme.settings(event).get('sessions_required')),
         'available_staff':[{'id':u.id,'name':u.name,'view_only':eu.access_level=='view'} for eu,u in
             (await db.execute(select(EventUser,User).join(User,User.id==EventUser.user_id).where(EventUser.event_id==event_id))).all()] if admin else []}
+
+
+class QuickCheckinIn(BaseModel):
+    enabled: bool
+    expected_enabled: bool
+
+
+@router.put('/quick-checkin')
+async def quick_checkin_put(event_id: str, body: QuickCheckinIn, db=Depends(get_db), actor=Depends(require_event_member)):
+    event,_,_,admin = await access(event_id,actor,db,enabled=False)
+    if not admin:
+        raise HTTPException(403,'Only the event administrator can configure quick check-in')
+    before=(event.setup_preferences or {}).get('junior_quick_checkin_enabled') is True
+    if before!=body.expected_enabled:
+        raise HTTPException(409,'Quick check-in availability changed elsewhere. Refresh before saving.')
+    if before!=body.enabled:
+        event.setup_preferences={**(event.setup_preferences or {}),'junior_quick_checkin_enabled':body.enabled}
+        db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='quick_checkin_setting_updated',detail={'before':before,'enabled':body.enabled}))
+        await db.commit()
+    return {'quick_checkin_enabled':body.enabled}
 
 
 class ClassroomIn(BaseModel):

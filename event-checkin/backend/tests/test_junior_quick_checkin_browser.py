@@ -58,6 +58,8 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await switch.click();await expect(page.get_by_role('switch',name='Turn off optional quick check-in',exact=True)).to_have_attribute('aria-checked','true')
    await navigate('children');await page.get_by_role('button',name='Try optional quick check-in →',exact=True).click()
    await expect(page.get_by_role('heading',name='Quick check-in',exact=True)).to_be_visible()
+   await expect(page.get_by_label('Quick check-in station',exact=True)).to_have_value('classroom')
+   await station('arrival')
    await find();assert not actions # Lookup never records admission or custody.
    await page.get_by_role('checkbox',name='Child’s convention registration verified in person',exact=True).check()
    await page.get_by_role('button',name='Confirm convention check-in',exact=True).click()
@@ -80,6 +82,7 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    assert [a['action'] for a in actions]==['convention_checkin','dropoff']
    await close();await station('classroom');await find()
    await page.get_by_role('button',name='Confirm classroom arrival',exact=True).click();assert len(actions)==2
+   await expect(page.locator('.jp-notice').filter(has_text='Assigned classroom:')).to_contain_text('Group A')
    await physical();await page.get_by_role('button',name='Confirm classroom arrival',exact=True).click();await expect(page.locator('.jp-quick-wait')).to_contain_text('already recorded')
    await close();await station('movements');await find()
    await form.get_by_label('Accompanying adult',exact=True).fill('QA Volunteer')

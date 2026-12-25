@@ -40,3 +40,5 @@ export function quickWaiting(child,station,config={}) {
  if(station==='classroom'&&['reception','support_desk'].includes(child.location))return 'An authorized support volunteer must complete the outstanding screening or wristband review.'
  return 'No action is available at this station for the child’s current location and your permissions. Use the standard record or ask your supervisor.'
 }
+
+export function defaultQuickStation(config){return quickStationAvailable('classroom',config)?'classroom':QUICK_STATIONS.find(([key])=>quickStationAvailable(key,config))?.[0]||'arrival'}

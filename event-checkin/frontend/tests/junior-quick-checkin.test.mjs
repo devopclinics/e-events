@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {quickActions,quickWaiting,quickStationAvailable} from '../src/utils/juniorQuickCheckin.mjs'
+import {quickActions,quickWaiting,quickStationAvailable,defaultQuickStation} from '../src/utils/juniorQuickCheckin.mjs'
 const cfg={permissions:['dropoff','movements','pickup','support'],dropoff_start_date:'2026-12-25'}
 const child={location:'not_arrived',today:'2026-12-25',convention_admitted:false,started_today:false,prior_day_unresolved:false,allergy:false,accommodation:false,screening_wristband_assigned:false}
 const actions=(changes,station='arrival',config=cfg)=>quickActions({...child,...changes},station,config)
@@ -9,3 +9,5 @@ test('Classroom receipt requires both answers, standard band and every referral 
 test('Permissions restrict stations and actions without fallback to an unrelated action',()=>{assert.deepEqual(actions({},'arrival',{permissions:['roster']}),[]);assert.equal(quickStationAvailable('arrival',{permissions:['roster']}),false);assert.deepEqual(actions({location:'support_desk',allergy:true,screening_wristband_assigned:true},'classroom',{permissions:['movements']}),[]);assert.deepEqual(actions({location:'classroom'},'pickup',{permissions:['dropoff']}),[])})
 test('Return comes before pickup and outing departure requires classroom location',()=>{assert.deepEqual(actions({location:'clinic'},'movements'),['return']);assert.deepEqual(actions({location:'outing'},'movements'),['outing_return']);assert.deepEqual(actions({location:'clinic'},'pickup'),[]);assert.match(quickWaiting({...child,location:'outing'},'pickup',cfg),/Confirm the actual return/);assert.deepEqual(actions({location:'reception'},'movements'),['clinic','other']);assert.deepEqual(actions({location:'classroom'},'movements'),['clinic','other','outing_depart']);assert.deepEqual(actions({location:'reception'},'pickup'),['release'])})
 test('Prior-day custody and same-day re-entry require deliberate standard-record review',()=>{for(const station of ['arrival','classroom','pickup','movements'])assert.deepEqual(actions({location:'reception',prior_day_unresolved:true},station),[]);assert.match(quickWaiting({...child,prior_day_unresolved:true},'arrival',cfg),/supervisor/);assert.match(quickWaiting({...child,location:'released',started_today:true},'arrival',cfg),/same-day re-entry/)})
+
+test('Default station prefers classroom receipt and respects available permissions',()=>{assert.equal(defaultQuickStation(cfg),'classroom');assert.equal(defaultQuickStation({permissions:['pickup']}),'pickup');assert.equal(defaultQuickStation({permissions:['movements']}),'classroom');assert.equal(defaultQuickStation({permissions:['roster']}),'arrival')})

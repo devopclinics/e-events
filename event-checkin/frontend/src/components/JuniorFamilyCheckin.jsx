@@ -1,3 +1,4 @@
+import {useCurrentJuniorSession} from '../hooks/useCurrentJuniorSession'
 import {useEffect,useRef,useState} from 'react'
 import JuniorScreeningFields from './JuniorScreeningFields'
 import JuniorPhotoConsent from './JuniorPhotoConsent'
@@ -5,11 +6,13 @@ import {juniorCan} from '../utils/juniorPermissions'
 import './JuniorFamilyCheckin.css'
 function groupFor(child,groups){const exact=groups.filter(group=>(group.age_groups||[]).includes(child.age_group));if(exact.length===1)return exact[0];const rooms=groups.filter(group=>(group.classrooms||[]).includes(child.classroom));return rooms.length===1?rooms[0]:null}
 export default function JuniorFamilyCheckin({call,config,programmeData,onOpenChild,onSaved,onClose}){
- const [query,setQuery]=useState(''),[matches,setMatches]=useState(null),[family,setFamily]=useState(null),[mode,setMode]=useState('convention_checkin'),[selected,setSelected]=useState([]),[session,setSession]=useState(''),[screening,setScreening]=useState({}),[review,setReview]=useState(null),[verified,setVerified]=useState(false),[adultVerified,setAdultVerified]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[results,setResults]=useState({})
+ const [query,setQuery]=useState(''),[matches,setMatches]=useState(null),[family,setFamily]=useState(null),[mode,setMode]=useState('convention_checkin'),[selected,setSelected]=useState([]),[screening,setScreening]=useState({}),[review,setReview]=useState(null),[verified,setVerified]=useState(false),[adultVerified,setAdultVerified]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[results,setResults]=useState({})
  const attempts=useRef({}),generation=useRef(0),current=useRef(true)
  useEffect(()=>{current.current=true;return()=>{current.current=false;generation.current++}},[])
  const groups=programmeData?.groups||[],children=family?.children||[],today=children[0]?.today
  const sessions=(programmeData?.sessions||[]).filter(row=>row.date===today)
+ const groupKeys=children.filter(child=>!selected.length||selected.includes(child.id)).map(child=>groupFor(child,groups)?.key).filter(Boolean)
+ const [session,setSession,resetSession]=useCurrentJuniorSession(programmeData,today,groupKeys)
  function reason(child){
   if(child.prior_day_unresolved)return 'Previous-day handoff needs reconciliation'
   if(mode==='convention_checkin')return child.convention_admitted?'Already checked in':!['not_arrived','released'].includes(child.location)?'Already in JP custody':''
@@ -25,7 +28,7 @@ export default function JuniorFamilyCheckin({call,config,programmeData,onOpenChi
   return ''
  }
  async function search(event){event.preventDefault();const term=query.trim();if(term.length<2)return;const ticket=++generation.current;setBusy(true);setError('');try{const data=await call('/families?q='+encodeURIComponent(term));if(current.current&&ticket===generation.current)setMatches(data.guardians)}catch(e){if(current.current)setError(e.message)}finally{if(current.current)setBusy(false)}}
- async function choose(guardian){const ticket=++generation.current;setBusy(true);setError('');try{const data=await call('/families/'+encodeURIComponent(guardian.id));if(current.current&&ticket===generation.current){setFamily(data);setSelected([]);setResults({});setScreening({});setVerified(false);setAdultVerified(false);setSession('')}}catch(e){if(current.current)setError(e.message)}finally{if(current.current)setBusy(false)}}
+ async function choose(guardian){const ticket=++generation.current;setBusy(true);setError('');try{const data=await call('/families/'+encodeURIComponent(guardian.id));if(current.current&&ticket===generation.current){setFamily(data);setSelected([]);setResults({});setScreening({});setVerified(false);setAdultVerified(false);resetSession()}}catch(e){if(current.current)setError(e.message)}finally{if(current.current)setBusy(false)}}
  function changeMode(value){setMode(value);setSelected([]);setResults({});setVerified(false);setAdultVerified(false);setReview(null)}
  const ready=children.filter(child=>!reason(child)&&!results[child.id]?.ok)
  const chosen=children.filter(child=>selected.includes(child.id)&&!reason(child)&&!results[child.id]?.ok)

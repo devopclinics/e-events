@@ -1,3 +1,4 @@
+import {useCurrentJuniorSession} from '../hooks/useCurrentJuniorSession'
 import JuniorNameTags from '../components/JuniorNameTags'
 import JuniorGuardianBadges from '../components/JuniorGuardianBadges'
 import JuniorSupportRooms from '../components/JuniorSupportRooms'
@@ -165,10 +166,10 @@ export function ChildPanel({ child, config, outings, role, call, refresh, close,
   const [assignmentPending,setAssignmentPending]=useState(false)
   const [assignmentDraft,setAssignmentDraft]=useState(null)
   const assignmentBlocked=mode==='dropoff'&&assignmentPending&&!(assignmentDraft?.valid&&juniorCan(config,'children'))
-  const [selectedSession,setSelectedSession]=useState(sessionContext?.sessionId||'')
   const programmeGroups=programmeData?.groups||[]
   const assignedGroup=programmeGroupFor(child,programmeGroups)
   const readyGroup=assignmentDraft?.pending&&assignmentDraft.valid&&juniorCan(config,'children')?assignmentDraft.group:assignedGroup
+  const [selectedSession,setSelectedSession]=useCurrentJuniorSession(programmeData,child.today,readyGroup?[readyGroup.key]:[],sessionContext?.sessionId)
   const session=programmeData?.sessions?.find(s=>s.id===selectedSession)
   const missingProgrammeGroup=mode==='dropoff'&&!!(selectedSession||config.sessions_required)&&!readyGroup
   const wrongSessionGroup=mode==='dropoff'&&!!session&&!!readyGroup&&!(session.groups||[]).includes(readyGroup.key)

@@ -20,6 +20,13 @@ pytestmark=pytest.mark.skipif(not (OUT/'browser/app.js').exists(),reason='Build 
 async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,width,auto_classroom):
  root,clock=await clock_setup(ctx,monkeypatch);clock[0]=datetime(2026,12,25,15)
  c=await child(ctx,root)
+ from test_junior_shared_programme import source
+ from app.models import ExperienceStep
+ from sqlalchemy import select
+ data=await source(ctx,root)
+ session_id=next(s['id'] for s in data['sessions'] if s['title']=='Daytime JP')
+ async with _Session() as db:
+  gala=await db.scalar(select(ExperienceStep).where(ExperienceStep.workflow_id==data['source']['id'],ExperienceStep.key=='gala'));gala.enabled=False;await db.commit()
  if auto_classroom:
   response=await ctx.client.put(root+'/dropoff-classroom-receipt',json={'enabled':True,'expected_enabled':False});assert response.status_code==200,response.text
  async with _Session() as db:
@@ -30,6 +37,7 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
  errors=[];actions=[]
  async with async_playwright() as pw:
   browser=await getattr(pw,engine).launch();page=await browser.new_page(viewport={'width':width,'height':1000})
+  await page.add_init_script("Date.now=()=>Date.parse('2026-12-25T15:00:00Z')")
   page.on('pageerror',lambda e:errors.append(str(e)))
   async def route(r):
    path=urlparse(r.request.url).path
@@ -76,6 +84,7 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await page.get_by_role('button',name='Confirm convention check-in',exact=True).click()
    await expect(page.get_by_role('button',name='Confirm drop-off',exact=True)).to_be_visible()
    assert [a['action'] for a in actions]==['convention_checkin']
+   await expect(page.get_by_label('Programme session',exact=True)).to_have_value(session_id)
    # Saved guardian is reused; daily physical checks still require fresh confirmation.
    form=page.locator('.jp-movement-form')
    await expect(form.get_by_role('textbox',name='Adult dropping off',exact=True)).to_have_count(0)
@@ -123,6 +132,13 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await expect(page.get_by_role('heading',name='Amina Yusuf',exact=True)).to_be_visible()
    await close();await page.get_by_role('button',name='Use standard process',exact=True).click()
    await expect(page.get_by_role('searchbox',name='Find child',exact=True)).to_be_visible()
+   await page.get_by_role('button',name='Check in a family',exact=True).click()
+   await page.get_by_role('searchbox',name='Guardian name, phone or email',exact=True).fill('Maryam')
+   await page.get_by_role('button',name='Find guardian',exact=True).click()
+   await page.locator('.jpf-matches>button').first.click()
+   await page.get_by_role('button',name='Daily JP drop-off',exact=True).click()
+   await expect(page.locator('.jpf-session select')).to_have_value(session_id)
+   await page.get_by_role('button',name='Back to child search',exact=True).click()
    # Disabling the optional view removes its entry point, preserving the saved result.
    await navigate('settings');await page.get_by_role('switch',name='Turn off optional quick check-in',exact=True).click()
    await expect(page.get_by_role('switch',name='Enable optional quick check-in',exact=True)).to_be_visible()

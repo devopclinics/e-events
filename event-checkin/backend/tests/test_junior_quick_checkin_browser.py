@@ -59,6 +59,14 @@ async def test_optional_checkin_and_standard_fallback(ctx,monkeypatch,engine,wid
    await navigate('children');await page.get_by_role('button',name='Try optional quick check-in →',exact=True).click()
    await expect(page.get_by_role('heading',name='Quick check-in',exact=True)).to_be_visible()
    await expect(page.get_by_label('Quick check-in station',exact=True)).to_have_value('classroom')
+   await page.get_by_role('searchbox',name='Quick find child',exact=True).fill('Amina')
+   await page.get_by_role('button',name='Find child',exact=True).click()
+   result=page.locator('.jp-quick-results>button').first
+   await expect(result).to_contain_text('Amina Yusuf')
+   name_box=await result.locator('strong').bounding_box()
+   assert name_box['width']>=100
+   assert await page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+   await page.screenshot(path=str(OUT/f'quick-name-search-{engine}-{width}.png'))
    await station('arrival')
    await find();assert not actions # Lookup never records admission or custody.
    await page.get_by_role('checkbox',name='Child’s convention registration verified in person',exact=True).check()

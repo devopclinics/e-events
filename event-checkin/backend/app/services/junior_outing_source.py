@@ -56,19 +56,21 @@ async def preview(event,source,db,outing_id=None):
         matches=by_ref.get(normal(row['reference']),[]);child=matches[0] if len(matches)==1 else None
         guest=guests.get(child.guest_id) if child else None
         actual=' '.join(x for x in (guest.first_name,guest.last_name) if x) if guest else child.name if child else ''
-        status=normal(row['payment_status']);reason='';kind='eligible'
+        from .junior_outing_confirmation import reviewed_payment
+        confirmation=reviewed_payment(data,child,row) if child else None
+        status='paid' if confirmation else normal(row['payment_status']);reason='';kind='eligible'
         if not child or not guest or not is_junior(event,guest):kind='unmatched';reason='No unique active child matches this Participant ID'
         elif not row['name'] or identity(actual)!=identity(row['name']):kind='identity_review';reason='The name differs from the current child. Review the main participant roster first.'
         elif data.get('allowed_groups') and (group(row['age_group']) not in data['allowed_groups'] or group(child.age_group) not in data['allowed_groups']):kind='outside_group';reason='Outside the configured outing age groups'
         elif status=='pending':kind='pending';reason='Payment pending'
         elif status!='paid':kind='review';reason='Payment needs review: '+(row['payment_status'] or 'not recorded')
         counts[kind]+=1
-        items.append({**row,'child_id':child.id if child else None,'current_name':actual,'kind':kind,'reason':reason,'authorized':kind=='eligible'})
+        items.append({**row,'child_id':child.id if child else None,'current_name':actual,'payment_confirmed_in_jp':bool(confirmation),'kind':kind,'reason':reason,'authorized':kind=='eligible'})
     eligible={i['child_id'] for i in items if i['authorized']}
     target_members=[m for m in members if m.outing_id==target]
     held=[{'child_id':m.child_id,'name':next((c.name for c in children if c.id==m.child_id),'Retained child'),'departed':bool(m.departed_at),'returned':bool(m.returned_at)} for m in target_members if m.source_managed and m.child_id not in eligible]
     fingerprint=digest({'url':data.get('url'),'snapshot':data.get('snapshot'),'paid_authorizes':data.get('paid_authorizes'),'groups':data.get('allowed_groups'),
-        'target':target,'binding':data.get('outing_id'),'children':[(c.id,c.guest_id,c.name,c.reference,c.age_group,c.retired_at,c.version) for c in sorted(children,key=lambda c:c.id)],
+        'target':target,'binding':data.get('outing_id'),'payment_confirmations':data.get('payment_confirmations',{}),'children':[(c.id,c.guest_id,c.name,c.reference,c.age_group,c.retired_at,c.version) for c in sorted(children,key=lambda c:c.id)],
         'guardian_links':event.guardian_authorizations,'guests':[(g.id,g.first_name,g.last_name,g.is_junior,g.rsvp_guest_type) for g in sorted(guests.values(),key=lambda g:g.id)],
         'outings':[(o.id,o.name,o.outing_date,o.closed) for o in sorted(outings,key=lambda o:o.id)],
         'members':[(m.outing_id,m.child_id,m.source_managed,m.source_authorized,m.source_reference,m.departed_at,m.returned_at) for m in sorted(members,key=lambda m:(m.outing_id,m.child_id))]})
@@ -145,7 +147,7 @@ async def child_qualifications(event,db):
             state,label,reason='unavailable','Outing · refresh needed','The outing source is paused, unavailable or out of date. Ask an administrator to refresh it.'
         elif item['kind']!='eligible':state,label,reason=reasons[item['kind']]
         elif outing and outing.closed:state,label,reason='closed','Outing closed','This outing is closed; its history is retained.'
-        elif authorized:state,label,reason='authorized','Outing authorized','Paid and approved on the outing roster. Staff must still confirm physical departure and return.'
+        elif authorized:state,label,reason='authorized','Outing authorized',('Payment confirmed by an administrator in JP and approved on the outing roster.' if item.get('payment_confirmed_in_jp') else 'Paid and approved on the outing roster.')+' Staff must still confirm physical departure and return.'
         elif member and member.source_managed and not member.source_authorized:
             state,label,reason='roster_hold','Paid · hold needs review','Payment now matches. An administrator must apply the reviewed outing roster to release the saved hold.'
         else:state,label,reason='paid_ready','Paid · awaiting roster approval','Paid and matched in the sheet. An administrator must select the outing and apply its reviewed roster.'

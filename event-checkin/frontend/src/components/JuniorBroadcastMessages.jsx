@@ -5,7 +5,7 @@ import JuniorBroadcastHistory from './JuniorBroadcastHistory'
 import './JuniorQuickMessages.css'
 const channelNames={email:'Email',sms:'SMS',whatsapp:'WhatsApp'}
 const automatic=new Set(['event_name','child_name','parent_name','volunteer_name'])
-export default function JuniorBroadcastMessages({call,eventName,config,initialVolunteerIds=null,initialParentIds=null,childId=null}){
+export default function JuniorBroadcastMessages({call,eventName,config,initialVolunteerIds=null,initialParentIds=null,childId=null,initialDraft=null}){
  const audiences=[...(juniorCan(config,'messages')?['parent']:[]),...(juniorCan(config,'volunteers')?['volunteer']:[])]
  const [audience,setAudience]=useState(initialParentIds!==null&&audiences.includes('parent')?'parent':initialVolunteerIds!==null&&audiences.includes('volunteer')?'volunteer':audiences[0])
  const [library,setLibrary]=useState(null),[options,setOptions]=useState(null),[scope,setScope]=useState('selected')
@@ -24,7 +24,7 @@ export default function JuniorBroadcastMessages({call,eventName,config,initialVo
  }
  useEffect(()=>{alive.current=true;call('/message-templates').then(data=>{if(alive.current)setLibrary(data)}).catch(e=>{if(alive.current)setError(e.message)});return()=>{alive.current=false;generation.current++}},[call])
  useEffect(()=>{setError('');setPreview(null);setAck(false);setWaRef('');setWaValues({});setConsents([]);setPermissionConfirmed(false);setHistoryOpen(false);loadOptions()},[audience,call])
- useEffect(()=>{if(library)choose(library.templates.find(t=>t.audience===audience))},[Boolean(library),audience])
+ useEffect(()=>{if(library){if(initialDraft&&audience==='parent'){choose(initialDraft);setChannels(initialDraft.channels||['sms'])}else choose(library.templates.find(t=>t.audience===audience))}},[Boolean(library),audience])
  const people=options?.people||[]
  const chosen=scope==='all'?people:people.filter(p=>selected.includes(p.id))
  const filtered=people.filter(p=>(p.name+' '+p.children.join(' ')+' '+(p.email||'')).toLowerCase().includes(search.toLowerCase()))

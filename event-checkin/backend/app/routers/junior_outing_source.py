@@ -113,3 +113,52 @@ async def apply(event_id:str,body:Apply,db=Depends(get_db),actor=Depends(require
     data.update(outing_id=outing.id,last_applied_at=datetime.utcnow().isoformat(),last_checked_at=datetime.utcnow().isoformat(),last_error=None,last_request_id=body.request_id,last_request_hash=request_hash,last_result=result)
     source.data=data;db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='outing_source_applied',detail={**result,'source_hash':service.digest(fresh),'request_id':body.request_id,'held_source_rows':len(report['items'])-len(eligible)}))
     await db.commit();return result
+
+
+class ChildConfirmation(BaseModel):
+    child_id:str=Field(min_length=1,max_length=36)
+    request_id:str=Field(min_length=8,max_length=80)
+    fingerprint:str=Field(min_length=64,max_length=64)
+    payment_confirmed:bool=False
+    note:str=Field(min_length=1,max_length=500)
+
+
+@router.get('/children/{child_id}/confirmation')
+async def confirmation_preview(event_id:str,child_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
+    from ..services.junior_outing_confirmation import review
+    event,_=await context(event_id,actor,db)
+    return (await review(event,await db.get(Source,event_id),child_id,db))[0]
+
+
+@router.post('/confirm-child')
+async def confirm_child(event_id:str,body:ChildConfirmation,db=Depends(get_db),actor=Depends(require_event_member)):
+    from ..services.junior_outing_confirmation import review
+    from ..services import junior_team
+    event,_=await context(event_id,actor,db)
+    _,_,previous=await junior_team.prior(db,event,actor,'outing_payment_confirmed',body)
+    if previous:return previous
+    if not body.payment_confirmed or not body.note.strip():raise HTTPException(400,'Confirm that actual payment was verified and record a review note')
+    source=await db.get(Source,event_id)
+    if not source or not source.data.get('url'):raise HTTPException(409,'Connect an outing source first')
+    url=source.data['url'];fresh=await service.fetch(url)
+    event,_=await context(event_id,actor,db,True)
+    identity,fingerprint,previous=await junior_team.prior(db,event,actor,'outing_payment_confirmed',body)
+    if previous:return previous
+    source=await locked(event_id,db)
+    if not source or source.data.get('url')!=url:raise HTTPException(409,'The source changed. Review again.')
+    source.data={**source.data,'snapshot':fresh,'last_checked_at':datetime.utcnow().isoformat(),'last_error':None}
+    view,child,outing,item,member=await review(event,source,body.child_id,db)
+    if view['fingerprint']!=body.fingerprint:raise HTTPException(409,'This child, source entry or outing changed. Review the latest details.')
+    if not view['can_confirm']:raise HTTPException(409,view['blocked_reason'])
+    data=dict(source.data);confirmations=dict(data.get('payment_confirmations') or {})
+    confirmations[child.id]={'reference':child.reference,'guest_id':child.guest_id,'name':service.identity(child.name),'source_url':url,'outing_id':outing.id,'source_payment_status':service.normal(item['payment_status']),'actor_id':actor.id,'confirmed_at':datetime.utcnow().isoformat(),'note':body.note.strip()}
+    source.data={**data,'payment_confirmations':confirmations}
+    if not member:
+        member=JuniorOutingMember(outing_id=outing.id,child_id=child.id,permission_verified_by=actor.id);db.add(member)
+    member.source_managed=True;member.source_authorized=True;member.source_reference=child.reference;member.permission_verified_by=actor.id
+    await db.flush()
+    qualification=(await service.child_qualifications(event,db)).get(child.id)
+    if not qualification or not qualification['roster_authorized']:raise HTTPException(409,'The updated outing entry could not be authorized. Review again.')
+    result={'child_id':child.id,'reference':child.reference,'outing_id':outing.id,'qualification':qualification,'messages_sent':0,'movements_recorded':0,'sheet_unchanged':True}
+    junior_team.finish(db,event,actor,'outing_payment_confirmed',identity,fingerprint,result)
+    await db.commit();return result

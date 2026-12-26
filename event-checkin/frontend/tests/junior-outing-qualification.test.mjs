@@ -8,7 +8,7 @@ import {runInNewContext} from 'node:vm'
 import {transformSync} from 'esbuild'
 import * as helpers from '../src/components/juniorOutingQualification.mjs'
 const require=createRequire(import.meta.url),mod={exports:{}},timers=new Set()
-runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorOutingQualification.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:mod,exports:mod.exports,require:name=>name.endsWith('.css')?{}:name.endsWith('.mjs')?helpers:require(name),setInterval:fn=>{timers.add(fn);return fn},clearInterval:fn=>timers.delete(fn),Date})
+runInNewContext(transformSync(readFileSync(new URL('../src/components/JuniorOutingQualification.jsx',import.meta.url),'utf8'),{loader:'jsx',jsx:'automatic',format:'cjs'}).code,{module:mod,exports:mod.exports,require:name=>name.endsWith('JuniorOutingPaymentReview')?{default:()=>null}:name.endsWith('.css')?{}:name.endsWith('.mjs')?helpers:require(name),setInterval:fn=>{timers.add(fn);return fn},clearInterval:fn=>timers.delete(fn),Date})
 const Component=mod.exports.default,text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('')
 test('paid search includes reviewed holds but authorization search only includes the approved roster',()=>{
  const paid={outing_qualification:{state:'paid_ready',paid:true,roster_authorized:false}}

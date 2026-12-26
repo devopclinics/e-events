@@ -25,7 +25,7 @@ async function render(extra={}){
   if(path==='/broadcasts/send')return {delivery_count:1,status:'paused'}
   if(path==='/broadcasts/volunteer-permissions')return {updated:Object.keys(body.phones).length}
  }
- await act(async()=>{tree=create(React.createElement(Component,{call,eventName:'Example',initialParentIds:extra.initialParentIds,initialVolunteerIds:extra.initialVolunteerIds,childId:extra.childId,config:{practice_mode:true,permissions:['messages','volunteers'],...extra.config}}))})
+ await act(async()=>{tree=create(React.createElement(Component,{call,eventName:'Example',initialParentIds:extra.initialParentIds,initialVolunteerIds:extra.initialVolunteerIds,childId:extra.childId,initialDraft:extra.initialDraft,config:{practice_mode:true,permissions:['messages','volunteers'],...extra.config}}))})
  return {tree,calls}
 }
 test('everyone and channels are explicit, preview sends nothing, and skipped deliveries require acknowledgement',async()=>{
@@ -83,3 +83,13 @@ test('A child guardian shortcut preselects that parent without selecting everyon
 test('A revoked guardian shortcut does not silently target another person or everyone',async()=>{const{tree,calls}=await render({initialParentIds:['missing']});assert.equal(button(tree,'Review recipients & channels').props.disabled,true);assert.equal(calls.some(c=>c.path==='/broadcasts/send'||c.path==='/broadcasts/preview'),false);await act(async()=>tree.unmount())})
 
 test('Child guardian messages scope both recipient loading and the reviewed payload to that child',async()=>{const{tree,calls}=await render({initialParentIds:['one'],childId:'child-one'});assert.ok(calls.some(c=>c.path==='/broadcasts/options?audience=parent&child_id=child-one'));await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}));assert.equal(calls.find(c=>c.path==='/broadcasts/preview').body.child_id,'child-one');await act(async()=>tree.unmount())})
+
+test('outing confirmation draft stays scoped to selected child and uses explicit preview before sending',async()=>{
+ const {tree,calls}=await render({childId:'child-one',initialParentIds:['one'],initialDraft:{subject:'Outing confirmed',body:'Payment confirmed for {{child_name}}.',channels:['sms']}})
+ assert.equal(label(tree,'Email').findByType('input').props.checked,false)
+ assert.equal(label(tree,'SMS').findByType('input').props.checked,true)
+ assert.equal(tree.root.findByType('textarea').props.value,'Payment confirmed for {{child_name}}.')
+ await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}))
+ const p=calls.find(c=>c.path==='/broadcasts/preview');assert.equal(p.body.child_id,'child-one');assert.deepEqual(Array.from(p.body.recipient_ids),['one']);assert.deepEqual(Array.from(p.body.channels),['sms']);assert.equal(calls.filter(c=>c.path==='/broadcasts/send').length,0)
+ await act(async()=>tree.unmount())
+})

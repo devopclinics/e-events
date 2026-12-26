@@ -1,4 +1,4 @@
-import json,mimetypes,os
+import asyncio,json,mimetypes,os
 from pathlib import Path
 from urllib.parse import urlparse
 from datetime import datetime
@@ -28,7 +28,7 @@ async def test_returning_child_single_confirmation_and_family_saved_screening(ct
  for path in ['/quick-checkin','/dropoff-classroom-receipt']:
   r=await ctx.client.put(root+path,json={'enabled':True,'expected_enabled':False});assert r.status_code==200,r.text
  events=(await ctx.client.get('/api/events')).json();event=next(e for e in events if e['id']==ctx.ids['event_a']);event['id']='junior-qa-event'
- errors=[];actions=[]
+ errors=[];actions=[];api_lock=asyncio.Lock()
  async with async_playwright() as pw:
   browser=await getattr(pw,engine).launch();page=await browser.new_page(viewport={'width':width,'height':1050})
   await page.add_init_script("Date.now=()=>Date.parse('2026-12-26T15:00:00Z')")
@@ -39,7 +39,7 @@ async def test_returning_child_single_confirmation_and_family_saved_screening(ct
    if path.startswith('/api/'):
     actual=path.replace('junior-qa-event',ctx.ids['event_a']);query=urlparse(r.request.url).query
     if actual.endswith('/actions'):actions.append(json.loads(r.request.post_data))
-    response=await ctx.client.request(r.request.method,actual+('?' +query if query else ''),content=r.request.post_data,headers={'content-type':'application/json'})
+    async with api_lock:response=await ctx.client.request(r.request.method,actual+('?' +query if query else ''),content=r.request.post_data,headers={'content-type':'application/json'})
     await r.fulfill(status=response.status_code,body=response.content,headers={'content-type':response.headers.get('content-type','application/json')});return
    file=OUT/'browser'/path.lstrip('/')
    if path.startswith('/brand/'):file=FRONT/'public'/path.lstrip('/')
@@ -59,7 +59,8 @@ async def test_returning_child_single_confirmation_and_family_saved_screening(ct
    await page.screenshot(path=str(OUT/f'returning-ready-{engine}-{width}.png'))
    await page.get_by_role('button',name='Confirm drop-off',exact=True).click();await expect(page.locator('.jp-quick-wait')).to_be_visible()
    assert len(actions)==1 and actions[0]['reuse_previous_screening'] and actions[0]['returning_bands_checked'] and actions[0]['identity_checked']
-   saved=(await ctx.client.get(root+'/children/'+c['id'])).json();assert saved['location']=='classroom' and saved['programme_date']=='2026-12-26'
+   async with api_lock:saved=(await ctx.client.get(root+'/children/'+c['id'])).json()
+   assert saved['location']=='classroom' and saved['programme_date']=='2026-12-26'
    await page.get_by_role('button',name='Close child record',exact=True).click();await page.get_by_role('button',name='Use standard process',exact=True).click();await page.get_by_role('button',name='Check in a family',exact=True).click()
    await page.get_by_role('searchbox',name='Guardian name, phone or email',exact=True).fill('Maryam');await page.get_by_role('button',name='Find guardian',exact=True).click();await page.locator('.jpf-matches>button').first.click()
    await page.get_by_role('button',name='Daily JP drop-off',exact=True).click();await page.get_by_role('button',name='Select eligible children',exact=True).click()

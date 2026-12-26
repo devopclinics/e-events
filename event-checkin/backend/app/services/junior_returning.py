@@ -14,6 +14,7 @@ async def plan(event,child,config,role,db,profile=None):
  today=days.day(event);previous=(date.fromisoformat(today)-timedelta(days=1)).isoformat()
  if child.programme_date!=previous or child.location!='released':return unavailable('A completed previous-day handover is required')
  if child.allergy is None or child.accommodation is None or not child.screening_wristband_assigned:return unavailable('Previous screening or bands are incomplete')
+ if child.allergy or child.accommodation:return unavailable('Confirm allergy and accommodation requirements for today’s drop-off')
  if any(getattr(child,k) and not getattr(child,k+'_cleared') for k in ('allergy','accommodation')):return unavailable('Previous support clearance is incomplete')
  if (child.allergy or child.accommodation) and not can(role,'support'):return unavailable('Support staff must review the saved support requirements')
  moves=(await db.scalars(select(JuniorMovement).where(JuniorMovement.child_id==child.id,JuniorMovement.programme_date==previous).order_by(JuniorMovement.occurred_at,JuniorMovement.id))).all()

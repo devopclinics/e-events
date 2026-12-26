@@ -12,22 +12,22 @@ from test_junior_programme import child,drop,act
 async def ready(ctx,monkeypatch,positive=False):
  root,clock=await clock_setup(ctx,monkeypatch);clock[0]=datetime(2026,12,25,15)
  c=await child(ctx,root)
- if positive:c=await act(ctx,root,c,'dropoff',adult_name='Maryam Yusuf',relationship='parent',identity_checked=True,allergy=True,accommodation=False,screening_wristband_assigned=True,allergy_handling='complete_here',allergy_notes='Reviewed peanut allergy guidance',allergy_wristband_assigned=True)
+ if positive:
+  need='accommodation' if positive=='accommodation' else 'allergy'
+  c=await act(ctx,root,c,'dropoff',adult_name='Maryam Yusuf',relationship='parent',identity_checked=True,allergy=need=='allergy',accommodation=need=='accommodation',screening_wristband_assigned=True,**{need+'_handling':'complete_here',need+'_notes':'Reviewed support guidance',need+'_wristband_assigned':True})
  else:c=await drop(ctx,root,c)
  c=await release(ctx,root,c);clock[0]=datetime(2026,12,26,15)
  r=await ctx.client.put(root+'/returning-dropoff',json={'enabled':True,'expected_enabled':False});assert r.status_code==200,r.text
  monkeypatch.setattr(outbox,'AsyncSessionLocal',_Session)
- detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['returning_dropoff']['available'],detail['returning_dropoff']
+ detail=(await ctx.client.get(root+'/children/'+c['id'])).json();assert detail['returning_dropoff']['available'] is (not bool(positive)),detail['returning_dropoff']
  return root,clock,detail
 
 def body(c,**changes):return {'action':'dropoff','request_id':str(uuid.uuid4()),'version':c['version'],'reuse_previous_screening':True,'returning_dropoff_token':c['returning_dropoff']['token'],'identity_checked':True,'returning_bands_checked':True,**changes}
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('positive',[False,True])
-async def test_single_confirm_reuses_saved_screening_and_records_fresh_daily_handover(ctx,monkeypatch,positive):
- root,clock,c=await ready(ctx,monkeypatch,positive);request=body(c);path=root+'/children/'+c['id']+'/actions'
- r=await ctx.client.post(path,json=request);assert r.status_code==200,r.text;saved=r.json();assert saved['programme_date']=='2026-12-26' and saved['started_today'] and saved['screening_wristband_assigned'] and saved['allergy'] is positive
- if positive:assert saved['allergy_cleared']
+async def test_single_confirm_reuses_saved_screening_and_records_fresh_daily_handover(ctx,monkeypatch):
+ root,clock,c=await ready(ctx,monkeypatch);request=body(c);path=root+'/children/'+c['id']+'/actions'
+ r=await ctx.client.post(path,json=request);assert r.status_code==200,r.text;saved=r.json();assert saved['programme_date']=='2026-12-26' and saved['started_today'] and saved['screening_wristband_assigned'] and saved['allergy'] is False
  assert (await ctx.client.post(path,json=request)).status_code==200
  async with _Session() as db:
   rows=(await db.scalars(select(JuniorMovement).where(JuniorMovement.child_id==c['id'],JuniorMovement.action=='dropoff',JuniorMovement.programme_date=='2026-12-26'))).all();assert len(rows)==1 and rows[0].adult_name=='Maryam Yusuf' and rows[0].contact_id==c['contacts'][0]['id']
@@ -112,3 +112,15 @@ async def test_immediate_dispatch_problem_does_not_fail_saved_dropoff(ctx,monkey
  async with _Session() as db:
   latest=await db.scalar(select(JuniorMovement).where(JuniorMovement.child_id==c['id'],JuniorMovement.action=='dropoff',JuniorMovement.programme_date=='2026-12-26'))
   notice=await db.scalar(select(JuniorNotification).where(JuniorNotification.movement_id==latest.id));assert notice.status=='queued'
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('need',['allergy','accommodation'])
+async def test_returning_support_requirements_need_today_confirmation(ctx,monkeypatch,need):
+ root,clock,c=await ready(ctx,monkeypatch,positive=need)
+ assert not c['returning_dropoff']['available']
+ request=body({**c,'returning_dropoff':{'token':'0'*64}})
+ r=await ctx.client.post(root+'/children/'+c['id']+'/actions',json=request);assert r.status_code==409
+ async with _Session() as db:assert (await db.get(JuniorChild,c['id'])).programme_date=='2026-12-25'
+ r=await ctx.client.post(root+'/children/'+c['id']+'/actions',json={'action':'dropoff','request_id':str(uuid.uuid4()),'version':c['version'],'identity_checked':True,'contact_id':c['contacts'][0]['id'],'adult_verified':True,'allergy':need=='allergy','accommodation':need=='accommodation','screening_wristband_assigned':True,need+'_handling':'complete_here',need+'_notes':'Confirmed support requirements today',need+'_wristband_assigned':True})
+ assert r.status_code==200,r.text
+ assert r.json()['programme_date']=='2026-12-26' and r.json()[need+'_cleared']

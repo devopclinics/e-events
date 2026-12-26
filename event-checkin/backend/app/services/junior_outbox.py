@@ -168,3 +168,15 @@ async def run():
         except Exception:
             logger.exception('Junior notification worker tick failed')
         await asyncio.sleep(10)
+
+
+async def dispatch_movement_sms(movement_id,sessions=None,sender=None):
+    """Best-effort immediate dispatch after commit; durable worker remains fallback."""
+    sessions=sessions or AsyncSessionLocal
+    try:
+        async with sessions() as db:
+            ids=list(await db.scalars(select(JuniorNotification.id).where(JuniorNotification.movement_id==movement_id,JuniorNotification.channel=='sms',JuniorNotification.status=='queued').order_by(JuniorNotification.created_at)))
+        for notice_id in ids:
+            await deliver(notice_id,sessions=sessions,sender=sender)
+    except Exception:
+        logger.exception('Immediate JP SMS dispatch deferred to durable worker movement=%s',movement_id)

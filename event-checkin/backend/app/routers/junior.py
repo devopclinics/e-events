@@ -180,7 +180,7 @@ async def config_get(event_id: str, db=Depends(get_db), actor=Depends(require_ev
     if admin and not is_practice(event):
         candidates=(await db.scalars(select(Event).where(Event.org_id==event.org_id,Event.is_test.is_(True),Event.junior_program_enabled.is_(True),Event.cancelled.is_(False)))).all()
         practice=next((e.id for e in candidates if is_practice(e) and e.setup_preferences.get('junior_practice_source')==event_id),None)
-    return {'dropoff_classroom_receipt_enabled':(event.setup_preferences or {}).get('junior_dropoff_classroom_receipt_enabled') is True,'quick_checkin_enabled':(event.setup_preferences or {}).get('junior_quick_checkin_enabled') is True,'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
+    return {'returning_dropoff_enabled':(event.setup_preferences or {}).get('junior_returning_dropoff_enabled') is True,'dropoff_classroom_receipt_enabled':(event.setup_preferences or {}).get('junior_dropoff_classroom_receipt_enabled') is True,'quick_checkin_enabled':(event.setup_preferences or {}).get('junior_quick_checkin_enabled') is True,'photo_consent_policy':photos.policy(event),'practice_mode':is_practice(event),'practice_event_id':practice,'practice_source_event_id':event.setup_preferences.get('junior_practice_source') if is_practice(event) else None,'enabled':bool(event.junior_program_enabled),'role':role,'simple_role':'admin' if admin else 'volunteer','permissions':sorted(role.permissions) if role else [],'can_reconcile':can(role,'reconcile'),'permission_catalog':permissions.CATALOG,'can_configure':admin and not readonly,'read_only':readonly,'can_open_guest_list':guest_access,
         'classroom_scope':'assigned' if db.info.get('junior_allowed_rooms') is not None else 'all','permission_schema':grant.get('schema',1) if isinstance(grant,dict) else 1,'can_export_reports':can(role,'export_reports'),'classrooms':[c for c in (config.classrooms or []) if c in db.info['junior_allowed_rooms']] if config and db.info.get('junior_allowed_rooms') is not None else config.classrooms if config else [],
         'support_rooms':[r for r in support_rooms(event) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],'staff_rooms':[r for r in staff_rooms(event,config) if db.info.get('junior_allowed_rooms') is None or r in db.info['junior_allowed_rooms']],
         'staff':config.staff if config and admin else {},
@@ -208,6 +208,18 @@ async def quick_checkin_put(event_id: str, body: QuickCheckinIn, db=Depends(get_
         db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='quick_checkin_setting_updated',detail={'before':before,'enabled':body.enabled}))
         await db.commit()
     return {'quick_checkin_enabled':body.enabled}
+
+
+@router.put('/returning-dropoff')
+async def returning_dropoff_put(event_id: str, body: QuickCheckinIn, db=Depends(get_db), actor=Depends(require_event_member)):
+    event,_,_,admin=await access(event_id,actor,db,enabled=False)
+    if not admin:raise HTTPException(403,'Only an administrator can configure returning drop-off')
+    key='junior_returning_dropoff_enabled';before=(event.setup_preferences or {}).get(key) is True
+    if before!=body.expected_enabled:raise HTTPException(409,'Returning drop-off changed elsewhere. Refresh before saving.')
+    if before!=body.enabled:
+        event.setup_preferences={**(event.setup_preferences or {}),key:body.enabled}
+        db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='returning_dropoff_setting_updated',detail={'before':before,'enabled':body.enabled}));await db.commit()
+    return {'returning_dropoff_enabled':body.enabled}
 
 
 @router.put('/dropoff-classroom-receipt')
@@ -632,7 +644,7 @@ async def family_search(event_id:str,q:str=Query(min_length=2,max_length=120),db
 
 @router.get('/families/{guardian_id}')
 async def family_detail(event_id:str,guardian_id:str,db=Depends(get_db),actor=Depends(require_event_member)):
-    event,_,role,groups=await family_context(event_id,actor,db)
+    event,cfg,role,groups=await family_context(event_id,actor,db)
     group=groups.get(guardian_id)
     if not group:raise HTTPException(404,'No currently linked children found for this guardian')
     from ..services import junior_screening
@@ -643,6 +655,8 @@ async def family_detail(event_id:str,guardian_id:str,db=Depends(get_db),actor=De
         row=output_child(child,role)
         row['family_contact']={'id':contact.id,'name':contact.name,'relationship':contact.relationship,'adult_verified':bool(contact.adult_verified),'guardian_guest_id':contact.guardian_guest_id}
         row['screening_profile']=await junior_screening.profile(event,child,db,restricted=can(role,'support'))
+        from ..services.junior_returning import plan as returning_plan
+        row['returning_dropoff']=await returning_plan(event,child,cfg,role,db,profile=row['screening_profile'])
         children.append(row)
     await db.commit()
     return {'guardian':{'id':guardian_id,'name':group['name'],'phone_hint':'••• '+group['phone'][-4:] if group['phone'] else ''},'children':sorted(children,key=lambda row:row['name'].casefold())}
@@ -705,6 +719,8 @@ async def child_detail(event_id: str, child_id: str, db=Depends(get_db), actor=D
     if qualification:result['outing_qualification']=qualification
     from ..services.junior_screening import profile as screening_profile
     result['screening_profile']=await screening_profile(await db.get(Event,event_id),child,db,restricted=can(role,'support'))
+    from ..services.junior_returning import plan as returning_plan
+    result['returning_dropoff']=await returning_plan(event,child,await db.get(JuniorConfig,event_id),role,db,profile=result['screening_profile'])
     import base64, io, qrcode
     image=io.BytesIO()
     guest=await db.get(Guest,child.guest_id)
@@ -910,6 +926,9 @@ class ActionIn(BaseModel):
     collector_adult_verified: bool = False
     collector_authorization_confirmed: bool = False
     identity_checked: bool = False
+    reuse_previous_screening: bool = False
+    returning_bands_checked: bool = False
+    returning_dropoff_token: str | None = Field(default=None,min_length=64,max_length=64)
     allergy: bool | None = None
     accommodation: bool | None = None
     notes: str | None = Field(default=None,max_length=2000)
@@ -956,6 +975,17 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
     if days.view(child,event)['prior_day_unresolved'] and not can(role,'reconcile'):
         raise HTTPException(409,'Previous-day custody is still open. Ask a supervisor to reconcile it before today’s drop-off.')
     from ..services import junior_screening
+    returning=None
+    if body.reuse_previous_screening:
+        if a!='dropoff':raise HTTPException(400,'Saved screening can only be reused for a new drop-off')
+        if not body.identity_checked or not body.returning_bands_checked:raise HTTPException(400,'Confirm the guardian is present and all required bands were checked today')
+        from ..services.junior_returning import plan as returning_plan
+        returning=await returning_plan(event,child,config,role,db)
+        if not returning['available'] or returning.get('token')!=body.returning_dropoff_token:raise HTTPException(409,'Saved drop-off details changed or need review. Refresh and use the full form.')
+        values={'contact_id':returning['guardian']['id'],'screening_wristband_assigned':True,'adult_verified':True}
+        for key in ('allergy','accommodation'):
+            positive=getattr(child,key);values[key]=positive;values[key+'_handling']='complete_here' if positive else 'refer';values[key+'_wristband_assigned']=positive;values[key+'_notes']=getattr(child,key+'_notes') if positive else None
+        body=body.model_copy(update=values)
     completed=junior_screening.completion(body,role) if a in ('dropoff','screening') else {}
     selected_session=None
     if a=='dropoff':
@@ -1113,13 +1143,20 @@ async def action(event_id: str, child_id: str, body: ActionIn, background_tasks:
         child.location='released'
         details={'adult_name':contact.name,'relationship':contact.relationship,'phone':contact.phone,'contact_id':contact.id}
     tick(child)
-    await audit(db,event,child,actor,a,request_id=body.request_id,before=before,**details)
+    if returning:
+        import json
+        details['notes']=json.dumps({'returning_dropoff':True,'previous_day':returning['previous_day'],'confirmed_today':days.day(event),'guardian_identity_and_required_bands_checked':True,'screening_confirmed_unchanged':True})
+        db.add(JuniorAudit(event_id=event_id,actor_id=actor.id,action='returning_dropoff_confirmed',detail={'child_id':child.id,'previous_day':returning['previous_day'],'programme_date':days.day(event),'confirmation':'Staff confirmed unchanged screening, guardian present and required bands checked today'}))
+    movement=await audit(db,event,child,actor,a,request_id=body.request_id,before=before,**details)
     if complete_classroom and child.location=='reception' and child.allergy is not None and child.accommodation is not None and child.screening_wristband_assigned and not ((child.allergy and not child.allergy_cleared) or (child.accommodation and not child.accommodation_cleared)):
         import uuid
         child.location='classroom'
         receipt_id=str(uuid.uuid5(uuid.NAMESPACE_URL,'jp-dropoff-classroom:'+event_id+':'+child_id+':'+body.request_id))
         await audit(db,event,child,actor,'classroom',request_id=receipt_id,before='reception',notes='Classroom handover completed with physical drop-off.')
     await db.commit()
+    if a=='dropoff' and (event.setup_preferences or {}).get('junior_returning_dropoff_enabled') is True:
+        from ..services.junior_outbox import dispatch_movement_sms
+        background_tasks.add_task(dispatch_movement_sms,movement.id)
     if newly_admitted:
         from . import broadcast
         background_tasks.add_task(broadcast,event_id,{'type':'admitted','guest_id':child.guest_id,'name':child.name,'email':guest.email,'admitted_at':guest.admitted_at.isoformat() if guest.admitted_at else None,'is_walk_in':bool(guest.is_walk_in)})

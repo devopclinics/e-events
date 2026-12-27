@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import React from 'react'
 import {act,create} from 'react-test-renderer'
-import {currentJuniorSession} from '../src/utils/currentJuniorSession.mjs'
+import {currentJuniorSession,soleJuniorSession} from '../src/utils/currentJuniorSession.mjs'
 import {useCurrentJuniorSession} from '../src/hooks/useCurrentJuniorSession.js'
 const today='2026-12-25',now=Date.parse('2026-12-25T10:00:00-05:00')
 const session={id:'daytime',date:today,starts_at:'2026-12-25T08:00:00-05:00',ends_at:'2026-12-25T19:30:00-05:00',groups:['A','B']}
@@ -31,4 +31,12 @@ test('Explicit entry stays selected and automatic defaults follow session bounda
   await act(async()=>value[2]());assert.equal(value[0],'daytime');clock=Date.parse(session.ends_at);await act(async()=>tick());assert.equal(value[0],'gala')
   clock=Date.parse('2026-12-25T23:00:00-05:00');await act(async()=>tick());assert.equal(value[0],'')
  }finally{if(tree)await act(async()=>tree.unmount());Date.now=original;global.setInterval=interval;global.clearInterval=clear}
+})
+
+test('A single published session is selected only for its day and compatible groups',()=>{
+ assert.equal(soleJuniorSession(programme,today,['A','B']),'daytime')
+ assert.equal(soleJuniorSession(programme,'2026-12-27',['A']),'')
+ assert.equal(soleJuniorSession(programme,today,['C']),'')
+ assert.equal(soleJuniorSession({...programme,session_recording_available:false},today,[]),'')
+ assert.equal(soleJuniorSession({...programme,sessions:[session,{...session,id:'gala'}]},today,[]),'')
 })

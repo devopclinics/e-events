@@ -8,3 +8,10 @@ export function currentJuniorSession(programme,today,groupKeys=[],now=Date.now()
  })
  return matches.length===1?matches[0].id:''
 }
+
+// A sole published session for the event day needs no staff choice.
+export function soleJuniorSession(programme,today,groupKeys=[]){
+ if(!programme?.session_recording_available||!today)return ''
+ const sessions=(programme.sessions||[]).filter(session=>session.date===today)
+ return sessions.length===1&&groupKeys.every(key=>(sessions[0].groups||[]).includes(key))?sessions[0].id:''
+}

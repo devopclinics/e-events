@@ -34,7 +34,7 @@ router = APIRouter(tags=["engagement"])
 # activities); Moderator can only triage the Q&A wall; Analyst is read-only,
 # which every staff-scoped GET endpoint already allows with no extra
 # capability needed. See engagement-service/app/auth.py's require_capability.
-SHARE_LINK_CAPABILITIES = {"presenter": ["control"], "moderator": ["moderate"], "analyst": []}
+SHARE_LINK_CAPABILITIES = {"presenter": ["control"], "moderator": ["moderate"], "analyst": [], "speaker": ["prepare"]}
 LIVE_JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 LIVE_JOIN_CODE_LENGTH = 6
 
@@ -302,11 +302,15 @@ async def live_join_qr(event_id: str, db: AsyncSession = Depends(get_db)):
 
 
 class LiveShareLinkIn(BaseModel):
-    role: Literal["presenter", "moderator", "analyst"]
+    role: Literal["presenter", "moderator", "analyst", "speaker"]
     hours: int = Field(default=12, ge=1, le=48)
+    activity_ids: list[str] = Field(default_factory=list, max_length=100)
+    speaker_ids: list[str] = Field(default_factory=list, max_length=100)
 
 
 class LiveShareLinkOut(BaseModel):
+    event_name: str | None = None
+    timezone: str | None = None
     token: str
     code: str
     url: str
@@ -329,15 +333,25 @@ async def live_share_link(event_id: str, body: LiveShareLinkIn, user: User = Dep
     if not event.engagement_enabled:
         raise HTTPException(402, "Festio Live needs the Festio Live add-on. Buy it for this event to unlock it.", headers={"X-Required-Addon": "addon_engagement"})
     await _require_live_admin(event, user, db)
+    if body.role == "speaker" and not (body.activity_ids or body.speaker_ids):
+        raise HTTPException(422, "Assign at least one activity to the speaker")
+    if body.speaker_ids:
+        from ..models import GuestSpeaker
+        speaker_ids = set((await db.scalars(select(GuestSpeaker.id).where(GuestSpeaker.event_id == event.id,
+            GuestSpeaker.id.in_(body.speaker_ids), GuestSpeaker.is_active.is_(True)))).all())
+        if speaker_ids != set(body.speaker_ids):
+            raise HTTPException(422, "Choose active speakers from this event")
     now = datetime.now(timezone.utc)
     token = jwt.encode({
+        "allowed_speaker_ids": body.speaker_ids if body.role == "speaker" else [],
+        "allowed_activity_ids": body.activity_ids if body.role == "speaker" else [],
         "sub": f"share:{body.role}:{secrets.token_hex(6)}",
         "name": f"{body.role.title()} link",
         "event_id": event.id,
         "org_id": event.org_id,
         "role": body.role,
         "capabilities": SHARE_LINK_CAPABILITIES[body.role],
-        "identity_kind": "staff",
+        "identity_kind": "speaker" if body.role == "speaker" else "staff",
         "iss": "guesthub",
         "aud": "engagement",
         "iat": now,
@@ -352,7 +366,7 @@ async def live_share_link(event_id: str, body: LiveShareLinkIn, user: User = Dep
     ))
     await db.commit()
     url = f"{(settings.public_base_url or 'https://festio.events').rstrip('/')}/p/{code}"
-    return LiveShareLinkOut(token=token, code=code, url=url, expires_in=body.hours * 3600, role=body.role, event_id=event.id)
+    return LiveShareLinkOut(token=token, code=code, url=url, expires_in=body.hours * 3600, role=body.role, event_id=event.id, event_name=event.name, timezone=event.timezone)
 
 
 @router.get("/live/share/{code}", response_model=LiveShareLinkOut)
@@ -364,14 +378,17 @@ async def resolve_live_share_link(
     """Exchange a short opaque presenter/moderator link for its scoped JWT."""
     link = await db.get(LiveAccessLink, code)
     now = datetime.now(timezone.utc)
-    if not link:
+    if not link or link.role not in ("presenter", "moderator", "analyst", "speaker"):
         raise HTTPException(404, "Festio Live link not found")
     expires_at = link.expires_at if link.expires_at.tzinfo else link.expires_at.replace(tzinfo=timezone.utc)
     if expires_at <= now:
         raise HTTPException(410, "This Festio Live link has expired")
     from ..config import settings
     url = f"{(settings.public_base_url or 'https://festio.events').rstrip('/')}/p/{link.code}"
-    return LiveShareLinkOut(token=link.access_token, code=link.code, url=url, expires_in=max(0, int((expires_at - now).total_seconds())), role=link.role, event_id=link.event_id)
+    event = await db.get(Event, link.event_id)
+    if not event or not event.engagement_enabled:
+        raise HTTPException(410, "Festio Live is unavailable for this event")
+    return LiveShareLinkOut(event_name=event.name, timezone=event.timezone, token=link.access_token, code=link.code, url=url, expires_in=max(0, int((expires_at - now).total_seconds())), role=link.role, event_id=link.event_id)
 
 
 @router.get("/live/share/{code}/materials")
@@ -383,7 +400,7 @@ async def presenter_share_materials(
     """Approved materials for one unexpired, capability-scoped presenter link."""
     link = await db.get(LiveAccessLink, code)
     now = datetime.now(timezone.utc)
-    if not link:
+    if not link or link.role not in ("presenter", "moderator", "analyst", "speaker"):
         raise HTTPException(404, "Festio Live link not found")
     expires_at = link.expires_at if link.expires_at.tzinfo else link.expires_at.replace(tzinfo=timezone.utc)
     if expires_at <= now:

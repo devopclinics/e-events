@@ -1,3 +1,4 @@
+import ParentQuestionsPage from './pages/ParentQuestionsPage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import FestioLogo from './components/branding/FestioLogo'
 import { Component, lazy, Suspense, useState, useEffect } from 'react'
@@ -500,6 +501,7 @@ function AppRoutes() {
       <Route path="/live" element={<ProtectedRoute><FestioLiveRedesignPage /></ProtectedRoute>} />
       <Route path="/finance" element={<ProtectedRoute><FinanceReconciliationPage /></ProtectedRoute>} />
       {/* Presenter/Moderator share-link console — no Festio login, capability-scoped token. */}
+      <Route path="/questions/:code" element={<ParentQuestionsPage />} />
       <Route path="/p/:shareCode" element={<LiveControlPage />} />
       <Route path="/live-control" element={<LiveControlPage />} />
       {/* Public vendor packing list — no auth required */}

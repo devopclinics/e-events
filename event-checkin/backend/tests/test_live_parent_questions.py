@@ -1,0 +1,86 @@
+import uuid
+from datetime import datetime,timedelta,timezone
+import jwt
+import pytest
+from sqlalchemy import select,func
+from conftest import _Session
+from app.models import Event,Guest,GuestSpeaker,SpeakerQuestion,LiveAccessLink
+from app.config import settings
+
+async def prepare(ctx,monkeypatch):
+ ctx.login(ctx.ids['user_a']);monkeypatch.setattr(settings,'engagement_internal_token','test-live-key-for-workspace-32bytes-minimum')
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.status='active';e.engagement_enabled=True;e.speaker_enabled=True;e.is_paid=True
+  a=GuestSpeaker(event_id=e.id,name='Speaker A',is_active=True);b=GuestSpeaker(event_id=e.id,name='Speaker B',is_active=True)
+  db.add_all([a,b]);await db.commit();return a.id,b.id
+
+async def parent_link(ctx):
+ r=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/parent-question-link",json={});assert r.status_code==200,r.text
+ return r.json()['url'].rsplit('/',1)[1]
+
+def payload(speaker=None):return {'request_id':str(uuid.uuid4()),'body':'How do we support our children?','speaker_id':speaker}
+
+@pytest.mark.asyncio
+async def test_parent_anonymous_submission_does_not_create_guest_and_retries(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ async with _Session() as db:before=await db.scalar(select(func.count()).select_from(Guest))
+ info=await ctx.client.get('/api/live/questions/'+code);assert info.status_code==200,info.text
+ assert [s['id'] for s in info.json()['speakers']]==[a,b]
+ data=payload(a);r=await ctx.client.post('/api/live/questions/'+code,json=data);assert r.status_code==201,r.text
+ assert (await ctx.client.post('/api/live/questions/'+code,json=data)).json()['id']==r.json()['id']
+ async with _Session() as db:
+  row=await db.get(SpeakerQuestion,r.json()['id']);assert row.anonymous and row.guest_id is None and row.submitted_name is None
+  assert row.speaker_id==a and row.speaker_name=='Speaker A'
+  assert before==await db.scalar(select(func.count()).select_from(Guest))
+ assert (await ctx.client.post('/api/live/questions/'+code,json={**data,'body':'Changed'})).status_code==409
+ assert (await ctx.client.post('/api/live/questions/'+code,json=payload('not-this-event'))).status_code==422
+ assert (await ctx.client.post('/api/live/questions/'+code,json=payload())).status_code==201
+
+@pytest.mark.asyncio
+async def test_expired_parent_link_and_wrong_role(ctx,monkeypatch):
+ await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ assert (await ctx.client.get('/api/events/live/share/'+code)).status_code in (404,410)
+ async with _Session() as db:
+  link=await db.get(LiveAccessLink,code);link.expires_at=datetime.now(timezone.utc)-timedelta(seconds=1);await db.commit()
+ assert (await ctx.client.get('/api/live/questions/'+code)).status_code==410
+ assert (await ctx.client.post('/api/live/questions/'+code,json=payload())).status_code==410
+
+@pytest.mark.asyncio
+async def test_speaker_team_link_only_reads_its_named_questions(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ for speaker in [a,b,None]:assert (await ctx.client.post('/api/live/questions/'+code,json=payload(speaker))).status_code==201
+ r=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'speaker','speaker_ids':[a],'activity_ids':['activity-a'],'hours':12})
+ assert r.status_code==200,r.text
+ share=r.json();claims=jwt.decode(share['token'],'test-live-key-for-workspace-32bytes-minimum',algorithms=['HS256'],audience='engagement',issuer='guesthub')
+ assert claims['identity_kind']=='speaker' and claims['allowed_speaker_ids']==[a]
+ questions=await ctx.client.get('/api/events/live/share/'+share['code']+'/speaker-questions')
+ assert questions.status_code==200,questions.text
+ assert len(questions.json()['items'])==1 and questions.json()['items'][0]['speaker_id']==a
+ qid=questions.json()['items'][0]['id']
+ assert (await ctx.client.patch(f"/api/events/live/share/{share['code']}/speaker-questions/{qid}",json={'status':'reviewed'})).status_code==403
+
+@pytest.mark.asyncio
+async def test_question_must_be_reviewed_before_display_proof(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ r=await ctx.client.post('/api/live/questions/'+code,json=payload(a));qid=r.json()['id']
+ path=f"/api/events/{ctx.ids['event_a']}/live/speaker-questions/{qid}/display-token"
+ assert (await ctx.client.post(path,json={'action':'show'})).status_code==409
+ r=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'moderator','hours':4});share=r.json()['code']
+ reviewed=await ctx.client.patch(f'/api/events/live/share/{share}/speaker-questions/{qid}',json={'status':'reviewed'});assert reviewed.status_code==200,reviewed.text
+ proof=await ctx.client.post(f'/api/events/live/share/{share}/speaker-questions/{qid}/display-token',json={'action':'show'});assert proof.status_code==200,proof.text
+ data=jwt.decode(proof.json()['token'],'test-live-key-for-workspace-32bytes-minimum',algorithms=['HS256'],audience='engagement-question',issuer='guesthub')
+ assert data['speaker']=='Speaker A' and data['text']=='How do we support our children?'
+ assert not any(k in data for k in ['guest_id','name','email','phone'])
+ ctx.login(ctx.ids['user_b'])
+ assert (await ctx.client.post(path,json={'action':'show'})).status_code in (403,404)
+
+@pytest.mark.asyncio
+async def test_parent_link_stays_available_after_event_until_expiry(ctx,monkeypatch):
+ await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.status='ended';await db.commit()
+ assert (await ctx.client.get('/api/live/questions/'+code)).status_code==200
+ assert (await ctx.client.post('/api/live/questions/'+code,json=payload())).status_code==201
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.cancelled=True;await db.commit()
+ assert (await ctx.client.get('/api/live/questions/'+code)).status_code==404

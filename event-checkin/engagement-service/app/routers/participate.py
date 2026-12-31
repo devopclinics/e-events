@@ -479,6 +479,10 @@ async def get_participation_state(activity_id: str, identity: Identity = Depends
         .options(selectinload(ParticipantResponse.selections))
     )).scalars().all()
     safe_activity = ActivityOut.model_validate(activity)
+    if activity.config.get('simple_workspace'):
+        safe_activity.config = {k: v for k, v in safe_activity.config.items()
+            if k not in ('simple_draft', 'display_token')}
+        safe_activity.config['simple_phase'] = activity.config.get('simple_phase', 'during')
     if activity.type not in ("survey", "feedback"):
         # Quiz/poll/Q&A: unchanged — the server is the sole authority on
         # visibility since the client only ever reacts after a round trip.

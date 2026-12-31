@@ -1,3 +1,4 @@
+import SimpleLiveEventPage from '../components/live/LiveSimpleWorkspace'
 import FestioLogo from '../components/branding/FestioLogo'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import RedesignShell, { Icon } from './redesign/RedesignShell'
@@ -1040,7 +1041,9 @@ export default function FestioLiveRedesignPage() {
     if (!entryApplied) { setCurrentEventId(entryEventId); setEntryApplied(true) }
   }, [entryApplied, entryEventId, setCurrentEventId])
   const eventId = entryApplied ? currentEventId : entryEventId
-  return <FestioLiveEventPage key={eventId} eventId={eventId} />
+  const params = new URLSearchParams(window.location.search)
+  const advanced = params.get('advanced') === '1' || params.has('tab') || params.has('present')
+  return advanced ? <FestioLiveEventPage key={eventId} eventId={eventId} /> : <SimpleLiveEventPage key={eventId} eventId={eventId} />
 }
 
 function FestioLiveEventPage({ eventId }) {

@@ -1470,6 +1470,13 @@ export const api = {
   claimRegistryItem: (token, itemId, data) => req('POST', `/registry/${token}/items/${itemId}/claim`, data),
 
   // Speaker Showcase (admin)
+  liveParentQuestionLink: eventId => req('POST', `/events/${eventId}/live/parent-question-link`, {hours:168}),
+  liveParentQuestionsInfo: code => guestRead(`/live/questions/${encodeURIComponent(code)}`, 'Question link unavailable.'),
+  liveSubmitParentQuestion: (code, body) => guestRead(`/live/questions/${encodeURIComponent(code)}`, 'Your question could not be sent.', {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
+  liveSharedSpeakerQuestions: (code, speakerId='') => req('GET', `/events/live/share/${encodeURIComponent(code)}/speaker-questions${speakerId?'?speaker_id='+encodeURIComponent(speakerId):''}`),
+  liveSharedSpeakerQuestionReview: (code,id,status) => req('PATCH', `/events/live/share/${encodeURIComponent(code)}/speaker-questions/${id}`, {status}),
+  liveQuestionDisplayToken: (eventId, id, action='show') => req('POST', `/events/${eventId}/live/speaker-questions/${id}/display-token`, {action}),
+  liveSharedQuestionDisplayToken: (code, id, action='show') => req('POST', `/events/live/share/${encodeURIComponent(code)}/speaker-questions/${id}/display-token`, {action}),
   submitSpeakerQuestion: (eventId, data) => guestRead(`/speakers/${encodeURIComponent(eventId)}/questions`, 'Your question could not be sent.', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
   listSpeakerQuestions: (eventId, filters={}) => req('GET', `/events/${eventId}/speakers/questions?${new URLSearchParams(Object.entries(filters).filter(([,v])=>v!==''&&v!=null))}`),
   reviewSpeakerQuestion: (eventId, id, data) => req('PATCH', `/events/${eventId}/speakers/questions/${id}`, data),
@@ -1943,7 +1950,7 @@ export const api = {
   liveQnaModerate: (eventId, qnaId, status) => liveReq(eventId, 'PATCH', `/v1/qna/${qnaId}`, { status }),
   liveModerationItems: (eventId, activityId, status) => liveReq(eventId, 'GET', `/v1/activities/${activityId}/moderation${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   liveModerationDecision: (eventId, itemId, status) => liveReq(eventId, 'PATCH', `/v1/moderation/${itemId}`, { status }),
-  liveShareLink: (eventId, role, hours) => req('POST', `/events/${eventId}/live/share-link`, { role, hours }),
+  liveShareLink: (eventId, role, hours, activityIds = [], speakerIds = []) => req('POST', `/events/${eventId}/live/share-link`, { role, hours, activity_ids: activityIds, speaker_ids: speakerIds }),
   liveResolveShareLink: (code) => req('GET', `/events/live/share/${encodeURIComponent(code)}`),
   livePresenterMaterials: (code) => req('GET', `/events/live/share/${encodeURIComponent(code)}/materials`),
   liveJoinInfo: (eventId) => req('GET', `/events/${encodeURIComponent(eventId)}/live/join-info`),
@@ -2242,4 +2249,39 @@ export const api = {
   trainingAccessGrants: () => req('GET', '/training/admin/access'),
   trainingGrantAccess: (body) => req('POST', '/training/admin/access', body),
   trainingRevokeAccess: (id) => req('DELETE', `/training/admin/access/${id}`),
+}
+
+// One transport for organizer sessions and scoped team links. Authorization is
+// always enforced by the service; role labels in the UI do not grant access.
+export function liveWorkspaceApi(eventId, token = '') {
+  const call = (method, path, body) => token
+    ? liveGuestReq(token, method, '/v1' + path, body)
+    : liveReq(eventId, method, '/v1' + path, body)
+  return {
+    load: () => call('GET', '/workspace'),
+    speakerDisplay: body => call('POST', '/workspace/speaker-question-display', body),
+    get: id => call('GET', `/workspace/activities/${id}`),
+    create: body => call('POST', '/workspace/drafts', body),
+    save: (id, body) => call('PUT', `/workspace/activities/${id}`, body),
+    command: (id, body) => call('POST', `/workspace/activities/${id}/command`, body),
+    answers: id => call('GET', `/workspace/activities/${id}/answers`),
+    displays: () => call('GET', '/workspace/displays'),
+    review: (id, body) => call('POST', `/workspace/activities/${id}/review`, body),
+    display: (id, body) => call('PATCH', `/control/displays/${id}`, body),
+    createDisplay: body => call('POST', '/displays', body),
+    moderate: (id, status) => call('PATCH', `/moderation/${id}`, { status }),
+    qna: (id, status) => call('PATCH', `/qna/${id}`, { status }),
+    workflows: () => call('GET', '/workflows'),
+    activeRun: id => call('GET', `/workflows/${id}/active-run`),
+    createRun: id => call('POST', `/workflows/${id}/runs`, {display_id: null}),
+    runCommand: (id, body) => call('POST', `/runs/${id}/commands`, body),
+    assignRun: (id, body) => call('PUT', `/runs/${id}/displays`, body),
+    export: async id => {
+      const bearer = token || await getLiveSession(eventId)
+      const res = await fetch(`/api/engagement/v1/workspace/activities/${id}/export.csv`, {headers:{Authorization:`Bearer ${bearer}`}})
+      if(!res.ok) throw new Error('Could not export answers. Please retry.')
+      const url = URL.createObjectURL(await res.blob()), a = document.createElement('a')
+      a.href=url; a.download='anonymous-answers.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000)
+    },
+  }
 }

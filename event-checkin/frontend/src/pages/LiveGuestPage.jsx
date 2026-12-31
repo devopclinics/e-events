@@ -1015,6 +1015,7 @@ export default function LiveGuestPage() {
                 className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left dark:border-slate-700 dark:bg-slate-900">
                 <div>
                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">{a.title}</div>
+                  {a.config?.simple_phase && <div className="mt-1 text-xs">{{before:'Before the event',during:'During the event',after:'After the event'}[a.config.simple_phase]} · Anonymous answers</div>}
                   <div className="text-xs font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">{a.status === 'live' ? (['survey', 'feedback'].includes(a.type) ? 'Open now' : 'Live now') : ['closed', 'completed'].includes(a.status) ? 'Review results' : 'Paused'}{a.session_title ? ` · ${a.session_title}` : ''}</div>
                 </div>
                 <span aria-hidden="true">›</span>

@@ -1,0 +1,91 @@
+# Simple Festio Live workspace
+
+The default organizer Live entry now provides Prepare, Present and Answers,
+with Before / During / After activity queues. Existing advanced tools remain at
+`/live-redesign?advanced=1`; existing `tab` and `present` deep links retain their
+previous behavior. Existing presenter links retain their previous console unless
+opened with `workspace=1`.
+
+## Preparing and running activities
+
+A named empty draft is valid. The simple editor supports single/multiple choice,
+rating, open text, word cloud, Q&A and quiz. A draft's prompt, options, private note
+and availability are saved in one transaction. Nothing reaches guests until an
+explicit Open or Publish. Publishing validates the question and creates its
+question/options together. Published content is immutable in this workspace;
+create a new draft for a different question. Revision checks reject stale edits.
+
+Each activity is anonymous by default and reuses Live's activity-specific
+anonymous participant implementation. Guest participation/discovery do not expose
+the private draft configuration or display token. The private answer and CSV
+endpoints do not select guest identity/contact columns. CSV values are escaped
+against spreadsheet formulas. Historical identified activities remain accessible
+through Advanced and are not silently relabeled as anonymous.
+
+Dates use the event's IANA timezone. The worker opens/closes explicitly published
+availability windows; it never schedules empty drafts. Submission paths enforce
+the window even when the worker is delayed. Manual Open/Close cancels automatic
+window control. Draft/published revisions are serialized with row locks.
+
+Opening/closing responses does not change a projector. Screen commands target
+only the operator-selected display, disable automatic following, and preserve
+other channels. Reading answers and selecting another activity are private
+operations. Text must be approved before featuring; hiding retracts its copies
+from displays showing that exact response. Projector previews use observer mode
+and do not claim a device slot. A published presentation run can also be selected
+and operated from Present; full presentation editing remains in More tools.
+
+## Anonymous parent and speaker questions
+
+Team access can create a seven-day anonymous parent question link. The parent
+form has no name, email, phone or guest registration field. It offers the event's
+active named speakers plus General questions. These submissions reuse the core
+`SpeakerQuestion` inbox and create no Guest or attendance rows. Retries preserve
+the submission ID. Inputs and active speaker ownership are checked server-side;
+submissions are rate limited. Parent links remain usable after an event ends,
+until expiry, but are unavailable for cancelled/blocked/disabled events.
+
+The Answers view includes Speaker & parent questions. A reviewed question can be
+sent to a selected projector or hidden again. Core issues a short-lived signed
+approval for the exact text/event; Live verifies it without a synchronous core
+callback or a shared database.
+
+Existing GuestHub speaker questions remain anonymous by default. Setting the
+existing event setup preference `speaker_questions_anonymous_only=true` also
+forces anonymous storage server-side and removes the named-submission option in
+GuestHub, while preserving other events' existing choice.
+
+## Team access
+
+- Organizer: current authorized event admin, including team-link creation.
+- Presenter: prepare simple activities, read answers, run activities/programmes
+  and displays. Existing moderation capability boundaries remain in place.
+- Moderator: read queues, approve/feature/hide responses; no activity creation.
+- Speaker: edit only assigned unpublished activity drafts and read their
+  anonymous results; read only questions addressed to explicitly assigned named
+  speakers. No display/status control and no access to legacy staff APIs.
+
+Speaker links carry a separate workspace-only identity kind, activity IDs and
+named speaker IDs. The server enforces the scope; UI visibility does not grant
+permissions. Expiry and the core link resolver remain authoritative. Parent
+question links cannot be exchanged as staff links.
+
+## Verification and release
+
+Run core tests `test_live_parent_questions.py`, `test_speaker_questions.py` and
+`test_engagement_join_codes.py`. Run the engagement suite; the new real-PostgreSQL
+acceptance file requires `WORKSPACE_TEST_DATABASE_URL` pointing to a disposable
+migrated database. Frontend helpers are covered by
+`node --test src/components/live/simpleWorkspace.test.mjs`.
+
+Browser acceptance should use isolated event data and real service requests:
+empty draft, completed question, explicit opening, guest anonymity, private
+answers, scheduled availability, named-speaker parent submission, moderation,
+projector feature/hide, scoped links, and narrow phone layouts. Verify the
+rendered projector, not only the API receipt. Rehearse venue Wi-Fi and physical
+presenter/projector devices separately.
+
+The development browser fixture is kept outside the application source and must
+never be packaged as a production authentication implementation. Production
+promotion uses the existing scoped image/GitOps process after review of the
+isolated preview. No finalized event questions are required to review this flow.

@@ -318,8 +318,19 @@ async def _job_loop():
             await asyncio.sleep(5)
 
 
+async def _simple_schedule_loop():
+    from .routers.workspace import schedule_tick
+    while True:
+        try:
+            async with SessionLocal() as db:
+                await schedule_tick(db)
+        except Exception:
+            logger.exception('Simple activity scheduling failed; retrying')
+        await asyncio.sleep(5)
+
+
 async def run():
-    await asyncio.gather(_job_loop(), _auto_close_loop(), _auto_start_loop(), _question_timer_loop(), _display_autofollow_loop())
+    await asyncio.gather(_job_loop(), _auto_close_loop(), _auto_start_loop(), _question_timer_loop(), _display_autofollow_loop(), _simple_schedule_loop())
 
 
 if __name__ == "__main__":

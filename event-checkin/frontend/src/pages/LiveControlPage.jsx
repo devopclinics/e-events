@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../api'
+import { SharedLiveWorkspacePage } from '../components/live/LiveSimpleWorkspace'
 import WorkflowDisplayTargets from '../components/live/WorkflowDisplayTargets'
 import usePresenterClock, { timerRemaining } from '../components/live/usePresenterClock'
 import '../components/live/ExperienceWorkflowsPanel.css'
@@ -60,6 +61,11 @@ function guidedActionLabel(activity) {
 // short opaque code; the browser exchanges it for the capability-scoped JWT
 // without putting that JWT in the address bar. Legacy ?token= links still work.
 export default function LiveControlPage() {
+  return new URLSearchParams(window.location.search).get('workspace') === '1'
+    ? <SharedLiveWorkspacePage /> : <LegacyLiveControlPage />
+}
+
+function LegacyLiveControlPage() {
   const { shareCode } = useParams()
   const params = new URLSearchParams(window.location.search)
   const [token, setToken] = useState(params.get('token') || '')

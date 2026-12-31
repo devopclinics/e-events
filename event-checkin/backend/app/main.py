@@ -412,3 +412,6 @@ app.include_router(invitation_review_links.router, prefix="/api/invitation-reque
 
 from .routers import event_discovery
 app.include_router(event_discovery.router, prefix="/api/discovery", tags=["event-discovery"])
+
+from .routers import live_questions as live_questions_router
+app.include_router(live_questions_router.router, prefix="/api", tags=["Live questions"])

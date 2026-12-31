@@ -22,7 +22,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .routers import activities, analytics, bank, moderation, operations, participate, program_sync, qna, realtime, workflows
+from .routers import activities, analytics, bank, moderation, operations, participate, program_sync, qna, realtime, workflows, workspace
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s engagement-service %(message)s")
 logger = logging.getLogger("engagement-service")
@@ -122,3 +122,5 @@ async def health_ready():
         redis_status = "degraded"
         DEPENDENCY_HEALTH.labels("redis").set(0)
     return {"status": "ok", "database": "ok", "redis": redis_status}
+
+app.include_router(workspace.router)

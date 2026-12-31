@@ -193,6 +193,8 @@ def _question_out(row):
 async def submit_speaker_question(event_id: str, data: SpeakerQuestionCreate, db: AsyncSession = Depends(get_db)):
     from .experience import _guest_by_token
     event = await _speaker_event(event_id, db)
+    if (event.setup_preferences or {}).get("speaker_questions_anonymous_only"):
+        data.anonymous = True
     guest = await _guest_by_token(event_id, data.token, db)
     if guest.rsvp_status != "confirmed":
         raise HTTPException(403, "Confirm your registration before asking a speaker")

@@ -435,6 +435,8 @@ async def list_live_activities(identity: Identity = Depends(current_identity), d
     out = []
     for a in rows:
         summary = ActivitySummary.model_validate(a)
+        if identity.identity_kind != 'staff' and a.config.get('simple_workspace'):
+            summary.config = {k: v for k, v in a.config.items() if k not in ('simple_draft', 'display_token')}
         summary.session_title = session_titles.get(a.session_id) if a.session_id else None
         out.append(summary)
     return out

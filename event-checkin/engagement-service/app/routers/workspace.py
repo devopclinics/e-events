@@ -1,0 +1,493 @@
+"""Small, atomic activity editor and controls over the existing Live domain.
+
+Only activities explicitly created here use these controls. Legacy activities
+remain available in the advanced studio. No schema migration or cross-service DB.
+"""
+import csv
+import io
+import secrets
+from datetime import datetime, timezone
+from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import Identity, current_identity
+from ..database import get_db
+from ..models import ActivityParticipant, ActivityQuestion, EngagementActivity, EngagementQnaQuestion, ModerationItem, ParticipantResponse, QuestionOption
+from ..realtime import publish
+from ..schemas import ActivityOut
+from .activities import _fetch_activity
+from .participate import _compute_results
+
+router = APIRouter(prefix='/api/engagement/v1/workspace', tags=['simple-workspace'])
+KINDS = {'single': ('poll', 'single_choice'), 'multiple': ('poll', 'multiple_choice'),
+         'rating': ('rating', 'rating_5'), 'text': ('feedback', 'long_text'),
+         'word': ('word_cloud', 'word_cloud'), 'qna': ('q_and_a', None), 'quiz': ('quiz', 'single_choice')}
+
+
+def permissions(identity):
+    staff = identity.identity_kind == 'staff'
+    admin = staff and identity.role in ('owner', 'admin')
+    presenter = staff and ('control' in identity.capabilities or admin)
+    speaker = identity.identity_kind == 'speaker' and identity.role == 'speaker' and 'prepare' in identity.capabilities
+    if not staff and not speaker:
+        raise HTTPException(403, 'Team access required')
+    return {'prepare': admin or presenter or speaker, 'control': presenter,
+            'moderate': admin or (staff and 'moderate' in identity.capabilities), 'share': admin,
+            'speaker': speaker}
+
+
+def require_permission(identity, name):
+    if not permissions(identity).get(name):
+        raise HTTPException(403, 'Your team link does not allow this action')
+
+
+def activity_scope(identity, activity_id):
+    if identity.identity_kind == 'speaker' and activity_id not in identity.allowed_activity_ids:
+        raise HTTPException(404, 'Activity not assigned to this speaker')
+
+
+async def owned(activity_id, identity, db, lock=False):
+    permissions(identity)
+    activity_scope(identity, activity_id)
+    statement = select(EngagementActivity).where(EngagementActivity.id == activity_id,
+        EngagementActivity.event_id == identity.event_id, EngagementActivity.org_id == identity.org_id)
+    if lock:
+        statement = statement.with_for_update()
+    activity = await db.scalar(statement.options(selectinload(EngagementActivity.questions).selectinload(ActivityQuestion.options)))
+    if not activity:
+        raise HTTPException(404, 'Activity not found')
+    return activity
+
+
+def simple(activity):
+    if not (activity.config or {}).get('simple_workspace'):
+        raise HTTPException(409, 'Use the advanced studio for this activity')
+
+
+class DraftIn(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    phase: Literal['before', 'during', 'after'] = 'during'
+    kind: Literal['single', 'multiple', 'rating', 'text', 'word', 'qna', 'quiz'] = 'single'
+    prompt: str = Field(default='', max_length=5000)
+    options: list[str] = Field(default_factory=list, max_length=12)
+    correct_index: int = Field(default=0, ge=0, le=11)
+    presenter_notes: str = Field(default='', max_length=3000)
+    availability: Literal['manual', 'scheduled'] = 'manual'
+    opens_at: datetime | None = None
+    closes_at: datetime | None = None
+    timezone: str = Field(default='UTC', max_length=80)
+    expected_revision: int = Field(default=0, ge=0)
+
+    @model_validator(mode='after')
+    def validate_draft(self):
+        if not self.title.strip():
+            raise ValueError('Give the activity a name')
+        if any(len(x) > 500 for x in self.options):
+            raise ValueError('Each answer choice must be 500 characters or fewer')
+        for value in (self.opens_at, self.closes_at):
+            if value and (value.tzinfo is None or value.utcoffset() is None):
+                raise ValueError('Availability dates must include a timezone')
+        try:
+            ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError:
+            raise ValueError('Choose a valid event timezone')
+        return self
+
+
+class CommandIn(BaseModel):
+    action: Literal['open', 'close', 'publish', 'unpublish']
+    expected_revision: int = Field(ge=0)
+
+
+def validate_ready(config):
+    draft = config['simple_draft']
+    kind = config['simple_kind']
+    if not draft['prompt'].strip():
+        raise HTTPException(422, 'Add the question before publishing or opening responses')
+    if kind in ('single', 'multiple', 'quiz'):
+        options = draft['options']
+        if len(options) < 2 or any(not x.strip() for x in options):
+            raise HTTPException(422, 'Complete at least two answer choices')
+        if len({x.strip().casefold() for x in options}) != len(options):
+            raise HTTPException(422, 'Answer choices must be different')
+        if kind == 'quiz' and draft['correct_index'] >= len(options):
+            raise HTTPException(422, 'Choose a correct answer')
+
+
+def check_revision(activity, expected):
+    if (activity.config or {}).get('simple_revision', 0) != expected:
+        raise HTTPException(409, 'Someone changed this activity. Reload it before saving your changes.')
+
+
+def draft_config(body):
+    return body.model_dump(mode='json', exclude={'expected_revision', 'title', 'phase', 'kind'})
+
+
+async def materialize(activity, db):
+    """Publish one immutable question only after readiness validation."""
+    validate_ready(activity.config)
+    if activity.type == 'q_and_a':
+        activity.description = activity.config['simple_draft']['prompt'].strip()
+        return
+    if activity.questions:
+        return
+    draft = activity.config['simple_draft']
+    question = ActivityQuestion(activity_id=activity.id, question_type=KINDS[activity.config['simple_kind']][1],
+        prompt=draft['prompt'].strip(), sequence=0, required=True, config={'points': 100} if activity.type == 'quiz' else {})
+    db.add(question)
+    await db.flush()
+    for i, label in enumerate(draft['options'] if activity.config['simple_kind'] in ('single', 'multiple', 'quiz') else []):
+        db.add(QuestionOption(question_id=question.id, label=label.strip(), sequence=i,
+            is_correct=(i == draft['correct_index']) if activity.type == 'quiz' else None))
+    await db.flush()
+    await db.refresh(activity, ['questions'])
+
+
+def open_activity(activity, now):
+    for question in activity.questions:
+        if question.status == 'active':
+            question.live_state = 'open'
+            question.config = {**(question.config or {}), 'opened_at': now.isoformat()}
+    question = next((q for q in activity.questions if q.status == 'active'), None)
+    activity.status = 'live'
+    activity.config = {**activity.config, 'show_mode': 'manual', 'current_question_id': question.id if question else None,
+                       'simple_opened_at': now.isoformat()}
+
+
+def close_activity(activity):
+    for question in activity.questions:
+        if question.live_state == 'open':
+            question.live_state = 'closed'
+    activity.status = 'closed'
+
+
+def window_dates(config):
+    draft = config['simple_draft']
+    try:
+        start, end = (datetime.fromisoformat(draft[k].replace('Z', '+00:00')) for k in ('opens_at', 'closes_at'))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(422, 'Set both opening and closing dates')
+    if start.tzinfo is None or end.tzinfo is None or end <= start:
+        raise HTTPException(422, 'Closing time must be after opening time, with a timezone')
+    return start, end
+
+
+async def schedule_tick(db, now=None):
+    now = now or datetime.now(timezone.utc)
+    rows = (await db.scalars(select(EngagementActivity).where(
+        EngagementActivity.config['simple_schedule_active'].as_boolean().is_(True),
+        EngagementActivity.status.in_(('scheduled', 'live', 'paused')),
+    ).options(selectinload(EngagementActivity.questions)).with_for_update(skip_locked=True))).all()
+    changes = []
+    for activity in rows:
+        if not activity.config.get('simple_workspace'):
+            continue
+        start, end = window_dates(activity.config)
+        if now >= end:
+            close_activity(activity)
+        elif now >= start and activity.status == 'scheduled':
+            open_activity(activity, now)
+        else:
+            continue
+        activity.config = {**activity.config, 'simple_revision': activity.config.get('simple_revision', 0) + 1}
+        changes.append((activity.id, activity.status))
+    await db.commit()
+    for activity_id, status in changes:
+        await publish(activity_id, 'activity.status_changed', {'status': status})
+    return changes
+
+
+@router.get('')
+async def workspace(identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    access = permissions(identity)
+    statement = select(EngagementActivity).where(EngagementActivity.org_id == identity.org_id,
+        EngagementActivity.event_id == identity.event_id, EngagementActivity.status != 'archived')
+    if access['speaker']:
+        statement = statement.where(EngagementActivity.id.in_(identity.allowed_activity_ids))
+    activities = list((await db.scalars(statement.order_by(EngagementActivity.created_at))).all())
+    ids = [a.id for a in activities]
+    counts = dict((await db.execute(select(ParticipantResponse.activity_id, func.count()).where(
+        ParticipantResponse.activity_id.in_(ids)).group_by(ParticipantResponse.activity_id))).all()) if ids else {}
+    return {'event_id': identity.event_id, 'permissions': access, 'activities': [
+        {'id': a.id, 'title': a.title, 'type': a.type, 'status': a.status,
+         'phase': a.config.get('simple_phase', 'during'), 'kind': a.config.get('simple_kind'),
+         'simple': bool(a.config.get('simple_workspace')), 'revision': a.config.get('simple_revision', 0),
+         'response_count': counts.get(a.id, 0)} for a in activities]}
+
+
+@router.post('/drafts', response_model=ActivityOut, status_code=201)
+async def create_draft(body: DraftIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'prepare')
+    if identity.identity_kind == 'speaker':
+        raise HTTPException(403, 'The organizer must assign an activity before you can prepare it')
+    activity = EngagementActivity(org_id=identity.org_id, event_id=identity.event_id,
+        title=body.title.strip(), type=KINDS[body.kind][0], created_by=identity.subject, config={
+            'simple_workspace': True, 'simple_phase': body.phase, 'simple_kind': body.kind,
+            'simple_draft': draft_config(body), 'simple_revision': 1, 'anonymous': True,
+            'moderation_enabled': True, 'profanity_filtering': True, 'allow_guest_participation': True,
+            'allow_answer_changes': False, 'live_results_enabled': False, 'leaderboard_enabled': False,
+            'auto_start_enabled': False, 'auto_close_enabled': False, 'show_automation_enabled': False,
+            'display_scene': 'welcome', 'display_token': secrets.token_urlsafe(24)})
+    db.add(activity)
+    await db.commit()
+    return await _fetch_activity(activity.id, db)
+
+
+@router.get('/activities/{activity_id}', response_model=ActivityOut)
+async def get_activity(activity_id: str, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    activity = await owned(activity_id, identity, db)
+    simple(activity)
+    return activity
+
+
+@router.put('/activities/{activity_id}', response_model=ActivityOut)
+async def save_draft(activity_id: str, body: DraftIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'prepare')
+    activity = await owned(activity_id, identity, db, lock=True)
+    simple(activity)
+    check_revision(activity, body.expected_revision)
+    if activity.status != 'draft' or activity.config.get('simple_published_at'):
+        raise HTTPException(409, 'Published questions cannot be edited. Create a new draft instead.')
+    if activity.questions:
+        raise HTTPException(409, 'This draft has published question data. Use the advanced studio.')
+    activity.title = body.title.strip()
+    activity.type = KINDS[body.kind][0]
+    activity.config = {**activity.config, 'simple_phase': body.phase, 'simple_kind': body.kind,
+        'simple_draft': draft_config(body), 'simple_revision': body.expected_revision + 1}
+    await db.commit()
+    return await _fetch_activity(activity.id, db)
+
+
+@router.post('/activities/{activity_id}/command', response_model=ActivityOut)
+async def command(activity_id: str, body: CommandIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'control')
+    activity = await owned(activity_id, identity, db, lock=True)
+    simple(activity)
+    check_revision(activity, body.expected_revision)
+    now = datetime.now(timezone.utc)
+    config = dict(activity.config)
+    if body.action == 'unpublish':
+        if activity.status != 'scheduled':
+            raise HTTPException(409, 'Only an activity that has not opened can be unscheduled')
+        activity.status = 'draft'
+        # Once published the question remains immutable; unscheduling must not
+        # remove options or answers. It can be reopened or archived in Advanced.
+        config['simple_schedule_active'] = False
+    elif body.action == 'close':
+        if activity.status not in ('live', 'paused'):
+            raise HTTPException(409, 'Responses are not open')
+        close_activity(activity)
+        config['simple_schedule_active'] = False
+    else:
+        if activity.status not in ('draft', 'scheduled', 'closed', 'paused', 'completed'):
+            raise HTTPException(409, 'This activity is already open')
+        await materialize(activity, db)
+        config['simple_published_at'] = config.get('simple_published_at') or now.isoformat()
+        activity.config = config
+        if body.action == 'publish':
+            if config['simple_draft']['availability'] != 'scheduled':
+                raise HTTPException(422, 'Choose an availability window in Prepare')
+            start, end = window_dates(config)
+            if end <= now:
+                raise HTTPException(422, 'The closing time must be in the future')
+            activity.status = 'scheduled'
+            config['simple_schedule_active'] = True
+            activity.config = config
+            if start <= now:
+                open_activity(activity, now)
+                config = dict(activity.config)
+        else:
+            config['simple_schedule_active'] = False
+            activity.config = config
+            open_activity(activity, now)
+            config = dict(activity.config)
+    activity.config = {**config, 'simple_revision': body.expected_revision + 1}
+    await db.commit()
+    await publish(activity.id, 'activity.status_changed', {'status': activity.status})
+    await publish(activity.id, 'question.changed', {'question_id': activity.config.get('current_question_id')})
+    return await _fetch_activity(activity.id, db)
+
+
+@router.get('/activities/{activity_id}/answers')
+async def answers(activity_id: str, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    activity = await owned(activity_id, identity, db)
+    simple(activity)
+    # No participant join or identity columns are selected on this endpoint.
+    responses = list((await db.scalars(select(ParticipantResponse).where(
+        ParticipantResponse.activity_id == activity.id).order_by(ParticipantResponse.submitted_at.desc()).limit(2000))).all())
+    moderation = list((await db.scalars(select(ModerationItem).where(ModerationItem.activity_id == activity.id)
+        .order_by(ModerationItem.created_at.desc()).limit(2000))).all())
+    qna = list((await db.scalars(select(EngagementQnaQuestion).where(EngagementQnaQuestion.activity_id == activity.id)
+        .order_by(EngagementQnaQuestion.created_at.desc()).limit(2000))).all())
+    return {'results': (await _compute_results(activity, db)).model_dump(),
+        'responses': [{'id': r.id, 'answer': r.answer_value, 'question_id': r.question_id} for r in responses],
+        'moderation': [{'id': m.id, 'text': m.content, 'status': m.status} for m in moderation],
+        'qna': [{'id': q.id, 'text': q.text, 'status': q.status} for q in qna],
+        'limit': 2000, 'anonymous': True}
+
+
+@router.get('/activities/{activity_id}/export.csv')
+async def export_answers(activity_id: str, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    data = await answers(activity_id, identity, db)
+    activity = await owned(activity_id, identity, db)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    def safe(value):
+        value = str(value if value is not None else '')
+        return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) else value
+    labels = {o.id: o.label for q in activity.questions for o in q.options}
+    writer.writerow(['Question', 'Anonymous answer', 'Review status'])
+    question_labels = {q.id: q.prompt for q in activity.questions}
+    from ..models import ResponseOptionSelection
+    selections = list((await db.execute(select(ResponseOptionSelection.response_id, ResponseOptionSelection.option_id)
+        .where(ResponseOptionSelection.response_id.in_([r['id'] for r in data['responses']])))).all())
+    selected = {}
+    for rid, oid in selections:
+        selected.setdefault(rid, []).append(labels.get(oid, ''))
+    for response in data['responses']:
+        writer.writerow([safe(question_labels.get(response['question_id'], activity.title)),
+            safe('; '.join(selected.get(response['id'], [])) or response['answer']), ''])
+    for question in data['qna']:
+        writer.writerow([safe(activity.config['simple_draft']['prompt']), safe(question['text']), question['status']])
+    return Response(output.getvalue(), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="anonymous-answers.csv"'})
+
+
+@router.get('/displays')
+async def workspace_displays(identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    access = permissions(identity)
+    if not (access['control'] or access['moderate']):
+        return []
+    from ..models import LiveDisplay
+    from .operations import _attach_connection_status, _ensure_display_short_codes
+    rows = list((await db.scalars(select(LiveDisplay).where(LiveDisplay.event_id == identity.event_id,
+        LiveDisplay.org_id == identity.org_id, LiveDisplay.status == 'active').order_by(LiveDisplay.created_at))).all())
+    await _ensure_display_short_codes(rows, db)
+    await _attach_connection_status(rows)
+    return [{'id': d.id, 'name': d.name, 'scene': d.scene, 'short_code': d.short_code,
+        'assigned_activity_id': d.assigned_activity_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
+        'connected': d.connected, 'connected_count': d.connected_count,
+        'connection_status_available': d.connection_status_available} for d in rows]
+
+
+class ReviewIn(BaseModel):
+    source: Literal['text', 'qna']
+    item_id: str = Field(min_length=1, max_length=64)
+    action: Literal['approve', 'hide', 'feature', 'answered']
+    display_id: str | None = None
+
+
+@router.post('/activities/{activity_id}/review')
+async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'moderate')
+    activity = await owned(activity_id, identity, db, lock=True)
+    simple(activity)
+    from ..models import LiveDisplay
+    from ..realtime import publish_display
+    model = ModerationItem if body.source == 'text' else EngagementQnaQuestion
+    item = await db.scalar(select(model).where(model.id == body.item_id, model.activity_id == activity.id).with_for_update())
+    if not item:
+        raise HTTPException(404, 'Response not found')
+    changed_displays = []
+    if body.action == 'feature':
+        approved = ('approved',) if body.source == 'text' else ('approved', 'featured', 'answered')
+        if item.status not in approved:
+            raise HTTPException(409, 'Approve this response before featuring it')
+        display = await db.scalar(select(LiveDisplay).where(LiveDisplay.id == body.display_id,
+            LiveDisplay.event_id == identity.event_id, LiveDisplay.org_id == identity.org_id,
+            LiveDisplay.status == 'active').with_for_update())
+        if not display:
+            raise HTTPException(404, 'Choose an event display')
+        text = item.content if body.source == 'text' else item.text
+        display.scene = 'announcement'
+        display.assigned_activity_id = activity.id
+        display.assigned_workflow_run_id = None
+        display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
+            'auto_follow_program': False, 'message': text, 'kicker': 'Anonymous response',
+            'subtitle': 'Reviewed by the event team', 'workspace_feature_id': item.id}
+        if body.source == 'qna':
+            item.status = 'featured'
+        changed_displays.append(display.id)
+    elif body.action == 'approve':
+        item.status = 'approved'
+    elif body.action == 'answered':
+        if body.source != 'qna':
+            raise HTTPException(422, 'Only audience questions can be marked answered')
+        item.status = 'answered'
+    else:
+        item.status = 'rejected' if body.source == 'text' else 'dismissed'
+        # Retract copies from every event display currently featuring this
+        # exact item, never unrelated channels or an unrelated newer feature.
+        displays = list((await db.scalars(select(LiveDisplay).where(
+            LiveDisplay.event_id == identity.event_id, LiveDisplay.org_id == identity.org_id,
+            LiveDisplay.settings['workspace_feature_id'].as_string() == item.id).with_for_update())).all())
+        for display in displays:
+            display.scene = 'welcome'
+            display.assigned_activity_id = None
+            display.assigned_workflow_run_id = None
+            display.settings = {**display.settings, 'message': '', 'workspace_feature_id': None,
+                'follow_activity': False, 'auto_follow_program': False, 'control_mode': 'manual'}
+            changed_displays.append(display.id)
+    await db.commit()
+    for display_id in changed_displays:
+        await publish_display(display_id, 'display.changed', {})
+    await publish(activity.id, 'qna.moderated' if body.source == 'qna' else 'moderation.changed', {})
+    return {'id': item.id, 'status': item.status}
+
+
+class SpeakerQuestionDisplayIn(BaseModel):
+    token: str = Field(min_length=1, max_length=10000)
+    display_id: str | None = None
+
+
+@router.post('/speaker-question-display')
+async def speaker_question_display(body: SpeakerQuestionDisplayIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    access = permissions(identity)
+    if not (access['control'] or access['moderate']):
+        raise HTTPException(403, 'Presenter or moderator access required')
+    import jwt
+    from ..config import settings
+    from ..models import LiveDisplay
+    from ..realtime import publish_display
+    try:
+        proof = jwt.decode(body.token, settings.internal_service_token, algorithms=['HS256'],
+            issuer='guesthub', audience='engagement-question')
+    except jwt.PyJWTError:
+        raise HTTPException(403, 'Question approval expired. Review and retry.')
+    if proof.get('event_id') != identity.event_id or proof.get('org_id') != identity.org_id:
+        raise HTTPException(404, 'Question not found for this event')
+    marker = 'speaker:' + proof['question_id']
+    if proof.get('action') == 'hide':
+        rows = list((await db.scalars(select(LiveDisplay).where(LiveDisplay.event_id == identity.event_id,
+            LiveDisplay.org_id == identity.org_id, LiveDisplay.settings['workspace_feature_id'].as_string() == marker).with_for_update())).all())
+        for display in rows:
+            display.scene = 'welcome'
+            display.assigned_activity_id = None
+            display.assigned_workflow_run_id = None
+            display.settings = {**display.settings, 'message': '', 'workspace_feature_id': None,
+                'follow_activity': False, 'auto_follow_program': False, 'control_mode': 'manual'}
+    elif proof.get('action') == 'show':
+        display = await db.scalar(select(LiveDisplay).where(LiveDisplay.id == body.display_id,
+            LiveDisplay.org_id == identity.org_id, LiveDisplay.event_id == identity.event_id,
+            LiveDisplay.status == 'active').with_for_update())
+        if not display:
+            raise HTTPException(404, 'Choose an event display')
+        display.scene = 'announcement'
+        display.assigned_activity_id = None
+        display.assigned_workflow_run_id = None
+        display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
+            'auto_follow_program': False, 'message': proof['text'], 'kicker': 'Anonymous question',
+            'subtitle': 'For ' + (proof.get('speaker') or 'the speakers'), 'workspace_feature_id': marker}
+        rows = [display]
+    else:
+        raise HTTPException(422, 'Unknown display action')
+    await db.commit()
+    for display in rows:
+        await publish_display(display.id, 'display.changed', {})
+    return {'updated': [d.id for d in rows]}

@@ -55,3 +55,12 @@ async def test_per_guest_rate_limit_retry_and_pagination(ctx):
  assert (await ctx.client.post(submit(ctx),json=payload())).status_code==429
  assert (await ctx.client.post(submit(ctx),json=first)).status_code==201
  assert (await ctx.client.get(inbox(ctx)+'?limit=5&offset=5')).json()['total']==20
+
+@pytest.mark.asyncio
+async def test_anonymous_only_event_does_not_retain_guest_identity(ctx):
+ await setup(ctx)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.setup_preferences={'speaker_questions_anonymous_only':True};await db.commit()
+ r=await ctx.client.post(submit(ctx),json=payload(anonymous=False));assert r.status_code==201,r.text
+ async with _Session() as db:
+  row=await db.get(SpeakerQuestion,r.json()['id']);assert row.anonymous and row.guest_id is None and row.submitted_name is None

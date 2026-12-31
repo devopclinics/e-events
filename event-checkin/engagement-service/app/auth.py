@@ -14,7 +14,7 @@ class Identity:
     aud="engagement", iss="guesthub" — same family as planner/ticketing/festiome.
     engagement-service trusts these claims as-is; there is no callback to the
     main backend on any request."""
-    identity_kind: str  # "staff" | "guest"
+    identity_kind: str  # "staff" | "guest" | "speaker" (workspace-only)
     subject: str
     event_id: str
     org_id: str
@@ -27,6 +27,7 @@ class Identity:
     # backend's POST /api/events/{id}/live/anon-token. Such participants are
     # tracked by ActivityParticipant.anon_id instead of .guest_id.
     is_anonymous: bool = False
+    allowed_activity_ids: tuple[str, ...] = ()
     allowed_session_ids: tuple[str, ...] = ()
     session_scope_enforced: bool = False
 
@@ -59,6 +60,7 @@ async def current_identity(authorization: str | None = Header(default=None)) -> 
         email=(decoded.get("email") or "").lower(),
         guest_admitted=bool(decoded.get("guest_admitted")),
         is_anonymous=bool(decoded.get("anon")),
+        allowed_activity_ids=tuple(decoded.get("allowed_activity_ids") or ()),
         allowed_session_ids=tuple(decoded.get("allowed_session_ids") or ()),
         session_scope_enforced=bool(decoded.get("session_scope_enforced")),
     )
@@ -66,9 +68,22 @@ async def current_identity(authorization: str | None = Header(default=None)) -> 
 
 def require_activity_session(identity: Identity, session_id: str | None, config: dict | None = None) -> None:
     """Enforce guest session and attendance scope without a core callback."""
-    if identity.identity_kind != "guest" or identity.is_anonymous:
+    if identity.identity_kind != "guest":
         return
     config = config or {}
+    if config.get('simple_workspace') and config.get('simple_schedule_active'):
+        from datetime import datetime, timezone
+        draft = config.get('simple_draft') or {}
+        try:
+            start = datetime.fromisoformat(draft['opens_at'].replace('Z', '+00:00'))
+            end = datetime.fromisoformat(draft['closes_at'].replace('Z', '+00:00'))
+            now = datetime.now(timezone.utc)
+            if not start <= now < end:
+                raise HTTPException(409, 'This activity is outside its availability window')
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(409, 'Activity availability is not configured')
+    if identity.is_anonymous:
+        return
     if config.get("eligibility") == "checked_in" and not identity.guest_admitted:
         raise HTTPException(403, "Check in before joining this activity")
     if session_id and identity.session_scope_enforced and session_id not in identity.allowed_session_ids:

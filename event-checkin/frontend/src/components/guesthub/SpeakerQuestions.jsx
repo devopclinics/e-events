@@ -7,13 +7,14 @@ export default function SpeakerQuestions({ event, token, previewMock=false, offl
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[sent,setSent]=useState(false);
   const requestId=useRef(null),sending=useRef(false);
   useEffect(()=>{if(!open||previewMock)return;let current=true;setLoadError('');api.getSpeakerPage(event.speaker_token).then(data=>{if(current)setSpeakers(data.speakers||[])}).catch(()=>{if(current)setLoadError('Speaker names could not load. You can still choose Any speaker.')});return()=>{current=false}},[open,event.speaker_token,previewMock]);
+  const anonymousOnly=!!event.setup_preferences?.speaker_questions_anonymous_only;
   if(!event.speaker_enabled)return null;
   async function submit(e){
     e.preventDefault();if(sending.current||!body.trim())return;
     sending.current=true;setBusy(true);setError('');
     try{
       requestId.current ||= crypto.randomUUID();
-      await api.submitSpeakerQuestion(event.id,{token,request_id:requestId.current,speaker_id:speaker||null,anonymous,body:body.trim()});
+      await api.submitSpeakerQuestion(event.id,{token,request_id:requestId.current,speaker_id:speaker||null,anonymous:anonymousOnly||anonymous,body:body.trim()});
       setSent(true);setBody('');requestId.current=null;
     }catch(e){setError(e.message||'Your question could not be sent. Please retry.')}finally{sending.current=false;setBusy(false)}
   }
@@ -26,8 +27,8 @@ export default function SpeakerQuestions({ event, token, previewMock=false, offl
       {loadError&&<p role="status">{loadError}</p>}
       <label>Your question<textarea required maxLength={3000} rows={5} value={body} disabled={busy} onChange={e=>edit(()=>setBody(e.target.value))} placeholder="What would you like to ask?"/></label>
       <span className="small">{body.length}/3000 characters</span>
-      <fieldset><legend>How should we identify you?</legend><label><input type="radio" name="speaker-question-identity" checked={anonymous} disabled={busy} onChange={()=>edit(()=>setAnonymous(true))}/> Send anonymously</label><label><input type="radio" name="speaker-question-identity" checked={!anonymous} disabled={busy} onChange={()=>edit(()=>setAnonymous(false))}/> Include my name{guestName?`: ${guestName}`:''}</label></fieldset>
-      <p className="small">{anonymous?'Your name and guest ID are not stored with this question. Avoid identifying details in your text.':'Your registration name will be shown to the organising team with this question.'} Questions are not published to other guests.</p>
+      {!anonymousOnly&&<fieldset><legend>How should we identify you?</legend><label><input type="radio" name="speaker-question-identity" checked={anonymous} disabled={busy} onChange={()=>edit(()=>setAnonymous(true))}/> Send anonymously</label><label><input type="radio" name="speaker-question-identity" checked={!anonymous} disabled={busy} onChange={()=>edit(()=>setAnonymous(false))}/> Include my name{guestName?`: ${guestName}`:''}</label></fieldset>}
+      <p className="small">{(anonymousOnly||anonymous)?'Your name and guest ID are not stored with this question. Avoid identifying details in your text.':'Your registration name will be shown to the organising team with this question.'} Questions are not published to other guests.</p>
       {previewMock&&<p role="status">Preview only. No question will be sent.</p>}
       {offline&&<p role="status">Connect to the internet before sending your question.</p>}
       {error&&<p role="alert">{error}</p>}

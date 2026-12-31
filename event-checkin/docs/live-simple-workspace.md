@@ -111,3 +111,13 @@ The projector join dock is enlarged from 3.15 to 11 container-width units; the
 dedicated Join / QR screen uses a large square, unrotated QR. Verify its final
 image bounds at projector and phone aspect ratios and physically rehearse scan
 range at the venue; screenshot checks do not establish a real camera distance.
+
+### Presenter question desk
+
+Presenter, moderator and speaker team links default to the parent/speaker queue.
+`view=answers&source=speaker` also opens it directly. The question desk hides
+activity phases and the activity sidebar, gives question cards a prominent
+Show on projector action, and keeps the selected screen preview beside the queue.
+On phones the preview starts collapsed. Search and answered/unanswered filters
+apply to loaded questions; pagination and its scope remain visible. Other tabs
+retain activity preparation, presentation and answer workflows.

@@ -17,6 +17,7 @@ export function staffRouteFeature(path, search='') {
   if (['/junior-platform','/juniors'].includes(path.replace(/\/+$/, ''))) return null
   if (/^\/(events(?:-redesign)?|help(?:-redesign)?|support-chat|training)$/.test(path)) return null
   if (path === '/guest-export') return 'export'
+  if (path === '/guest-name-tags') return 'guests'
   const tab = new URLSearchParams(search).get('tab')
   if (/addons/.test(path)) return tab || 'settings'
   if (/communications/.test(path)) return tab === 'settings' ? 'settings' : 'messages'

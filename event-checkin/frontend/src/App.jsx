@@ -564,7 +564,7 @@ function AppRoutes() {
       <Route path="/events-redesign" element={<ProtectedRoute><EventsListRedesignPage /></ProtectedRoute>} />
       <Route path="/events-redesign/:eventId/rsvp-preview" element={<EventRsvpPreviewPage />} />
       <Route path="/guest-export" element={<ProtectedRoute><GuestExportPage /></ProtectedRoute>} />
-      <Route path="/events/:eventId/name-tags" element={<ProtectedRoute><GuestNameTagsPage /></ProtectedRoute>} />
+      <Route path="/guest-name-tags" element={<ProtectedRoute><GuestNameTagsPage /></ProtectedRoute>} />
       <Route path="/guests-redesign" element={<ProtectedRoute><GuestsRedesignPage /></ProtectedRoute>} />
       <Route path="/communications-redesign" element={<ProtectedRoute><CommunicationsRedesignPage /></ProtectedRoute>} />
       <Route path="/billing-redesign" element={<ProtectedRoute><BillingRedesignPage /></ProtectedRoute>} />

@@ -227,3 +227,16 @@ test('confirmed guest-list filter survives a sign-in return',()=>{
  assert.equal(url.searchParams.get('event'),'B')
  assert.equal(url.searchParams.get('view'),'confirmed')
 })
+
+
+test('name-tag links preserve login returns and use guest-list grants',async()=>{
+ const event={id:'B',org_id:'org'}
+ assert.equal(safeOrganizerDestination('/guest-name-tags','B',[event],'org'),'/guest-name-tags?event=B')
+ assert.equal(authenticatedOrganizerReturn('/guest-name-tags?event=B',[event]),'/guest-name-tags?event=B')
+ assert.equal(authenticatedOrganizerReturn('/guest-name-tags?event=B',[]),null)
+ assert.equal(safeOrganizerDestination('/guest-name-tags?event=other','B',[event],'org'),null)
+ assert.equal(staffRouteFeature('/guest-name-tags'),'guests')
+ const h=harness({path:'/guest-name-tags',search:'?event=B'})
+ assert.notEqual(h.render(),'event-tasks');h.resolve([event]);await Promise.resolve();await Promise.resolve()
+ assert.equal(h.render(),'event-tasks');assert.equal(h.selected,'B')
+})

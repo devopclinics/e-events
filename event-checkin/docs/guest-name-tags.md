@@ -1,6 +1,6 @@
 # Guest name tags
 
-In **Guests**, choose **Print name tags**. Inside a guest's details, **Print name tag** selects that person only. An event-specific printing page is also available at `/events/{event_id}/name-tags`; it requires the usual Festio login and guest-list permissions.
+In **Guests**, choose **Print name tags**. Inside a guest's details, **Print name tag** selects that person only. An event-specific printing page is also available at `/guest-name-tags?event={event_id}`; it requires the usual Festio login and guest-list permissions.
 
 Only confirmed, non-test guests with an assigned table and a complete name are available. Choose a table, optionally search by name, select individual guests or **Select all shown**, then choose **Print** or **Download PDF**. Changing the table clears the selection. The table list and guest names are read through the existing authorized guest/event/seating APIs.
 

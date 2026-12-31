@@ -348,8 +348,6 @@ async def live_share_link(event_id: str, body: LiveShareLinkIn, user: User = Dep
     if not event.engagement_enabled:
         raise HTTPException(402, "Festio Live needs the Festio Live add-on. Buy it for this event to unlock it.", headers={"X-Required-Addon": "addon_engagement"})
     await _require_live_admin(event, user, db)
-    if body.role == "speaker" and not (body.activity_ids or body.speaker_ids):
-        raise HTTPException(422, "Assign at least one activity to the speaker")
     if body.speaker_ids:
         from ..models import GuestSpeaker
         speaker_ids = set((await db.scalars(select(GuestSpeaker.id).where(GuestSpeaker.event_id == event.id,

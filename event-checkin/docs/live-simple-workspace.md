@@ -65,7 +65,7 @@ GuestHub, while preserving other events' existing choice.
 - Presenter: prepare simple activities, read answers, run activities/programmes
   and displays; show questions and mark them answered without a review step.
 - Moderator: read queues, approve/feature/hide responses; no activity creation.
-- Speaker: edit only assigned unpublished activity drafts and read their
+- Speaker: create activities, edit their own or assigned unpublished drafts and read their
   anonymous results; read only questions addressed to explicitly assigned named
   speakers and mark those questions answered or unanswered. No projector control
   and no access to legacy staff APIs.
@@ -114,7 +114,7 @@ range at the venue; screenshot checks do not establish a real camera distance.
 
 ### Presenter question desk
 
-Presenter, moderator and speaker team links default to the parent/speaker queue.
+Presenter and moderator team links default to the parent/speaker queue; speaker links default to Prepare.
 `view=answers&source=speaker` also opens it directly. The question desk hides
 activity phases and the activity sidebar, gives question cards a prominent
 Show on projector action, and keeps the selected screen preview beside the queue.
@@ -142,8 +142,7 @@ Edit as new draft for activities that have already been published or opened.
 This reuses the authorized draft-creation API to copy the question, type, choices,
 timing and notes into a new unpublished draft with a revised title. The original
 activity, question IDs, answers and projector remain unchanged. Saving the revised
-draft does not open responses. Scoped speakers can edit assigned unpublished
-drafts; the organizer must create and assign any revised published activity.
+draft does not open responses. Scoped speakers can edit their own or assigned unpublished drafts and create revised copies of published activities they can access.
 
 ### QR welcome page
 
@@ -156,3 +155,12 @@ unchanged, and the existing guest activity experience opens after joining.
 Personal pass links retain their existing path. The new public welcome endpoint
 returns only the title of an enabled, non-cancelled event and applies the public
 event communications policy; the short-code resolver contract is unchanged.
+
+### Speaker-created activities
+
+Speaker links can start without an assigned activity or named question queue.
+New activities record the link subject as creator. The same link can list, edit
+unpublished drafts and read answers for its own activities as well as explicitly
+assigned activities. Another speaker link cannot access these activities unless
+they are assigned to it; event and organization scope remain mandatory. Organizer
+access is unchanged. Speaker links do not gain access to legacy staff APIs.

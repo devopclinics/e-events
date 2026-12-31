@@ -159,3 +159,14 @@ async def test_parent_recipient_selection_is_saved_filtered_and_displayed(ctx,mo
   assert scoped.json()['items']==[]
  assert (await ctx.client.post('/api/live/questions/'+code,json={**payload(a),'recipient_type':'participants'})).status_code==422
  assert (await ctx.client.post('/api/live/questions/'+code,json={**payload(),'recipient_type':'unknown'})).status_code==422
+
+@pytest.mark.asyncio
+async def test_speaker_link_can_start_without_assigned_activities(ctx,monkeypatch):
+ await prepare(ctx,monkeypatch)
+ response=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'speaker','hours':12})
+ assert response.status_code==200,response.text
+ claims=jwt.decode(response.json()['token'],'test-live-key-for-workspace-32bytes-minimum',algorithms=['HS256'],audience='engagement',issuer='guesthub')
+ assert claims['identity_kind']=='speaker' and claims['role']=='speaker'
+ assert claims['allowed_activity_ids']==[] and claims['allowed_speaker_ids']==[]
+ assert claims['capabilities']==['prepare']
+ assert (await ctx.client.get('/api/events/live/share/'+response.json()['code'])).status_code==200

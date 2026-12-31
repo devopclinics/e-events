@@ -234,3 +234,31 @@ async def test_all_simple_questions_are_visible_without_review_and_speaker_can_m
     action=f"/api/engagement/v1/workspace/activities/{a['id']}/review"
     assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'answered'})).status_code==200
     assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'feature','display_id':'none'})).status_code==403
+
+@pytest.mark.anyio
+async def test_speaker_creates_and_edits_own_activities_without_assignment(ctx):
+    c,h,event=ctx
+    unrelated=await create(c,title='Organizer private draft')
+    h['identity']=Identity(identity_kind='speaker',subject='share:speaker:one',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
+    assert (await c.get('/api/engagement/v1/workspace')).json()['activities']==[]
+    a=await create(c,title='Speaker question',kind='text',prompt='What would you like to explore?',created_by='owner',config={'simple_workspace':False})
+    assert a['status']=='draft' and not a['questions']
+    async with SessionLocal() as db:
+        stored=await db.get(EngagementActivity,a['id']);assert stored.created_by=='share:speaker:one' and stored.config['simple_workspace'] is True
+    listing=(await c.get('/api/engagement/v1/workspace')).json()
+    assert [x['id'] for x in listing['activities']]==[a['id']]
+    assert listing['permissions']['prepare'] and not listing['permissions']['share']
+    edited=await c.put(f"/api/engagement/v1/workspace/activities/{a['id']}",json={'title':'Edited speaker question','kind':'single','prompt':'Choose one','options':['First','Second'],'expected_revision':1})
+    assert edited.status_code==200,edited.text
+    assert edited.json()['config']['simple_draft']['prompt']=='Choose one'
+    assert (await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/answers")).status_code==200
+    assert (await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/export.csv")).status_code==200
+    assert (await c.get(f"/api/engagement/v1/workspace/activities/{unrelated['id']}")).status_code==404
+    h['identity']=Identity(identity_kind='speaker',subject='share:speaker:two',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
+    assert (await c.get('/api/engagement/v1/workspace')).json()['activities']==[]
+    assert (await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}")).status_code==404
+    assert (await c.put(f"/api/engagement/v1/workspace/activities/{a['id']}",json={'title':'Not mine','expected_revision':2})).status_code==404
+    h['identity']=Identity(identity_kind='speaker',subject='share:speaker:one',event_id='another-event',org_id='workspace-test',role='speaker',capabilities=('prepare',))
+    assert (await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}")).status_code==404
+    h['identity']=Identity(identity_kind='staff',subject='owner',event_id=event,org_id='workspace-test',role='admin')
+    assert {x['id'] for x in (await c.get('/api/engagement/v1/workspace')).json()['activities']}=={a['id'],unrelated['id']}

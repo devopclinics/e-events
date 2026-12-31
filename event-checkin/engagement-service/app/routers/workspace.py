@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,14 +48,14 @@ def require_permission(identity, name):
         raise HTTPException(403, 'Your team link does not allow this action')
 
 
-def activity_scope(identity, activity_id):
-    if identity.identity_kind == 'speaker' and activity_id not in identity.allowed_activity_ids:
-        raise HTTPException(404, 'Activity not assigned to this speaker')
+def activity_scope(identity, activity):
+    if identity.identity_kind == 'speaker' and activity.id not in identity.allowed_activity_ids and not (
+            activity.created_by == identity.subject and (activity.config or {}).get('simple_workspace')):
+        raise HTTPException(404, 'Activity not assigned to or created by this speaker')
 
 
 async def owned(activity_id, identity, db, lock=False):
     permissions(identity)
-    activity_scope(identity, activity_id)
     statement = select(EngagementActivity).where(EngagementActivity.id == activity_id,
         EngagementActivity.event_id == identity.event_id, EngagementActivity.org_id == identity.org_id)
     if lock:
@@ -63,6 +63,7 @@ async def owned(activity_id, identity, db, lock=False):
     activity = await db.scalar(statement.options(selectinload(EngagementActivity.questions).selectinload(ActivityQuestion.options)))
     if not activity:
         raise HTTPException(404, 'Activity not found')
+    activity_scope(identity, activity)
     return activity
 
 
@@ -210,7 +211,8 @@ async def workspace(identity: Identity = Depends(current_identity), db: AsyncSes
     statement = select(EngagementActivity).where(EngagementActivity.org_id == identity.org_id,
         EngagementActivity.event_id == identity.event_id, EngagementActivity.status != 'archived')
     if access['speaker']:
-        statement = statement.where(EngagementActivity.id.in_(identity.allowed_activity_ids))
+        statement = statement.where(or_(EngagementActivity.id.in_(identity.allowed_activity_ids),
+            (EngagementActivity.created_by == identity.subject) & EngagementActivity.config['simple_workspace'].as_boolean().is_(True)))
     activities = list((await db.scalars(statement.order_by(EngagementActivity.created_at))).all())
     ids = [a.id for a in activities]
     counts = dict((await db.execute(select(ParticipantResponse.activity_id, func.count()).where(
@@ -225,8 +227,6 @@ async def workspace(identity: Identity = Depends(current_identity), db: AsyncSes
 @router.post('/drafts', response_model=ActivityOut, status_code=201)
 async def create_draft(body: DraftIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
     require_permission(identity, 'prepare')
-    if identity.identity_kind == 'speaker':
-        raise HTTPException(403, 'The organizer must assign an activity before you can prepare it')
     activity = EngagementActivity(org_id=identity.org_id, event_id=identity.event_id,
         title=body.title.strip(), type=KINDS[body.kind][0], created_by=identity.subject, config={
             'simple_workspace': True, 'allow_optional_name': True, 'simple_phase': body.phase, 'simple_kind': body.kind,

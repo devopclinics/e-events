@@ -212,3 +212,21 @@ async def test_join_questions_apply_event_and_speaker_publication_gates(ctx,monk
  async with _Session() as db:
   e=await db.get(Event,ctx.ids['event_a']);e.cancelled=True;await db.commit()
  assert (await ctx.client.get('/api/live/join/ABC123/questions')).status_code==404
+
+
+@pytest.mark.asyncio
+async def test_join_questions_allow_a_shared_venue_without_losing_rate_protection(ctx,monkeypatch):
+ await prepare(ctx,monkeypatch)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.engagement_join_code='ABC123';await db.commit()
+ from app import ratelimit
+ calls=[]
+ async def record(key,limit,window,**kwargs):
+  calls.append((key,limit,window,kwargs));return len(calls)<4
+ monkeypatch.setattr(ratelimit,'_hit',record)
+ base='/api/live/join/ABC123/questions'
+ for ip in ['192.0.2.1','192.0.2.1','192.0.2.2']:
+  r=await ctx.client.post(base,json=payload(),headers={'cf-connecting-ip':ip});assert r.status_code==201,r.text
+ assert calls[0][0]==calls[1][0] and calls[1][0]!=calls[2][0]
+ assert all(c[1]==600 and c[2]==3600 and c[3]['fail_closed'] for c in calls)
+ assert (await ctx.client.post(base,json=payload(),headers={'cf-connecting-ip':'192.0.2.1'})).status_code==429

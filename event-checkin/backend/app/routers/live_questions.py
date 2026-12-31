@@ -124,7 +124,7 @@ async def submit_parent_question(code: str, body: ParentQuestionIn, request: Req
     return await submit_audience_question(f'parent-question:{code}', event, body, request, db)
 
 
-async def submit_audience_question(namespace, event, body, request, db):
+async def submit_audience_question(namespace, event, body, request, db, *, rate_scope="parent-question", rate_max=20):
     if body.recipient_type != 'speakers' and body.speaker_id:
         raise HTTPException(422, 'Choose a speaker only for questions addressed to speakers')
     name = None if body.anonymous else (body.submitted_name or '').strip()
@@ -141,8 +141,11 @@ async def submit_audience_question(namespace, event, body, request, db):
         speaker = next((s for s in await question_speakers(event, db) if s.id == body.speaker_id), None)
         if not speaker:
             raise HTTPException(422, 'Choose an active speaker for this event')
-    key = hashlib.sha256(f"{event.id}:{request.client.host if request.client else 'unknown'}".encode()).hexdigest()
-    if not await ratelimit._hit(f'rl:parent-question:{key}:{int(time.time())//3600}', 20, 3600, fail_closed=True):
+    # Match the platform public limiter: use the edge client address, not the
+    # internal reverse proxy shared by unrelated participants.
+    client_ip = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")
+    key = hashlib.sha256(f"{event.id}:{client_ip}".encode()).hexdigest()
+    if not await ratelimit._hit(f'rl:{rate_scope}:{key}:{int(time.time())//3600}', rate_max, 3600, fail_closed=True):
         raise HTTPException(429, 'You have sent several questions. Please try again later.')
     row = SpeakerQuestion(id=question_id, event_id=event.id, speaker_id=speaker.id if speaker else None,
         speaker_name=speaker.name if speaker else None, recipient_type=body.recipient_type, body=body.body, anonymous=body.anonymous, guest_id=None, submitted_name=name)
@@ -173,7 +176,10 @@ async def join_question_info(join_code: str, db: AsyncSession = Depends(get_db))
 @router.post('/live/join/{join_code}/questions', status_code=201)
 async def submit_join_question(join_code: str, body: ParentQuestionIn, request: Request, db: AsyncSession = Depends(get_db)):
     event = await join_question_event(join_code, db)
-    return await submit_audience_question(f'live-join-question:{event.id}', event, body, request, db)
+    # The public QR is used by a room sharing one Wi-Fi address. Keep a bounded
+    # venue limit separate from the legacy household question-link limit.
+    return await submit_audience_question(f'live-join-question:{event.id}', event, body, request, db,
+        rate_scope='live-join-question', rate_max=600)
 
 
 @router.get('/events/live/share/{code}/speaker-questions')

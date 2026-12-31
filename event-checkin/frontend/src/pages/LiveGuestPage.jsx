@@ -836,7 +836,7 @@ function AnonJoinForm({ eventId, onJoined, eventName, questionHref }) {
       <p>No account, password or download needed.</p>
       {error && <p className="live-welcome-error" role="alert">{error}</p>}
       {questionHref && <a className="live-welcome-question" href={questionHref}>Ask a question <span aria-hidden="true">→</span></a>}
-      <button className={`live-welcome-continue${questionHref ? " live-welcome-activity-choice" : ""}`} type="button" disabled={busy} onClick={() => join(false)}>{busy ? 'Connecting…' : 'Continue anonymously'}<span aria-hidden="true"> →</span></button>
+      <button className={`live-welcome-continue${questionHref ? " live-welcome-activity-choice" : ""}`} type="button" disabled={busy} onClick={() => join(false)}>{busy ? 'Connecting…' : 'Join Activities'}<span aria-hidden="true"> →</span></button>
       <p className="live-welcome-reassurance">You can choose to include your name when you send a question.</p>
       <details className="live-welcome-name"><summary>Prefer to use a display name?</summary>
         <form onSubmit={e => { e.preventDefault(); join(true) }}>

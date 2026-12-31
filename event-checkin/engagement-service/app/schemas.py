@@ -259,7 +259,12 @@ class CompleteSurveyOut(BaseModel):
     missing_question_ids: list[str] = Field(default_factory=list)
 
 
-class RespondIn(BaseModel):
+class OptionalAttribution(BaseModel):
+    anonymous: bool = True
+    submitted_name: str | None = Field(default=None, max_length=100)
+
+
+class RespondIn(OptionalAttribution):
     question_id: str
     idempotency_key: str = Field(max_length=80)
     selected_option_ids: list[str] = Field(default_factory=list)
@@ -324,7 +329,7 @@ class ResponseDetailOut(BaseModel):
     submitted_at: datetime
 
 
-class QnaSubmitIn(BaseModel):
+class QnaSubmitIn(OptionalAttribution):
     text: str = Field(min_length=1, max_length=2000)
 
 
@@ -333,6 +338,7 @@ class QnaModerateIn(BaseModel):
 
 
 class QnaQuestionOut(BaseModel):
+    submitted_name: str | None = None
     model_config = ConfigDict(from_attributes=True)
     id: str
     activity_id: str

@@ -164,3 +164,58 @@ async def test_core_approval_proof_scoped_to_event_and_moderator(ctx,monkeypatch
     assert (await c.post(url,json={'token':wrong,'display_id':did})).status_code==404
     h['identity']=Identity(identity_kind='speaker',subject='sp',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
     assert (await c.post(url,json={'token':proof,'display_id':did})).status_code==403
+
+@pytest.mark.anyio
+async def test_names_are_per_submission_explicit_and_never_inferred(ctx):
+    c,h,event=ctx;a=await create(c,kind='single',prompt='Choose',options=['A','B'])
+    opened=(await cmd(c,a,'open')).json();q=opened['questions'][0]
+    for subject,anonymous,name in [('one',False,'  Amina  '),('two',True,'Do not store this')]:
+        h['identity']=Identity(identity_kind='guest',subject=subject,name='Registration name must not be used',event_id=event,org_id='workspace-test',role='guest')
+        r=await c.post(f"/api/engagement/v1/activities/{a['id']}/respond",json={'question_id':q['id'],'selected_option_ids':[q['options'][0]['id']],'idempotency_key':str(uuid.uuid4()),'anonymous':anonymous,'submitted_name':name})
+        assert r.status_code==200,r.text
+    h['identity']=Identity(identity_kind='staff',subject='owner',event_id=event,org_id='workspace-test',role='admin')
+    data=(await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/answers")).json()
+    assert {r['submitted_name'] for r in data['responses']}=={'Amina',None}
+    assert 'Registration name must not be used' not in str(data) and 'Do not store this' not in str(data)
+    export=await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/export.csv")
+    assert 'Amina' in export.text and 'Anonymous' in export.text
+    async with SessionLocal() as db:
+        participants=list((await db.scalars(select(ActivityParticipant).where(ActivityParticipant.activity_id==a['id']))).all())
+        assert all(p.guest_id is None and p.display_name is None for p in participants)
+
+@pytest.mark.anyio
+async def test_named_qna_requires_explicit_choice_and_named_text_can_be_featured(ctx,monkeypatch):
+    c,h,event=ctx
+    from app import realtime
+    async def noop(*args,**kwargs):pass
+    monkeypatch.setattr(realtime,'publish_display',noop)
+    a=await create(c,kind='qna',prompt='Ask the speaker');await cmd(c,a,'open')
+    h['identity']=Identity(identity_kind='guest',subject='guest',event_id=event,org_id='workspace-test',role='guest')
+    url=f"/api/engagement/v1/activities/{a['id']}/qna"
+    assert (await c.post(url,json={'text':'Hello','anonymous':False,'submitted_name':' '})).status_code==422
+    r=await c.post(url,json={'text':'My question','anonymous':False,'submitted_name':'Amina'});assert r.status_code==201,r.text;qid=r.json()['id']
+    async with SessionLocal() as db:
+        d=LiveDisplay(org_id='workspace-test',event_id=event,name='Main',display_code=uuid.uuid4().hex[:12],access_token=uuid.uuid4().hex,scene='welcome',settings={});db.add(d);await db.commit();did=d.id
+    h['identity']=Identity(identity_kind='staff',subject='mod',event_id=event,org_id='workspace-test',role='moderator',capabilities=('moderate',))
+    review=f"/api/engagement/v1/workspace/activities/{a['id']}/review";body={'source':'qna','item_id':qid,'display_id':did}
+    assert (await c.post(review,json={**body,'action':'approve'})).status_code==200
+    assert (await c.post(review,json={**body,'action':'feature'})).status_code==200
+    async with SessionLocal() as db:assert (await db.get(LiveDisplay,did)).settings['kicker']=='Response from Amina'
+
+@pytest.mark.anyio
+async def test_survey_name_choice_is_finalized_without_reidentifying_previous_submission(ctx):
+    c,h,event=ctx;a=await create(c,kind='text',prompt='Your reflection')
+    opened=(await cmd(c,a,'open')).json();q=opened['questions'][0]
+    root=f"/api/engagement/v1/activities/{a['id']}"
+    for subject,attribution in [('anonymous-guest',{}),('named-guest',{'anonymous':False,'submitted_name':'Amina'})]:
+        h['identity']=Identity(identity_kind='guest',subject=subject,event_id=event,org_id='workspace-test',role='guest')
+        r=await c.post(root+'/respond',json={'question_id':q['id'],'answer_value':'My reflection','idempotency_key':str(uuid.uuid4())});assert r.status_code==200,r.text
+        r=await c.post(root+'/complete',json=attribution);assert r.status_code==200 and r.json()['completed'],r.text
+        # Neither a late autosave nor a repeated complete can reidentify an
+        # already-finalized anonymous response.
+        r=await c.post(root+'/respond',json={'question_id':q['id'],'answer_value':'Changed','idempotency_key':str(uuid.uuid4()),'anonymous':False,'submitted_name':'New name'})
+        assert r.status_code==409,r.text
+        r=await c.post(root+'/complete',json={'anonymous':False,'submitted_name':'New name'});assert r.status_code==200
+    h['identity']=Identity(identity_kind='staff',subject='owner',event_id=event,org_id='workspace-test',role='admin')
+    result=(await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/answers")).json()
+    assert {r['submitted_name'] for r in result['responses']}=={None,'Amina'}

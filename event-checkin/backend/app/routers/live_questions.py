@@ -1,6 +1,6 @@
 """Parent question link and scoped team access to the existing speaker inbox.
 
-Parent submissions create only anonymous SpeakerQuestion records, never guests.
+Parent submissions default to anonymous; an optional name never creates a guest.
 """
 import hashlib
 import secrets
@@ -34,6 +34,16 @@ async def question_event(event_id, db):
     from ..services.public_event_policy import require_safe_event_communications
     await require_safe_event_communications(event, db)
     return event
+
+
+async def question_speakers(event, db):
+    rows = list((await db.scalars(select(GuestSpeaker).where(GuestSpeaker.event_id == event.id,
+        GuestSpeaker.is_active.is_(True)).order_by(GuestSpeaker.sort_order, GuestSpeaker.name))).all())
+    allowed = (event.setup_preferences or {}).get('live_question_speaker_ids')
+    if isinstance(allowed, list):
+        rows = [row for row in rows if row.id in allowed]
+    return [row for row in rows if not any(role in (row.title or '').casefold()
+        for role in ('moderator', 'facilitator'))]
 
 
 async def parent_link(code, db):
@@ -76,20 +86,21 @@ async def create_parent_link(event_id: str, body: ParentLinkIn, user: User = Dep
         expires_at=expiry, created_by=user.id))
     await db.commit()
     return {'url': f"{(settings.public_base_url or 'https://festio.events').rstrip('/')}/questions/{code}",
-            'expires_at': expiry, 'anonymous': True}
+            'expires_at': expiry, 'anonymous_default': True, 'optional_name': True}
 
 
 @router.get('/live/questions/{code}')
 async def parent_question_info(code: str, db: AsyncSession = Depends(get_db)):
     _, event = await parent_link(code, db)
-    speakers = list((await db.scalars(select(GuestSpeaker).where(GuestSpeaker.event_id == event.id,
-        GuestSpeaker.is_active.is_(True)).order_by(GuestSpeaker.sort_order, GuestSpeaker.name))).all())
+    speakers = await question_speakers(event, db)
     return {'event_name': event.name, 'speakers': [{'id': s.id, 'name': s.name, 'title': s.title} for s in speakers],
-            'anonymous': True}
+            'anonymous_default': True, 'optional_name': True}
 
 
 class ParentQuestionIn(BaseModel):
     request_id: uuid.UUID
+    anonymous: bool = True
+    submitted_name: str | None = Field(default=None, max_length=100)
     speaker_id: str | None = Field(default=None, max_length=36)
     body: str = Field(min_length=1, max_length=3000)
 
@@ -104,30 +115,32 @@ class ParentQuestionIn(BaseModel):
 @router.post('/live/questions/{code}', status_code=201)
 async def submit_parent_question(code: str, body: ParentQuestionIn, request: Request, db: AsyncSession = Depends(get_db)):
     link, event = await parent_link(code, db)
+    name = None if body.anonymous else (body.submitted_name or '').strip()
+    if not body.anonymous and not name:
+        raise HTTPException(422, 'Enter your name, or choose to send anonymously')
     question_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'parent-question:{code}:{body.request_id}'))
     existing = await db.get(SpeakerQuestion, question_id)
     if existing:
-        if (existing.body, existing.speaker_id) != (body.body, body.speaker_id):
+        if (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name) != (body.body, body.speaker_id, body.anonymous, name):
             raise HTTPException(409, 'This request was already used. Start a new question.')
         return {'id': existing.id, 'status': 'received'}
     speaker = None
     if body.speaker_id:
-        speaker = await db.scalar(select(GuestSpeaker).where(GuestSpeaker.id == body.speaker_id,
-            GuestSpeaker.event_id == event.id, GuestSpeaker.is_active.is_(True)))
+        speaker = next((s for s in await question_speakers(event, db) if s.id == body.speaker_id), None)
         if not speaker:
             raise HTTPException(422, 'Choose an active speaker for this event')
     key = hashlib.sha256(f"{event.id}:{request.client.host if request.client else 'unknown'}".encode()).hexdigest()
     if not await ratelimit._hit(f'rl:parent-question:{key}:{int(time.time())//3600}', 20, 3600, fail_closed=True):
         raise HTTPException(429, 'You have sent several questions. Please try again later.')
     row = SpeakerQuestion(id=question_id, event_id=event.id, speaker_id=speaker.id if speaker else None,
-        speaker_name=speaker.name if speaker else None, body=body.body, anonymous=True, guest_id=None, submitted_name=None)
+        speaker_name=speaker.name if speaker else None, body=body.body, anonymous=body.anonymous, guest_id=None, submitted_name=name)
     db.add(row)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
         existing = await db.get(SpeakerQuestion, question_id)
-        if not existing or (existing.body, existing.speaker_id) != (body.body, body.speaker_id):
+        if not existing or (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name) != (body.body, body.speaker_id, body.anonymous, name):
             raise HTTPException(409, 'This request was already used. Start a new question.')
     return {'id': question_id, 'status': 'received'}
 
@@ -169,7 +182,8 @@ async def feature_token(event, row, action):
     now = datetime.now(timezone.utc)
     token = jwt.encode({'iss': 'guesthub', 'aud': 'engagement-question', 'iat': now,
         'exp': now + timedelta(seconds=60), 'event_id': event.id, 'org_id': event.org_id,
-        'question_id': row.id, 'text': row.body, 'speaker': row.speaker_name, 'action': action},
+        'question_id': row.id, 'text': row.body, 'speaker': row.speaker_name,
+        'submitted_name': None if row.anonymous else row.submitted_name, 'action': action},
         settings.engagement_internal_token, algorithm='HS256')
     return {'token': token}
 

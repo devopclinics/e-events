@@ -81,3 +81,11 @@
 
 .flb-donation-totals{display:grid;grid-template-columns:1fr 1fr;gap:1cqw;margin:1.1cqw 0}.flb-donation-totals article{padding:1.25cqw;border:1px solid #ffffff2c;border-radius:1.2cqw;background:#ffffff0b}.flb-donation-totals article:nth-child(2){border-color:#e7c56f99;background:#e7c56f12}.flb-donation-totals small{font-size:.68cqw;letter-spacing:.13em;text-transform:uppercase;color:#d8e5df}.flb-donation-totals h1{margin:.45cqw 0;font:700 3.3cqw/.95 Georgia,serif}.flb-donation-totals p{margin:0;color:#d1e2dc;font-size:.72cqw}.flb-donation-mission{margin-top:1.2cqw;padding:1cqw 1.2cqw;border-left:.22cqw solid #e7c56f;background:#ffffff0b;font:700 1.15cqw Georgia,serif}
 .flb-donation-count{display:flex;align-items:center;gap:.65cqw;margin-top:.9cqw;padding-top:.8cqw;border-top:1px solid #ffffff22}.flb-donation-count>strong{display:grid;place-items:center;min-width:2.5cqw;height:2.2cqw;padding:0 .45cqw;border-radius:.6cqw;background:#e7c56f;color:#123a2f;font:700 1.05cqw Georgia,serif}.flb-donation-count b,.flb-donation-count small{display:block}.flb-donation-count b{font-size:.72cqw}.flb-donation-count small{margin-top:.1cqw;color:#aac8bd;font-size:.5cqw;letter-spacing:0;text-transform:none}
+/* Large, square join codes remain legible at projector viewing distances. */
+.flb-join-dock{grid-template-columns:11cqw auto;gap:.9cqw;padding:.5cqw .8cqw;border-radius:1cqw}
+.flb-join-dock img{width:11cqw;height:11cqw;padding:.35cqw;border-radius:.4cqw;image-rendering:pixelated}
+.flb-join-dock strong{font-size:1.5cqw}.flb-join-dock small{font-size:.65cqw}.flb-join-dock span{font-size:.58cqw}.flb-join-dock>b{display:none}
+.flb-scene-join .flb-join{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:3cqw}
+.flb-scene-join .flb-qr{transform:none;padding:1cqw;max-width:37cqw;justify-self:end}
+.flb-scene-join .flb-qr img{width:35cqw;height:auto;aspect-ratio:1;image-rendering:pixelated}
+@media(max-aspect-ratio:1/1){.flb-join-dock{grid-template-columns:15cqw auto}.flb-join-dock img{width:15cqw;height:15cqw}.flb-join-dock strong{font-size:3.4cqw}.flb-join-dock small{font-size:1.4cqw}.flb-join-dock span{font-size:1.2cqw}.flb-scene-join .flb-join{grid-template-columns:1fr;gap:4cqw}.flb-scene-join .flb-qr{max-width:65cqw;justify-self:center}.flb-scene-join .flb-qr img{width:60cqw;height:60cqw}}

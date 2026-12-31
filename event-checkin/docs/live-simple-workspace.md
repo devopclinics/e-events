@@ -15,10 +15,10 @@ explicit Open or Publish. Publishing validates the question and creates its
 question/options together. Published content is immutable in this workspace;
 create a new draft for a different question. Revision checks reject stale edits.
 
-Each activity is anonymous by default and reuses Live's activity-specific
+Each activity is anonymous by default, with explicit optional per-submission names, and reuses Live's activity-specific
 anonymous participant implementation. Guest participation/discovery do not expose
 the private draft configuration or display token. The private answer and CSV
-endpoints do not select guest identity/contact columns. CSV values are escaped
+endpoints do not join registration identity/contact columns. Names are selected only when explicitly supplied for that submission. CSV values are escaped
 against spreadsheet formulas. Historical identified activities remain accessible
 through Advanced and are not silently relabeled as anonymous.
 
@@ -38,8 +38,8 @@ and operated from Present; full presentation editing remains in More tools.
 ## Anonymous parent and speaker questions
 
 Team access can create a seven-day anonymous parent question link. The parent
-form has no name, email, phone or guest registration field. It offers the event's
-active named speakers plus General questions. These submissions reuse the core
+form defaults to anonymous and offers an optional Include my name choice; it has no email, phone or guest registration field. It offers the event's
+active speakers plus General questions, excluding moderators/facilitators. An optional event preference `live_question_speaker_ids` can further restrict this list. Anonymous submissions discard any supplied name server-side; named submissions store only the name expressly entered. These submissions reuse the core
 `SpeakerQuestion` inbox and create no Guest or attendance rows. Retries preserve
 the submission ID. Inputs and active speaker ownership are checked server-side;
 submissions are rate limited. Parent links remain usable after an event ends,
@@ -89,3 +89,20 @@ The development browser fixture is kept outside the application source and must
 never be packaged as a production authentication implementation. Production
 promotion uses the existing scoped image/GitOps process after review of the
 isolated preview. No finalized event questions are required to review this flow.
+
+
+### Optional names and large join QR
+
+Migration `0012_optional_attribution.sql` adds nullable per-response and Q&A name
+columns with no identity backfill. Anonymous participant keys remain separate
+from registration identity even when a participant supplies a name. Every name
+choice is explicit; existing anonymous submissions are not reidentified. The
+survey final-submit step applies the chosen attribution to that draft, and
+completed simple-workspace submissions reject late autosaves. Named text still
+requires review before display. Exports and private queues distinguish provided
+names from anonymous submissions.
+
+The projector join dock is enlarged from 3.15 to 11 container-width units; the
+dedicated Join / QR screen uses a large square, unrotated QR. Verify its final
+image bounds at projector and phone aspect ratios and physically rehearse scan
+range at the venue; screenshot checks do not establish a real camera distance.

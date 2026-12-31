@@ -25,7 +25,7 @@ from ..metrics import RESPONSES
 from ..scoring import score_choice_response
 from ..schemas import (
     ActivityOut, ActivityResultsOut, CompleteSurveyOut, DraftAnswerOut, ParticipateStateOut,
-    QuestionResultOut, RespondIn, RespondOut, RuleOut,
+    QuestionResultOut, RespondIn, RespondOut, RuleOut, OptionalAttribution,
 )
 from ..wordcloud import word_cloud
 
@@ -73,6 +73,16 @@ async def _load_activity(activity_id: str, event_id: str, org_id: str, db: Async
     if not activity or activity.event_id != event_id or (org_id and activity.org_id != org_id):
         raise HTTPException(404, "Activity not found")
     return activity
+
+
+def submitted_name_for(activity, body):
+    """A name is explicit per submission, never inferred from guest identity."""
+    if not activity.config.get('simple_workspace') or body is None or body.anonymous:
+        return None
+    name = (body.submitted_name or '').strip()
+    if not name:
+        raise HTTPException(422, 'Enter your name, or choose to answer anonymously')
+    return name
 
 
 async def _get_or_create_participant(activity_id: str, identity: Identity, db: AsyncSession, truly_anonymous: bool = False) -> ActivityParticipant:
@@ -399,7 +409,7 @@ async def _display_payload(activity: EngagementActivity, db: AsyncSession, *, re
             for q in results.questions
         ],
         "leaderboard": leaderboard,
-        "featured_qna": ({"id": featured_qna.id, "text": featured_qna.text, "upvote_count": featured_qna.upvote_count, "status": featured_qna.status} if featured_qna else None),
+        "featured_qna": ({"id": featured_qna.id, "text": featured_qna.text, "submitted_name": getattr(featured_qna, "submitted_name", None), "upvote_count": featured_qna.upvote_count, "status": featured_qna.status} if featured_qna else None),
         "word_cloud": await _approved_word_cloud(activity.id, current_source.id, db) if current_source and current_source.question_type == "word_cloud" else [],
         "ai_insight": analysis.result if analysis else None,
         "room_pulse": {
@@ -533,7 +543,7 @@ async def get_participation_state(activity_id: str, identity: Identity = Depends
 
 
 @router.post("/activities/{activity_id}/complete", response_model=CompleteSurveyOut)
-async def complete_survey(activity_id: str, request: Request, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+async def complete_survey(activity_id: str, request: Request, body: OptionalAttribution | None = None, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
     """Finalize a survey/feedback participation. This is the ONLY thing that
     marks a guest's feedback as completed — answering individual questions via
     /respond (autosave) never does, by design: it neither sets this nor drives
@@ -562,6 +572,11 @@ async def complete_survey(activity_id: str, request: Request, identity: Identity
     missing = list(required_ids - answered_ids)
     if missing:
         return CompleteSurveyOut(completed=False, missing_question_ids=missing)
+    if activity.config.get('simple_workspace'):
+        name = submitted_name_for(activity, body)
+        from sqlalchemy import update
+        await db.execute(update(ParticipantResponse).where(ParticipantResponse.activity_id == activity.id,
+            ParticipantResponse.participant_id == participant.id).values(submitted_name=name))
     participant.completed_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(participant)
@@ -596,7 +611,11 @@ async def respond(activity_id: str, body: RespondIn, request: Request, identity:
 
     participant = await _get_or_create_participant(activity_id, identity, db, bool(activity.config.get("anonymous")))
 
+    if activity.config.get('simple_workspace') and participant.completed_at:
+        raise HTTPException(409, 'This response was already submitted')
+
     option_types = {"single_choice", "multiple_choice", "true_false", "yes_no", "ranking"}
+    submitted_name = submitted_name_for(activity, body)
     selected = list(dict.fromkeys(body.selected_option_ids))
     valid_option_ids = {o.id for o in question.options}
     if question.question_type in option_types:
@@ -647,6 +666,8 @@ async def respond(activity_id: str, body: RespondIn, request: Request, identity:
         )
     )
     if existing:
+        if activity.config.get('simple_workspace') and existing.submitted_name != submitted_name:
+            raise HTTPException(409, 'This answer was already saved with a different name choice. Reload before retrying.')
         return RespondOut(response_id=existing.id, score=None, correct=None)
 
     already = await db.scalar(
@@ -687,7 +708,7 @@ async def respond(activity_id: str, body: RespondIn, request: Request, identity:
         response = ParticipantResponse(
             activity_id=activity_id, question_id=body.question_id, participant_id=participant.id,
             answer_value=body.answer_value, response_time_ms=body.response_time_ms,
-            score=score, idempotency_key=body.idempotency_key,
+            score=score, idempotency_key=body.idempotency_key, submitted_name=submitted_name,
         )
         db.add(response)
         await db.flush()

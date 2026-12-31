@@ -211,6 +211,7 @@ class ParticipantResponse(Base):
     activity_id: Mapped[str] = mapped_column(String(36), ForeignKey("engagement_activities.id", ondelete="CASCADE"), index=True)
     question_id: Mapped[str] = mapped_column(String(36), ForeignKey("engagement_activity_questions.id", ondelete="CASCADE"), index=True)
     participant_id: Mapped[str] = mapped_column(String(36), ForeignKey("engagement_activity_participants.id", ondelete="CASCADE"), index=True)
+    submitted_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     answer_value: Mapped[dict | None] = mapped_column(JSONB, nullable=True)  # text/number/rating — null for pure choice questions
     response_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     score: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -270,6 +271,7 @@ class EngagementQnaQuestion(Base):
     activity_id: Mapped[str] = mapped_column(String(36), ForeignKey("engagement_activities.id", ondelete="CASCADE"), index=True)
     participant_id: Mapped[str] = mapped_column(String(36), ForeignKey("engagement_activity_participants.id", ondelete="CASCADE"))
     text: Mapped[str] = mapped_column(Text)
+    submitted_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending|answered|dismissed|featured
     upvote_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)

@@ -599,7 +599,7 @@ async def export_activity(activity_id: str, identity: Identity = Depends(current
     writer.writerow(["response_id", "question", "participant", "answer", "score", "response_time_ms", "submitted_at"])
     truly_anonymous = bool(activity.config.get("anonymous"))
     for response, prompt, name in responses:
-        writer.writerow([_csv_safe(response.id), _csv_safe(prompt), "Anonymous" if truly_anonymous else _csv_safe(name or "Guest"), _csv_safe(response.answer_value), response.score, response.response_time_ms, response.submitted_at.isoformat()])
+        writer.writerow([_csv_safe(response.id), _csv_safe(prompt), _csv_safe(getattr(response, "submitted_name", None)) if getattr(response, "submitted_name", None) else ("Anonymous" if truly_anonymous else _csv_safe(name or "Guest")), _csv_safe(response.answer_value), response.score, response.response_time_ms, response.submitted_at.isoformat()])
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{activity_id}-responses.csv"'})
 
 
@@ -630,8 +630,8 @@ async def response_details(activity_id: str, identity: Identity = Depends(curren
             id=response.id,
             question_id=response.question_id,
             question_prompt=prompt,
-            participant="Anonymous" if truly_anonymous else (name or "Guest"),
-            anonymous=truly_anonymous,
+            participant=getattr(response, "submitted_name", None) or ("Anonymous" if truly_anonymous else (name or "Guest")),
+            anonymous=truly_anonymous and not getattr(response, "submitted_name", None),
             answer_value=response.answer_value,
             selected_options=labels,
             score=response.score,

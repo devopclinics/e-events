@@ -6,3 +6,5 @@
 @media(prefers-color-scheme:dark){.lsw{--lsw-paper:#222725;--lsw-bg:#191c1b;--lsw-ink:#ecf2ed;--lsw-muted:#a6b3aa;--lsw-line:#3b453f;--lsw-accent:#c88a65;--lsw-sage:#303f32;--lsw-green:#a1d2a8}.lsw button.primary{color:#211810}.lsw-error{background:#422821;color:#ffb6a8}}
 .lsw-parent{max-width:620px;margin:35px auto}.lsw-parent .lsw-heading{padding:0 0 20px}.lsw-parent .lsw-main{padding:25px}.lsw-answer-sources{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:17px}.lsw-answer-sources button[aria-pressed=true]{border-color:var(--lsw-green);background:var(--lsw-sage)}
 @media(max-width:650px){.lsw-parent{margin:15px 10px}.lsw-parent .lsw-main{padding:20px}}
+
+.lsw .lsw-name-choice{display:flex;align-items:center;gap:9px;font-weight:500}.lsw .lsw-name-choice input[type=checkbox]{width:18px;height:18px;margin:0;flex-shrink:0}

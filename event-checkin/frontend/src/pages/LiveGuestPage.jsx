@@ -532,7 +532,7 @@ function QuestionCard({ question, index, onAnswer, busy, alreadyAnswered, draftM
   )
 }
 
-function QnaPanel({ guestToken, activityId, activityStatus, offline = false }) {
+function QnaPanel({ guestToken, activityId, activityStatus, offline = false, attribution = {} }) {
   const [items, setItems] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -551,7 +551,7 @@ function QnaPanel({ guestToken, activityId, activityStatus, offline = false }) {
     setError('')
     setNotice('')
     try {
-      const submitted = await api.liveGuestQnaSubmit(guestToken, activityId, text.trim())
+      const submitted = await api.liveGuestQnaSubmit(guestToken, activityId, text.trim(), attribution)
       setItems((current) => current ? [...current.filter((item) => item.id !== submitted.id), { ...submitted, is_mine: true }] : [{ ...submitted, is_mine: true }])
       setText('')
       setNotice('Question submitted for moderation. You can ask another question below.')
@@ -594,6 +594,7 @@ function QnaPanel({ guestToken, activityId, activityStatus, offline = false }) {
             </button>
             <div className="flex-1 text-sm font-semibold text-slate-800 dark:text-white">
               {q.text}
+              {q.submitted_name && <span className="mt-1 block text-xs font-normal">{q.submitted_name}</span>}
               {q.status === 'pending' && q.is_mine && <span className="ml-2 rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-violet-700 dark:bg-violet-900 dark:text-violet-200">Awaiting moderation</span>}
               {q.status === 'answered' && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200">Answered</span>}
               {q.status === 'featured' && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase text-amber-700 dark:bg-amber-900 dark:text-amber-200">Featured</span>}
@@ -691,6 +692,9 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
   const [reviewResults, setReviewResults] = useState(null)
   const [error, setError] = useState('')
   const idemKeys = useRef({})
+  const [anonymous,setAnonymous]=useState(true),[submittedName,setSubmittedName]=useState('')
+  useEffect(()=>{setAnonymous(true);setSubmittedName('')},[activityId])
+  function attribution(){return state?.activity.config?.simple_workspace?{anonymous,submitted_name:anonymous?null:submittedName.trim()}:undefined}
 
   const load = useCallback(async ({ isCurrent = () => true } = {}) => {
     try {
@@ -720,7 +724,7 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
     setBusy(true); setError('')
     try {
       if (!idemKeys.current[questionId]) idemKeys.current[questionId] = uid()
-      const result = await api.liveGuestRespond(guestToken, activityId, { question_id: questionId, idempotency_key: idemKeys.current[questionId], ...payload })
+      const result = await api.liveGuestRespond(guestToken, activityId, { question_id: questionId, idempotency_key: idemKeys.current[questionId], ...payload, ...attribution() })
       await load()
       return result
     } catch (e) { setError(e); return null } finally { setBusy(false) }
@@ -736,7 +740,7 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
   async function autosaveAnswer(questionId, payload) {
     if (offline || !navigator.onLine) { setError('Reconnect to save your response.'); return false }
     try {
-      await api.liveGuestRespond(guestToken, activityId, { question_id: questionId, idempotency_key: uid(), ...payload })
+      await api.liveGuestRespond(guestToken, activityId, { question_id: questionId, idempotency_key: uid(), ...payload, ...attribution() })
       return true
     } catch (e) { setError(e); return false }
   }
@@ -744,7 +748,7 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
   async function completeSurvey() {
     if (offline || !navigator.onLine) { setError('Reconnect to submit your response.'); return null }
     try {
-      const result = await api.liveGuestComplete(guestToken, activityId)
+      const result = await api.liveGuestComplete(guestToken, activityId, attribution())
       await load()
       return result
     } catch (e) { setError(e); return null }
@@ -767,11 +771,12 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
       </div>
       {error && error.code !== 'FESTIO_LIVE_UNAVAILABLE' && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-200">{error.message || error}</div>}
 
-      <fieldset disabled={offline || activity.status !== 'live'} className="live-response-fields grid min-w-0 gap-3 border-0 p-0 m-0">
+      {activity.config?.simple_workspace&&activity.status==='live'&&<section className="rounded-xl border p-4" aria-label="Your name choice"><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={!anonymous} disabled={busy||offline} onChange={e=>setAnonymous(!e.target.checked)}/>Include my name (optional)</label>{!anonymous&&<label className="mt-3 block text-sm">Your name<input className="mt-2 w-full rounded-xl border bg-transparent p-3" maxLength={100} autoComplete="name" value={submittedName} disabled={busy||offline} onChange={e=>setSubmittedName(e.target.value)}/></label>}<p className="mt-2 text-xs">{anonymous?'New submissions are anonymous by default. This does not change answers already sent.':'Your provided name accompanies new submissions for the team and may appear when text is shown on screen.'}</p></section>}
+      <fieldset disabled={offline || (activity.config?.simple_workspace&&!anonymous&&!submittedName.trim()) || activity.status !== 'live'} className="live-response-fields grid min-w-0 gap-3 border-0 p-0 m-0">
       {activity.status==='paused' && ['survey','feedback'].includes(activity.type) && <p role="status">The organizer has paused submissions. Your saved answers have not changed.</p>}
       {activity.type === 'q_and_a' ? (
         !guided || ['answering', 'results', 'complete'].includes(showPhase)
-          ? <QnaPanel guestToken={guestToken} activityId={activityId} activityStatus={activity.status} offline={offline} />
+          ? <QnaPanel guestToken={guestToken} activityId={activityId} activityStatus={activity.status} offline={offline} attribution={attribution()} />
           : <GuidedGuestNotice phase={showPhase} activity={activity}/>
       ) : activity.status === 'closed' || activity.status === 'completed' ? (
         guided && reviewResults ? <ParticipantReview activity={activity} results={reviewResults} myAnswers={my_answers} leaderboard={leaderboard}/> : guided ? <GuidedGuestNotice phase="complete" activity={activity}/> : <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-900">This activity has ended — thanks for joining!</div>
@@ -1015,7 +1020,7 @@ export default function LiveGuestPage() {
                 className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 text-left dark:border-slate-700 dark:bg-slate-900">
                 <div>
                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">{a.title}</div>
-                  {a.config?.simple_phase && <div className="mt-1 text-xs">{{before:'Before the event',during:'During the event',after:'After the event'}[a.config.simple_phase]} · Anonymous answers</div>}
+                  {a.config?.simple_phase && <div className="mt-1 text-xs">{{before:'Before the event',during:'During the event',after:'After the event'}[a.config.simple_phase]} · Anonymous by default</div>}
                   <div className="text-xs font-bold uppercase tracking-wide text-teal-700 dark:text-teal-300">{a.status === 'live' ? (['survey', 'feedback'].includes(a.type) ? 'Open now' : 'Live now') : ['closed', 'completed'].includes(a.status) ? 'Review results' : 'Paused'}{a.session_title ? ` · ${a.session_title}` : ''}</div>
                 </div>
                 <span aria-hidden="true">›</span>

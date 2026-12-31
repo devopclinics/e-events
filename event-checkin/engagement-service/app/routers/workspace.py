@@ -229,7 +229,7 @@ async def create_draft(body: DraftIn, identity: Identity = Depends(current_ident
         raise HTTPException(403, 'The organizer must assign an activity before you can prepare it')
     activity = EngagementActivity(org_id=identity.org_id, event_id=identity.event_id,
         title=body.title.strip(), type=KINDS[body.kind][0], created_by=identity.subject, config={
-            'simple_workspace': True, 'simple_phase': body.phase, 'simple_kind': body.kind,
+            'simple_workspace': True, 'allow_optional_name': True, 'simple_phase': body.phase, 'simple_kind': body.kind,
             'simple_draft': draft_config(body), 'simple_revision': 1, 'anonymous': True,
             'moderation_enabled': True, 'profanity_filtering': True, 'allow_guest_participation': True,
             'allow_answer_changes': False, 'live_results_enabled': False, 'leaderboard_enabled': False,
@@ -319,18 +319,27 @@ async def command(activity_id: str, body: CommandIn, identity: Identity = Depend
 async def answers(activity_id: str, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
     activity = await owned(activity_id, identity, db)
     simple(activity)
-    # No participant join or identity columns are selected on this endpoint.
+    # No registration identity is joined; names are explicit per submission.
     responses = list((await db.scalars(select(ParticipantResponse).where(
         ParticipantResponse.activity_id == activity.id).order_by(ParticipantResponse.submitted_at.desc()).limit(2000))).all())
     moderation = list((await db.scalars(select(ModerationItem).where(ModerationItem.activity_id == activity.id)
         .order_by(ModerationItem.created_at.desc()).limit(2000))).all())
     qna = list((await db.scalars(select(EngagementQnaQuestion).where(EngagementQnaQuestion.activity_id == activity.id)
         .order_by(EngagementQnaQuestion.created_at.desc()).limit(2000))).all())
+    from ..models import ResponseOptionSelection
+    selections = list((await db.execute(select(ResponseOptionSelection.response_id, QuestionOption.label)
+        .join(QuestionOption, QuestionOption.id == ResponseOptionSelection.option_id)
+        .where(ResponseOptionSelection.response_id.in_([r.id for r in responses]))
+        .order_by(ResponseOptionSelection.sequence))).all()) if responses else []
+    choices = {}
+    for rid, label in selections:
+        choices.setdefault(rid, []).append(label)
+    names = {r.id: r.submitted_name for r in responses}
     return {'results': (await _compute_results(activity, db)).model_dump(),
-        'responses': [{'id': r.id, 'answer': r.answer_value, 'question_id': r.question_id} for r in responses],
-        'moderation': [{'id': m.id, 'text': m.content, 'status': m.status} for m in moderation],
-        'qna': [{'id': q.id, 'text': q.text, 'status': q.status} for q in qna],
-        'limit': 2000, 'anonymous': True}
+        'responses': [{'id': r.id, 'answer': r.answer_value, 'question_id': r.question_id, 'submitted_name': r.submitted_name, 'selected_options': choices.get(r.id, [])} for r in responses],
+        'moderation': [{'id': m.id, 'text': m.content, 'status': m.status, 'submitted_name': names.get(m.response_id)} for m in moderation],
+        'qna': [{'id': q.id, 'text': q.text, 'status': q.status, 'submitted_name': q.submitted_name} for q in qna],
+        'limit': 2000, 'anonymous_default': True}
 
 
 @router.get('/activities/{activity_id}/export.csv')
@@ -343,7 +352,7 @@ async def export_answers(activity_id: str, identity: Identity = Depends(current_
         value = str(value if value is not None else '')
         return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) else value
     labels = {o.id: o.label for q in activity.questions for o in q.options}
-    writer.writerow(['Question', 'Anonymous answer', 'Review status'])
+    writer.writerow(['Question', 'Answer', 'Name (optional)', 'Review status'])
     question_labels = {q.id: q.prompt for q in activity.questions}
     from ..models import ResponseOptionSelection
     selections = list((await db.execute(select(ResponseOptionSelection.response_id, ResponseOptionSelection.option_id)
@@ -353,10 +362,10 @@ async def export_answers(activity_id: str, identity: Identity = Depends(current_
         selected.setdefault(rid, []).append(labels.get(oid, ''))
     for response in data['responses']:
         writer.writerow([safe(question_labels.get(response['question_id'], activity.title)),
-            safe('; '.join(selected.get(response['id'], [])) or response['answer']), ''])
+            safe('; '.join(selected.get(response['id'], [])) or response['answer']), safe(response.get('submitted_name') or 'Anonymous'), ''])
     for question in data['qna']:
-        writer.writerow([safe(activity.config['simple_draft']['prompt']), safe(question['text']), question['status']])
-    return Response(output.getvalue(), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="anonymous-answers.csv"'})
+        writer.writerow([safe(activity.config['simple_draft']['prompt']), safe(question['text']), safe(question.get('submitted_name') or 'Anonymous'), question['status']])
+    return Response(output.getvalue(), media_type='text/csv', headers={'Content-Disposition': 'attachment; filename="activity-answers.csv"'})
 
 
 @router.get('/displays')
@@ -405,11 +414,13 @@ async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(
         if not display:
             raise HTTPException(404, 'Choose an event display')
         text = item.content if body.source == 'text' else item.text
+        response = await db.get(ParticipantResponse, item.response_id) if body.source == 'text' else item
+        name = response.submitted_name if response else None
         display.scene = 'announcement'
         display.assigned_activity_id = activity.id
         display.assigned_workflow_run_id = None
         display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
-            'auto_follow_program': False, 'message': text, 'kicker': 'Anonymous response',
+            'auto_follow_program': False, 'message': text, 'kicker': ('Response from ' + name) if name else 'Anonymous response',
             'subtitle': 'Reviewed by the event team', 'workspace_feature_id': item.id}
         if body.source == 'qna':
             item.status = 'featured'
@@ -482,7 +493,7 @@ async def speaker_question_display(body: SpeakerQuestionDisplayIn, identity: Ide
         display.assigned_activity_id = None
         display.assigned_workflow_run_id = None
         display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
-            'auto_follow_program': False, 'message': proof['text'], 'kicker': 'Anonymous question',
+            'auto_follow_program': False, 'message': proof['text'], 'kicker': ('Question from ' + proof['submitted_name']) if proof.get('submitted_name') else 'Anonymous question',
             'subtitle': 'For ' + (proof.get('speaker') or 'the speakers'), 'workspace_feature_id': marker}
         rows = [display]
     else:

@@ -10,7 +10,7 @@ from ..realtime import publish
 from ..ratelimit import enforce_rate_limit
 from ..schemas import QnaModerateIn, QnaQuestionOut, QnaSubmitIn
 from .activities import _fetch_activity
-from .participate import _get_or_create_participant, _participant_locator
+from .participate import _get_or_create_participant, _participant_locator, submitted_name_for
 
 router = APIRouter(prefix="/api/engagement/v1", tags=["engagement-qna"])
 
@@ -88,7 +88,7 @@ async def submit_qna(activity_id: str, body: QnaSubmitIn, request: Request, iden
     if not body.text.strip():
         raise HTTPException(422, "Enter a question")
     participant = await _get_or_create_participant(activity_id, identity, db, bool(activity.config.get("anonymous")))
-    qna = EngagementQnaQuestion(activity_id=activity_id, participant_id=participant.id, text=body.text.strip())
+    qna = EngagementQnaQuestion(activity_id=activity_id, participant_id=participant.id, text=body.text.strip(), submitted_name=submitted_name_for(activity, body))
     db.add(qna)
     await db.commit()
     await db.refresh(qna)

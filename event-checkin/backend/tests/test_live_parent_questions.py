@@ -84,3 +84,27 @@ async def test_parent_link_stays_available_after_event_until_expiry(ctx,monkeypa
  async with _Session() as db:
   e=await db.get(Event,ctx.ids['event_a']);e.cancelled=True;await db.commit()
  assert (await ctx.client.get('/api/live/questions/'+code)).status_code==404
+
+@pytest.mark.asyncio
+async def test_parent_name_is_optional_and_only_stored_on_explicit_choice(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ anonymous={**payload(a),'submitted_name':'Must not be retained'}
+ r=await ctx.client.post('/api/live/questions/'+code,json=anonymous);assert r.status_code==201,r.text
+ async with _Session() as db:
+  row=await db.get(SpeakerQuestion,r.json()['id']);assert row.anonymous and row.submitted_name is None
+ named={**payload(b),'anonymous':False,'submitted_name':'  Amina  '}
+ r=await ctx.client.post('/api/live/questions/'+code,json=named);assert r.status_code==201,r.text
+ async with _Session() as db:
+  row=await db.get(SpeakerQuestion,r.json()['id']);assert not row.anonymous and row.submitted_name=='Amina' and row.guest_id is None
+ assert (await ctx.client.post('/api/live/questions/'+code,json=named)).json()['id']==r.json()['id']
+ assert (await ctx.client.post('/api/live/questions/'+code,json={**named,'submitted_name':'Another name'})).status_code==409
+ assert (await ctx.client.post('/api/live/questions/'+code,json={**payload(),'anonymous':False,'submitted_name':' '})).status_code==422
+
+@pytest.mark.asyncio
+async def test_parent_choices_do_not_include_moderators_or_facilitators(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ async with _Session() as db:
+  mod=GuestSpeaker(event_id=ctx.ids['event_a'],name='Do not include',title='Moderator / Facilitator',is_active=True);db.add(mod);await db.commit();mid=mod.id
+ info=await ctx.client.get('/api/live/questions/'+code)
+ assert {s['id'] for s in info.json()['speakers']}=={a,b}
+ assert (await ctx.client.post('/api/live/questions/'+code,json=payload(mid))).status_code==422

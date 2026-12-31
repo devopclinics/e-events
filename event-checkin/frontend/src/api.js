@@ -2005,11 +2005,11 @@ export const api = {
   liveGuestProgramParticipation: (guestToken) => liveGuestReq(guestToken, 'GET', '/v1/my-program-participation'),
   liveGuestParticipate: (guestToken, activityId) => liveGuestReq(guestToken, 'GET', `/v1/activities/${activityId}/participate`),
   liveGuestRespond: (guestToken, activityId, body) => liveGuestReq(guestToken, 'POST', `/v1/activities/${activityId}/respond`, body),
-  liveGuestComplete: (guestToken, activityId) => liveGuestReq(guestToken, 'POST', `/v1/activities/${activityId}/complete`),
+  liveGuestComplete: (guestToken, activityId, attribution) => liveGuestReq(guestToken, 'POST', `/v1/activities/${activityId}/complete`, attribution),
   liveGuestResults: (guestToken, activityId) => liveGuestReq(guestToken, 'GET', `/v1/activities/${activityId}/results`),
   liveGuestLeaderboard: (guestToken, activityId) => liveGuestReq(guestToken, 'GET', `/v1/activities/${activityId}/leaderboard`),
   liveGuestQnaList: (guestToken, activityId) => liveGuestReq(guestToken, 'GET', `/v1/activities/${activityId}/qna`),
-  liveGuestQnaSubmit: (guestToken, activityId, text) => liveGuestReq(guestToken, 'POST', `/v1/activities/${activityId}/qna`, { text }),
+  liveGuestQnaSubmit: (guestToken, activityId, text, attribution = {}) => liveGuestReq(guestToken, 'POST', `/v1/activities/${activityId}/qna`, { text, ...attribution }),
   liveGuestQnaUpvote: (guestToken, qnaId) => liveGuestReq(guestToken, 'POST', `/v1/qna/${qnaId}/upvote`),
   liveGuestRealtimeTicket: (guestToken, activityId) => liveGuestReq(guestToken, 'GET', `/v1/activities/${activityId}/realtime-ticket`),
 
@@ -2281,7 +2281,7 @@ export function liveWorkspaceApi(eventId, token = '') {
       const res = await fetch(`/api/engagement/v1/workspace/activities/${id}/export.csv`, {headers:{Authorization:`Bearer ${bearer}`}})
       if(!res.ok) throw new Error('Could not export answers. Please retry.')
       const url = URL.createObjectURL(await res.blob()), a = document.createElement('a')
-      a.href=url; a.download='anonymous-answers.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000)
+      a.href=url; a.download='activity-answers.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000)
     },
   }
 }

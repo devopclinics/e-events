@@ -325,7 +325,7 @@ async def answers(activity_id: str, identity: Identity = Depends(current_identit
     moderation = list((await db.scalars(select(ModerationItem).where(ModerationItem.activity_id == activity.id)
         .order_by(ModerationItem.created_at.desc()).limit(2000))).all())
     qna = list((await db.scalars(select(EngagementQnaQuestion).where(EngagementQnaQuestion.activity_id == activity.id)
-        .order_by(EngagementQnaQuestion.created_at.desc()).limit(2000))).all())
+        .order_by(EngagementQnaQuestion.created_at.asc(), EngagementQnaQuestion.id))).all())
     from ..models import ResponseOptionSelection
     selections = list((await db.execute(select(ResponseOptionSelection.response_id, QuestionOption.label)
         .join(QuestionOption, QuestionOption.id == ResponseOptionSelection.option_id)
@@ -394,7 +394,10 @@ class ReviewIn(BaseModel):
 
 @router.post('/activities/{activity_id}/review')
 async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
-    require_permission(identity, 'moderate')
+    access = permissions(identity)
+    allowed = access['moderate'] or (body.source == 'qna' and (access['control'] or (access['speaker'] and body.action == 'answered')))
+    if not allowed:
+        raise HTTPException(403, 'Your team link does not allow this question action')
     activity = await owned(activity_id, identity, db, lock=True)
     simple(activity)
     from ..models import LiveDisplay
@@ -405,8 +408,7 @@ async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(
         raise HTTPException(404, 'Response not found')
     changed_displays = []
     if body.action == 'feature':
-        approved = ('approved',) if body.source == 'text' else ('approved', 'featured', 'answered')
-        if item.status not in approved:
+        if body.source == 'text' and item.status != 'approved':
             raise HTTPException(409, 'Approve this response before featuring it')
         display = await db.scalar(select(LiveDisplay).where(LiveDisplay.id == body.display_id,
             LiveDisplay.event_id == identity.event_id, LiveDisplay.org_id == identity.org_id,
@@ -421,8 +423,8 @@ async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(
         display.assigned_workflow_run_id = None
         display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
             'auto_follow_program': False, 'message': text, 'kicker': ('Response from ' + name) if name else 'Anonymous response',
-            'subtitle': 'Reviewed by the event team', 'workspace_feature_id': item.id}
-        if body.source == 'qna':
+            'subtitle': 'Audience question' if body.source == 'qna' else 'Selected by the event team', 'workspace_feature_id': item.id}
+        if body.source == 'qna' and item.status != 'answered':
             item.status = 'featured'
         changed_displays.append(display.id)
     elif body.action == 'approve':
@@ -432,7 +434,10 @@ async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(
             raise HTTPException(422, 'Only audience questions can be marked answered')
         item.status = 'answered'
     else:
-        item.status = 'rejected' if body.source == 'text' else 'dismissed'
+        if body.source == 'text':
+            item.status = 'rejected'
+        elif item.status == 'featured':
+            item.status = 'open'
         # Retract copies from every event display currently featuring this
         # exact item, never unrelated channels or an unrelated newer feature.
         displays = list((await db.scalars(select(LiveDisplay).where(
@@ -470,7 +475,7 @@ async def speaker_question_display(body: SpeakerQuestionDisplayIn, identity: Ide
         proof = jwt.decode(body.token, settings.internal_service_token, algorithms=['HS256'],
             issuer='guesthub', audience='engagement-question')
     except jwt.PyJWTError:
-        raise HTTPException(403, 'Question approval expired. Review and retry.')
+        raise HTTPException(403, 'Question display access expired. Please retry.')
     if proof.get('event_id') != identity.event_id or proof.get('org_id') != identity.org_id:
         raise HTTPException(404, 'Question not found for this event')
     marker = 'speaker:' + proof['question_id']

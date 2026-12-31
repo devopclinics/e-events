@@ -33,13 +33,14 @@ async def list_qna(activity_id: str, identity: Identity = Depends(current_identi
     if identity.identity_kind != "staff":
         require_guest(identity)
         require_activity_session(identity, activity.session_id, activity.config)
+    direct_queue = bool(activity.config.get('simple_workspace'))
     participant = None
     if identity.identity_kind == "guest":
         column, subject = _participant_locator(activity_id, identity, bool(activity.config.get("anonymous")))
         participant = await db.scalar(
             select(ActivityParticipant).where(ActivityParticipant.activity_id == activity_id, column == subject)
         )
-        visibility = EngagementQnaQuestion.status.in_(("featured", "answered"))
+        visibility = EngagementQnaQuestion.id.is_not(None) if direct_queue else EngagementQnaQuestion.status.in_(("featured", "answered"))
         if participant:
             # A pending submission remains private, but its author must be able
             # to see that it was saved and is awaiting moderation.
@@ -51,7 +52,7 @@ async def list_qna(activity_id: str, identity: Identity = Depends(current_identi
                 ),
             )
     else:
-        visibility = EngagementQnaQuestion.status.in_(("pending", "featured", "answered", "dismissed"))
+        visibility = EngagementQnaQuestion.id.is_not(None) if direct_queue else EngagementQnaQuestion.status.in_(("pending", "featured", "answered", "dismissed"))
     rows = (await db.execute(
         select(EngagementQnaQuestion).where(EngagementQnaQuestion.activity_id == activity_id, visibility)
         .order_by(EngagementQnaQuestion.upvote_count.desc(), EngagementQnaQuestion.created_at.asc())
@@ -66,6 +67,8 @@ async def list_qna(activity_id: str, identity: Identity = Depends(current_identi
         )).scalars().all())
     out = [QnaQuestionOut.model_validate(r) for r in rows]
     for o in out:
+        if direct_queue and o.status not in ('featured', 'answered'):
+            o.status = 'open'
         o.upvoted_by_me = o.id in upvoted_ids
         o.is_mine = bool(participant and next(r for r in rows if r.id == o.id).participant_id == participant.id)
     return out
@@ -88,7 +91,7 @@ async def submit_qna(activity_id: str, body: QnaSubmitIn, request: Request, iden
     if not body.text.strip():
         raise HTTPException(422, "Enter a question")
     participant = await _get_or_create_participant(activity_id, identity, db, bool(activity.config.get("anonymous")))
-    qna = EngagementQnaQuestion(activity_id=activity_id, participant_id=participant.id, text=body.text.strip(), submitted_name=submitted_name_for(activity, body))
+    qna = EngagementQnaQuestion(activity_id=activity_id, participant_id=participant.id, text=body.text.strip(), submitted_name=submitted_name_for(activity, body), status='open' if activity.config.get('simple_workspace') else 'pending')
     db.add(qna)
     await db.commit()
     await db.refresh(qna)
@@ -107,7 +110,7 @@ async def upvote_qna(qna_id: str, request: Request, identity: Identity = Depends
     require_activity_session(identity, activity.session_id, activity.config)
     if activity.config.get("show_mode") == "guided" and activity.config.get("show_phase") not in ("answering", "results"):
         raise HTTPException(409, "The presenter has closed Q&A")
-    if qna.status not in ("featured", "answered"):
+    if not activity.config.get("simple_workspace") and qna.status not in ("featured", "answered"):
         raise HTTPException(409, "This question is awaiting moderation")
     participant = await _get_or_create_participant(qna.activity_id, identity, db, bool(activity.config.get("anonymous")))
     try:

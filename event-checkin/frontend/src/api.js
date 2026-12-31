@@ -1473,7 +1473,7 @@ export const api = {
   liveParentQuestionLink: eventId => req('POST', `/events/${eventId}/live/parent-question-link`, {hours:168}),
   liveParentQuestionsInfo: code => guestRead(`/live/questions/${encodeURIComponent(code)}`, 'Question link unavailable.'),
   liveSubmitParentQuestion: (code, body) => guestRead(`/live/questions/${encodeURIComponent(code)}`, 'Your question could not be sent.', {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
-  liveSharedSpeakerQuestions: (code, speakerId='') => req('GET', `/events/live/share/${encodeURIComponent(code)}/speaker-questions${speakerId?'?speaker_id='+encodeURIComponent(speakerId):''}`),
+  liveSharedSpeakerQuestions: (code, speakerId='', offset=0) => req('GET', `/events/live/share/${encodeURIComponent(code)}/speaker-questions?${new URLSearchParams({speaker_id:speakerId,offset:String(offset),limit:'200'})}`),
   liveSharedSpeakerQuestionReview: (code,id,status) => req('PATCH', `/events/live/share/${encodeURIComponent(code)}/speaker-questions/${id}`, {status}),
   liveQuestionDisplayToken: (eventId, id, action='show') => req('POST', `/events/${eventId}/live/speaker-questions/${id}/display-token`, {action}),
   liveSharedQuestionDisplayToken: (code, id, action='show') => req('POST', `/events/live/share/${encodeURIComponent(code)}/speaker-questions/${id}/display-token`, {action}),

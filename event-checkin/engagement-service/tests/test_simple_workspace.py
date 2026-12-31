@@ -117,7 +117,7 @@ async def test_event_isolation_and_moderator_limits(ctx):
     assert (await cmd(c,a,'open')).status_code==403
 
 @pytest.mark.anyio
-async def test_qna_questions_are_anonymous_and_approved_before_feature(ctx,monkeypatch):
+async def test_qna_questions_are_anonymous_and_can_be_featured_without_review(ctx,monkeypatch):
     c,h,event=ctx
     async def noop(*args,**kwargs):pass
     from app import realtime
@@ -135,8 +135,6 @@ async def test_qna_questions_are_anonymous_and_approved_before_feature(ctx,monke
     h['identity']=Identity(identity_kind='staff',subject='mod',event_id=event,org_id='workspace-test',role='moderator',capabilities=('moderate',))
     url=f"/api/engagement/v1/workspace/activities/{a['id']}/review"
     body={'source':'qna','item_id':qid,'display_id':did,'action':'feature'}
-    assert (await c.post(url,json=body)).status_code==409
-    assert (await c.post(url,json={**body,'action':'approve'})).status_code==200
     assert (await c.post(url,json=body)).status_code==200
     async with SessionLocal() as db:
         d=await db.get(LiveDisplay,did);assert d.settings['message']=='How can we prepare?'
@@ -198,7 +196,6 @@ async def test_named_qna_requires_explicit_choice_and_named_text_can_be_featured
         d=LiveDisplay(org_id='workspace-test',event_id=event,name='Main',display_code=uuid.uuid4().hex[:12],access_token=uuid.uuid4().hex,scene='welcome',settings={});db.add(d);await db.commit();did=d.id
     h['identity']=Identity(identity_kind='staff',subject='mod',event_id=event,org_id='workspace-test',role='moderator',capabilities=('moderate',))
     review=f"/api/engagement/v1/workspace/activities/{a['id']}/review";body={'source':'qna','item_id':qid,'display_id':did}
-    assert (await c.post(review,json={**body,'action':'approve'})).status_code==200
     assert (await c.post(review,json={**body,'action':'feature'})).status_code==200
     async with SessionLocal() as db:assert (await db.get(LiveDisplay,did)).settings['kicker']=='Response from Amina'
 
@@ -219,3 +216,17 @@ async def test_survey_name_choice_is_finalized_without_reidentifying_previous_su
     h['identity']=Identity(identity_kind='staff',subject='owner',event_id=event,org_id='workspace-test',role='admin')
     result=(await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/answers")).json()
     assert {r['submitted_name'] for r in result['responses']}=={None,'Amina'}
+
+@pytest.mark.anyio
+async def test_all_simple_questions_are_visible_without_review_and_speaker_can_mark_answered(ctx):
+    c,h,event=ctx;a=await create(c,kind='qna',prompt='Ask us');await cmd(c,a,'open')
+    h['identity']=Identity(identity_kind='guest',subject='first',event_id=event,org_id='workspace-test',role='guest')
+    root=f"/api/engagement/v1/activities/{a['id']}/qna"
+    submitted=await c.post(root,json={'text':'A question ready for answers'});assert submitted.status_code==201,submitted.text
+    qid=submitted.json()['id'];assert submitted.json()['status']=='open'
+    h['identity']=Identity(identity_kind='guest',subject='second',event_id=event,org_id='workspace-test',role='guest')
+    visible=await c.get(root);assert qid in [q['id'] for q in visible.json()]
+    h['identity']=Identity(identity_kind='speaker',subject='speaker',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',),allowed_activity_ids=(a['id'],))
+    action=f"/api/engagement/v1/workspace/activities/{a['id']}/review"
+    assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'answered'})).status_code==200
+    assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'feature','display_id':'none'})).status_code==403

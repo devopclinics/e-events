@@ -30,7 +30,7 @@ window control. Draft/published revisions are serialized with row locks.
 Opening/closing responses does not change a projector. Screen commands target
 only the operator-selected display, disable automatic following, and preserve
 other channels. Reading answers and selecting another activity are private
-operations. Text must be approved before featuring; hiding retracts its copies
+operations. Open-text activity answers must be approved before featuring; hiding retracts its copies
 from displays showing that exact response. Projector previews use observer mode
 and do not claim a device slot. A published presentation run can also be selected
 and operated from Present; full presentation editing remains in More tools.
@@ -45,10 +45,14 @@ the submission ID. Inputs and active speaker ownership are checked server-side;
 submissions are rate limited. Parent links remain usable after an event ends,
 until expiry, but are unavailable for cancelled/blocked/disabled events.
 
-The Answers view includes Speaker & parent questions. A reviewed question can be
-sent to a selected projector or hidden again. Core issues a short-lived signed
-approval for the exact text/event; Live verifies it without a synchronous core
-callback or a shared database.
+The Answers view includes Speaker & parent questions. Every question enters the
+answer queue immediately, without moderator review. Presenters and moderators
+can show any question on a selected projector and mark it answered. Hiding it
+from the projector keeps it in the queue. Core issues a short-lived signed
+display authorization for the exact text/event; Live verifies it without a
+synchronous core callback or a shared database. Simple Live Q&A also enters its
+public question queue immediately; showing a question on the projector remains
+an explicit action. Parent question queues load chronologically with pagination.
 
 Existing GuestHub speaker questions remain anonymous by default. Setting the
 existing event setup preference `speaker_questions_anonymous_only=true` also
@@ -59,11 +63,12 @@ GuestHub, while preserving other events' existing choice.
 
 - Organizer: current authorized event admin, including team-link creation.
 - Presenter: prepare simple activities, read answers, run activities/programmes
-  and displays. Existing moderation capability boundaries remain in place.
+  and displays; show questions and mark them answered without a review step.
 - Moderator: read queues, approve/feature/hide responses; no activity creation.
 - Speaker: edit only assigned unpublished activity drafts and read their
   anonymous results; read only questions addressed to explicitly assigned named
-  speakers. No display/status control and no access to legacy staff APIs.
+  speakers and mark those questions answered or unanswered. No projector control
+  and no access to legacy staff APIs.
 
 Speaker links carry a separate workspace-only identity kind, activity IDs and
 named speaker IDs. The server enforces the scope; UI visibility does not grant
@@ -98,8 +103,8 @@ columns with no identity backfill. Anonymous participant keys remain separate
 from registration identity even when a participant supplies a name. Every name
 choice is explicit; existing anonymous submissions are not reidentified. The
 survey final-submit step applies the chosen attribution to that draft, and
-completed simple-workspace submissions reject late autosaves. Named text still
-requires review before display. Exports and private queues distinguish provided
+completed simple-workspace submissions reject late autosaves. Open-text activity
+answers still require review before display; audience and parent questions do not. Exports and private queues distinguish provided
 names from anonymous submissions.
 
 The projector join dock is enlarged from 3.15 to 11 container-width units; the

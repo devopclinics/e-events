@@ -10,9 +10,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -146,7 +146,7 @@ async def submit_parent_question(code: str, body: ParentQuestionIn, request: Req
 
 
 @router.get('/events/live/share/{code}/speaker-questions')
-async def scoped_questions(code: str, speaker_id: str | None = None, db: AsyncSession = Depends(get_db)):
+async def scoped_questions(code: str, speaker_id: str | None = None, offset: int = Query(default=0, ge=0), limit: int = Query(default=200, ge=1, le=200), db: AsyncSession = Depends(get_db)):
     link, claims, event = await team_link(code, db)
     criteria = [SpeakerQuestion.event_id == event.id]
     if link.role == 'speaker':
@@ -155,8 +155,9 @@ async def scoped_questions(code: str, speaker_id: str | None = None, db: AsyncSe
         criteria.append(SpeakerQuestion.speaker_id.is_(None))
     elif speaker_id:
         criteria.append(SpeakerQuestion.speaker_id == speaker_id)
-    rows = list((await db.scalars(select(SpeakerQuestion).where(*criteria).order_by(SpeakerQuestion.created_at.desc()).limit(200))).all())
-    return {'items': [_question_out(row) for row in rows], 'total': len(rows)}
+    total = await db.scalar(select(func.count()).select_from(SpeakerQuestion).where(*criteria))
+    rows = list((await db.scalars(select(SpeakerQuestion).where(*criteria).order_by(SpeakerQuestion.created_at.asc(), SpeakerQuestion.id).offset(offset).limit(limit))).all())
+    return {'items': [_question_out(row) for row in rows], 'total': total}
 
 
 class ReviewQuestionIn(BaseModel):
@@ -165,20 +166,18 @@ class ReviewQuestionIn(BaseModel):
 
 @router.patch('/events/live/share/{code}/speaker-questions/{question_id}')
 async def scoped_review(code: str, question_id: str, body: ReviewQuestionIn, db: AsyncSession = Depends(get_db)):
-    link, _, event = await team_link(code, db)
-    if link.role not in ('presenter', 'moderator'):
-        raise HTTPException(403, 'Only the presenter or moderator can review this question')
+    link, claims, event = await team_link(code, db)
     row = await db.get(SpeakerQuestion, question_id)
     if not row or row.event_id != event.id:
         raise HTTPException(404, 'Question not found')
+    if link.role == 'speaker' and (row.speaker_id not in (claims.get('allowed_speaker_ids') or []) or body.status not in ('new', 'answered')):
+        raise HTTPException(403, 'You can only mark your assigned speaker questions answered or unanswered')
     row.status = body.status
     await db.commit()
     return _question_out(row)
 
 
 async def feature_token(event, row, action):
-    if action == 'show' and row.status not in ('reviewed', 'answered'):
-        raise HTTPException(409, 'Review this question before showing it on the projector')
     now = datetime.now(timezone.utc)
     token = jwt.encode({'iss': 'guesthub', 'aud': 'engagement-question', 'iat': now,
         'exp': now + timedelta(seconds=60), 'event_id': event.id, 'org_id': event.org_id,

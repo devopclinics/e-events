@@ -60,11 +60,11 @@ async def test_speaker_team_link_only_reads_its_named_questions(ctx,monkeypatch)
  assert (await ctx.client.patch(f"/api/events/live/share/{share['code']}/speaker-questions/{qid}",json={'status':'reviewed'})).status_code==403
 
 @pytest.mark.asyncio
-async def test_question_must_be_reviewed_before_display_proof(ctx,monkeypatch):
+async def test_question_can_be_shown_without_review_and_keeps_event_scope(ctx,monkeypatch):
  a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
  r=await ctx.client.post('/api/live/questions/'+code,json=payload(a));qid=r.json()['id']
  path=f"/api/events/{ctx.ids['event_a']}/live/speaker-questions/{qid}/display-token"
- assert (await ctx.client.post(path,json={'action':'show'})).status_code==409
+ assert (await ctx.client.post(path,json={'action':'show'})).status_code==200
  r=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'moderator','hours':4});share=r.json()['code']
  reviewed=await ctx.client.patch(f'/api/events/live/share/{share}/speaker-questions/{qid}',json={'status':'reviewed'});assert reviewed.status_code==200,reviewed.text
  proof=await ctx.client.post(f'/api/events/live/share/{share}/speaker-questions/{qid}/display-token',json={'action':'show'});assert proof.status_code==200,proof.text
@@ -108,3 +108,26 @@ async def test_parent_choices_do_not_include_moderators_or_facilitators(ctx,monk
  info=await ctx.client.get('/api/live/questions/'+code)
  assert {s['id'] for s in info.json()['speakers']}=={a,b}
  assert (await ctx.client.post('/api/live/questions/'+code,json=payload(mid))).status_code==422
+
+@pytest.mark.asyncio
+async def test_speaker_can_answer_own_questions_without_review_but_not_another_speaker(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);parent=await parent_link(ctx)
+ own=await ctx.client.post('/api/live/questions/'+parent,json=payload(a));other=await ctx.client.post('/api/live/questions/'+parent,json=payload(b))
+ share=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'speaker','speaker_ids':[a],'hours':12});code=share.json()['code']
+ root=f'/api/events/live/share/{code}/speaker-questions/'
+ assert (await ctx.client.patch(root+own.json()['id'],json={'status':'answered'})).status_code==200
+ assert (await ctx.client.patch(root+own.json()['id'],json={'status':'new'})).status_code==200
+ assert (await ctx.client.patch(root+other.json()['id'],json={'status':'answered'})).status_code==403
+ assert (await ctx.client.post(root+own.json()['id']+'/display-token',json={'action':'show'})).status_code==403
+
+@pytest.mark.asyncio
+async def test_scoped_question_pagination_keeps_every_question_accessible(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);parent=await parent_link(ctx)
+ for i in range(3):
+  assert (await ctx.client.post('/api/live/questions/'+parent,json={**payload(a),'body':f'Question {i}'})).status_code==201
+ share=await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'speaker','speaker_ids':[a],'hours':12});code=share.json()['code']
+ seen=[]
+ for offset in range(3):
+  page=await ctx.client.get(f'/api/events/live/share/{code}/speaker-questions?offset={offset}&limit=1');assert page.status_code==200,page.text
+  assert page.json()['total']==3;seen.extend(row['body'] for row in page.json()['items'])
+ assert seen==['Question 0','Question 1','Question 2']

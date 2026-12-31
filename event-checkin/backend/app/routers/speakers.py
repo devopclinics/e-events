@@ -231,7 +231,7 @@ async def submit_speaker_question(event_id: str, data: SpeakerQuestionCreate, db
 @router.get("/{event_id}/speakers/questions")
 async def list_speaker_questions(event_id: str, status: Literal["new", "reviewed", "answered"] | None = None,
     speaker_id: str | None = None, search: str = Query(default="", max_length=200),
-    offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200), oldest_first: bool = False,
     db: AsyncSession = Depends(get_db), _: User = Depends(require_paid_event_admin)):
     await _speaker_event(event_id, db)
     criteria = [SpeakerQuestion.event_id == event_id]
@@ -240,7 +240,8 @@ async def list_speaker_questions(event_id: str, status: Literal["new", "reviewed
     elif speaker_id: criteria.append(SpeakerQuestion.speaker_id == speaker_id)
     if search.strip(): criteria.append(SpeakerQuestion.body.icontains(search.strip(), autoescape=True))
     total = await db.scalar(select(func.count()).select_from(SpeakerQuestion).where(*criteria))
-    rows = (await db.scalars(select(SpeakerQuestion).where(*criteria).order_by(SpeakerQuestion.created_at.desc(), SpeakerQuestion.id).offset(offset).limit(limit))).all()
+    order = SpeakerQuestion.created_at.asc() if oldest_first else SpeakerQuestion.created_at.desc()
+    rows = (await db.scalars(select(SpeakerQuestion).where(*criteria).order_by(order, SpeakerQuestion.id).offset(offset).limit(limit))).all()
     return {"items": [_question_out(row) for row in rows], "total": total}
 
 

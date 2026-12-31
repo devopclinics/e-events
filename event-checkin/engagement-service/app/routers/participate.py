@@ -322,7 +322,7 @@ async def _display_payload(activity: EngagementActivity, db: AsyncSession, *, re
     featured_qna = await db.scalar(
         select(EngagementQnaQuestion).where(
             EngagementQnaQuestion.activity_id == activity.id,
-            EngagementQnaQuestion.status.in_(("featured", "answered")),
+            EngagementQnaQuestion.status.in_(("featured",) if activity.config.get("simple_workspace") else ("featured", "answered")),
         ).order_by(
             (EngagementQnaQuestion.status == "featured").desc(),
             EngagementQnaQuestion.upvote_count.desc(),

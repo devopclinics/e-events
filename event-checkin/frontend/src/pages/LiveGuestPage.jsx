@@ -532,7 +532,7 @@ function QuestionCard({ question, index, onAnswer, busy, alreadyAnswered, draftM
   )
 }
 
-function QnaPanel({ guestToken, activityId, activityStatus, offline = false, attribution = {} }) {
+function QnaPanel({ guestToken, activityId, activityStatus, offline = false, attribution = {}, directQueue = false }) {
   const [items, setItems] = useState(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -554,7 +554,7 @@ function QnaPanel({ guestToken, activityId, activityStatus, offline = false, att
       const submitted = await api.liveGuestQnaSubmit(guestToken, activityId, text.trim(), attribution)
       setItems((current) => current ? [...current.filter((item) => item.id !== submitted.id), { ...submitted, is_mine: true }] : [{ ...submitted, is_mine: true }])
       setText('')
-      setNotice('Question submitted for moderation. You can ask another question below.')
+      setNotice(directQueue?'Question received. You can ask another question below.':'Question submitted for moderation. You can ask another question below.')
       await load()
     } catch (e) { setError(e.message || 'Your question could not be sent. Please try again.') }
     finally { setBusy(false) }
@@ -571,7 +571,7 @@ function QnaPanel({ guestToken, activityId, activityStatus, offline = false, att
       {activityStatus !== 'live' && <p role="status" className="rounded-xl border p-4 text-sm">{activityStatus==='paused'?'Questions are paused by the organizer. You can read existing questions.':'This Q&A has ended. You can read the questions shared during the session.'}</p>}
       {activityStatus === 'live' && (
         <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-          <p className="mb-3 text-sm font-semibold text-slate-600 dark:text-slate-300">Ask as many questions as you need while Q&amp;A is open. A moderator reviews each question before it is public.</p>
+          <p className="mb-3 text-sm font-semibold text-slate-600 dark:text-slate-300">Ask as many questions as you need while Q&amp;A is open. {directQueue?'All questions go straight to the queue for the speakers to answer.':'A moderator reviews each question before it is public.'}</p>
           <textarea aria-label="Your question" disabled={busy || offline} value={text} onChange={(e) => setText(e.target.value)} rows={2}
             className="w-full rounded-xl border-2 border-slate-200 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-white"
             placeholder="Ask a question…" />
@@ -776,7 +776,7 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
       {activity.status==='paused' && ['survey','feedback'].includes(activity.type) && <p role="status">The organizer has paused submissions. Your saved answers have not changed.</p>}
       {activity.type === 'q_and_a' ? (
         !guided || ['answering', 'results', 'complete'].includes(showPhase)
-          ? <QnaPanel guestToken={guestToken} activityId={activityId} activityStatus={activity.status} offline={offline} attribution={attribution()} />
+          ? <QnaPanel guestToken={guestToken} activityId={activityId} activityStatus={activity.status} offline={offline} attribution={attribution()} directQueue={!!activity.config?.simple_workspace} />
           : <GuidedGuestNotice phase={showPhase} activity={activity}/>
       ) : activity.status === 'closed' || activity.status === 'completed' ? (
         guided && reviewResults ? <ParticipantReview activity={activity} results={reviewResults} myAnswers={my_answers} leaderboard={leaderboard}/> : guided ? <GuidedGuestNotice phase="complete" activity={activity}/> : <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-900">This activity has ended — thanks for joining!</div>

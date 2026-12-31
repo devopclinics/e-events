@@ -25,7 +25,7 @@ export default function GuestNameTags({eventId,event,loadRoster,guestIds,autoOpe
  useEffect(()=>{
   if(!open)return
   let current=true
-  renderGuestNameTag({name:'Amina Yusuf',first_name:'Amina',last_name:'Yusuf',table_code:'F01'},{layout,event:data?.event||event,sample:true})
+  renderGuestNameTag({name:'Amina Yusuf',first_name:'Amina',last_name:'Yusuf',table_code:'1'},{layout,event:data?.event||event,sample:true})
    .then(canvas=>{if(current)setPreview(canvas.toDataURL('image/png'))}).catch(e=>{if(current){setPreview('');setError(e.message)}})
   return()=>{current=false}
  },[open,layout,data?.event,event])

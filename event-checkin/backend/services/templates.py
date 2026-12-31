@@ -23,7 +23,7 @@ from urllib.parse import urlencode
 PLACEHOLDERS = [
     "guest_first_name", "guest_last_name", "guest_full_name", "first_name",
     "event_name", "event_date", "event_time", "organizer_name",
-    "rsvp_link", "ticket_link", "festiome_link", "qr_code",
+    "rsvp_link", "ticket_link", "festiome_link", "qr_code", "cancel_link",
     "venue_name", "venue_address", "event_location",
     "table_name", "table_group", "seating_term", "seat_term", "ticket_type",
     "experience_steps", "experience_steps_text",
@@ -459,7 +459,7 @@ TEMPLATE_DEFS: dict[str, dict] = {
         placeholders=[
             "message", "guest_first_name", "guest_last_name", "guest_full_name",
             "event_name", "event_date", "event_time", "organizer_name",
-            "venue_name", "venue_address", "seating_term", "festiome_link",
+            "venue_name", "venue_address", "seating_term", "festiome_link", "cancel_link",
         ],
         note="{{message}} is the free-text update typed when sending the broadcast. MMS also attaches the image URL supplied when sending.",
     ),
@@ -697,6 +697,9 @@ def build_context(event, guest=None, *, extras: dict | None = None) -> dict:
         ):
             query = urlencode({"event": event.id, "pass": guest.qr_token})
             ctx["festiome_link"] = f"{event.checkin_base_url.rstrip('/')}/festiome/guest?{query}"
+    if event is not None and guest is not None:
+        from services.attendance_links import cancellation_link
+        ctx['cancel_link'] = cancellation_link(event, guest)
     if extras:
         ctx.update({k: ("" if v is None else v) for k, v in extras.items()})
     # room_name is a declared placeholder (PLACEHOLDERS above) that no caller
@@ -720,6 +723,7 @@ def sample_context(event=None) -> dict:
         "event_time": _fmt_time(getattr(event, "event_date", None)) or "6:00 PM",
         "organizer_name": getattr(event, "couples_name", None) or "The Host",
         "rsvp_link": "https://events.example/r/sample",
+        "cancel_link": "https://events.example/not-coming/" + "x" * 46,
         "ticket_link": "https://events.example/scan/sample",
         "festiome_link": "https://events.example/festiome/guest?event=sample-event&pass=sample-pass",
         "qr_code": (

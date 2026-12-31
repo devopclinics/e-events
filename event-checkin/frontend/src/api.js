@@ -1978,6 +1978,9 @@ export const api = {
   // Broadcast/QR join — no guest pass needed. anonId is a device-persisted
   // id (see LiveGuestPage's localStorage use) so reopening the page resumes
   // the same participant instead of re-joining as a new one each time.
+  attendanceCancellationInfo: code => attendanceCancelRequest(code),
+  attendanceCancellationLookup: (code, phone) => attendanceCancelRequest(code, '/lookup', {phone}),
+  attendanceCancellationConfirm: (code, phone) => attendanceCancelRequest(code, '/confirm', {phone, confirm: true}),
   liveWelcome: eventId => fetch(`${BASE}/events/${encodeURIComponent(eventId)}/live/welcome`, {
     signal: AbortSignal.timeout(10000),
   }).then(async res => {
@@ -2290,4 +2293,15 @@ export function liveWorkspaceApi(eventId, token = '') {
       a.href=url; a.download='activity-answers.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000)
     },
   }
+}
+
+async function attendanceCancelRequest(code, path = '', body) {
+  const response = await fetch(`${BASE}/attendance/cancel/${encodeURIComponent(code)}${path}`, {
+    method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit',
+    headers: body ? {'Content-Type': 'application/json'} : {},
+    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000),
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Please check your details and try again.')
+  return result
 }

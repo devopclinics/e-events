@@ -257,7 +257,7 @@ async def _audit_public_api_requests(request, call_next):
     request.state.api_key_id is already set by the time we get here; skipped
     entirely for the unauthenticated /docs endpoint (no key id to log against)."""
     response = await call_next(request)
-    if request.url.path.startswith(("/api/invitation-requests/", "/api/meeting-responses/", "/api/og/meeting-response/", "/api/og/meeting-invitation/", "/api/quick-invites/public/", "/api/og/i/")):
+    if request.url.path.startswith(("/api/attendance/cancel/", "/api/invitation-requests/", "/api/meeting-responses/", "/api/og/meeting-response/", "/api/og/meeting-invitation/", "/api/quick-invites/public/", "/api/og/i/")):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
@@ -320,6 +320,8 @@ app.include_router(classify.router,    prefix="/api/events", tags=["classify"])
 app.include_router(scanner.router,     prefix="/api/scan",   tags=["scanner"])
 app.include_router(dashboard.router,   prefix="/api/events", tags=["dashboard"])
 app.include_router(invite_router.router, prefix="/api/invite", tags=["invite"])
+from .routers import attendance_cancellation
+app.include_router(attendance_cancellation.router)
 app.include_router(billing_router.router, prefix="/api/billing", tags=["billing"])
 app.include_router(trials.router, prefix="/api", tags=["trials"])
 app.include_router(demo.router, prefix="/api", tags=["demo"])

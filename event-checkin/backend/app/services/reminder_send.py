@@ -12,7 +12,7 @@ from ..models import Event, EventReminder, EventReminderSend, Guest
 from services import messaging
 from services.credit_ledger import send_with_credit_ledger
 from services.email_service import send_simple_email
-from services.templates import build_context, render
+from services.templates import build_context, render, used_placeholders
 
 logger = logging.getLogger("reminder_send")
 
@@ -110,6 +110,11 @@ async def _send_to_guest(
         session_extras = await reminder_session_context(event, guest, db)
     extras = {**_reminder_extras(event, guest), **(extra_context or {}), **session_extras}
     ctx = build_context(event, guest, extras=extras)
+    bodies = [getattr(reminder, channel + '_body', '') or '' for channel in reminder.channels]
+    if any('cancel_link' in used_placeholders(body) for body in bodies):
+        from .group_passes import active_group
+        if not ctx.get('cancel_link') or await active_group(db, guest.id):
+            raise ValueError('A personal cancellation link is only available for an eligible confirmed individual registration.')
     fired: list[str] = []
     errors = []
     reminder._last_channel_errors = errors

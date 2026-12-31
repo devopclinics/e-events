@@ -1845,6 +1845,23 @@ async def broadcast_message(
     # Customizable-template overrides for the broadcast message (if any). When a
     # channel has no override we fall through to the default send_broadcast_* path.
     overrides = await load_overrides(event_id, db)
+    from services.attendance_links import cancellation_link, replace_cancellation_link
+    from services.templates import used_placeholders
+    broadcast_override = overrides.get('broadcast')
+    selected_bodies = [getattr(broadcast_override, channel + '_body', '') or '' for channel in data.channels]
+    needs_cancel_link = any('cancel_link' in used_placeholders(value) for value in [data.message, *selected_bodies])
+    if needs_cancel_link:
+        if data.extra_recipients:
+            raise HTTPException(400, 'Personal cancellation links require registered guests, not direct recipients.')
+        from ..services.group_passes import active_group
+        cancellation_guests = [guest for guest in guests if (guest.phone and any(ch in data.channels for ch in ('sms', 'whatsapp', 'mms'))) or (guest.email and 'email' in data.channels)]
+        has_group_pass = False
+        for guest in cancellation_guests:
+            if await active_group(db, guest.id):
+                has_group_pass = True
+                break
+        if has_group_pass or any(not cancellation_link(event, guest) for guest in cancellation_guests):
+            raise HTTPException(422, 'Cancellation links require confirmed, not checked-in registrations with eligible individual passes.')
 
     def _guest_pass_link(guest: Guest) -> str:
         if not guest.invite_token:
@@ -1855,10 +1872,11 @@ async def broadcast_message(
         return f"{base}/r/{guest.invite_token}#guest-hub"
 
     def _message_for_guest(guest: Guest) -> tuple[str, str]:
+        message = replace_cancellation_link(data.message, cancellation_link(event, guest)) if needs_cancel_link else data.message
         if not contextual:
-            return data.message, ""
+            return message, ""
         link = _guest_pass_link(guest)
-        return f"{data.message.rstrip()}\n{link}", link
+        return f"{message.rstrip()}\n{link}", link
 
     def _message_subject() -> str:
         if data.subject and data.subject.strip():

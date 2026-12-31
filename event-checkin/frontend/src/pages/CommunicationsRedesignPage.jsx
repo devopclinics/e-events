@@ -461,7 +461,8 @@ function BroadcastComposer({ notify, onSent, eventId }) {
   const stageSteps = experienceSteps.filter((step) => step.enabled !== false && step.type !== 'feedback')
   const contextualPurpose = purpose === 'feedback' || purpose === 'experience_stage'
 
-  const smsInfo = channels.sms && message.trim() ? smsSegmentInfo(message) : null
+  const cancellationExample = `${(event?.checkin_base_url || window.location.origin).replace(/\/$/, '')}/not-coming/${'x'.repeat(46)}`
+  const smsInfo = channels.sms && message.trim() ? smsSegmentInfo(message.replace(/\{\{\s*cancel_link\s*\}\}/g, cancellationExample)) : null
   const overSegmentLimit = (smsInfo?.segments || 0) > 3
   const pickedIds = new Set(pickedGuests.map((g) => g.id))
   const query = guestQuery.trim().toLowerCase()
@@ -739,6 +740,7 @@ function BroadcastComposer({ notify, onSent, eventId }) {
         <label className="rd-field-label">Message</label>
         <textarea className="rr-textarea cm-broadcast-message" rows={4} placeholder="e.g. Doors open at 7pm. Parking is available on Main Street." value={message} onChange={(e) => setMessage(e.target.value)} />
         <p className="rd-hint cm-broadcast-hint">Email supports **bold**, bullet lines and links. SMS, WhatsApp and MMS send plain text.</p>
+        {purpose === 'general' && <div className="cm-cancellation-link"><button type="button" className="rr-btn" disabled={sending} onClick={()=>{setMessage(value=>`${value.trimEnd()}\nNot coming? {{cancel_link}}`);setCostAck(false)}}>Add “not coming” link</button><p className="rd-hint">Use for confirmed participants. Festio inserts a personal cancellation link for each recipient; they verify their phone and confirm before their place is released.</p></div>}
         {smsInfo && <div className={`cm-sms-meter ${overSegmentLimit ? 'over' : ''}`}>
           <Icon name="message" size={12} />
           {smsInfo.chars} character{smsInfo.chars === 1 ? '' : 's'} · {smsInfo.segments} SMS segment{smsInfo.segments === 1 ? '' : 's'} per recipient
@@ -863,7 +865,7 @@ function BroadcastComposer({ notify, onSent, eventId }) {
 const WA_PREVIEW_MERGE_SAMPLE = {
   '{{guest_first_name}}': 'Ahmad', '{{event_name}}': 'Your Event', '{{message}}': '(broadcast message)',
   '{{first_name}}': 'Ahmad', '{{event_date}}': 'Sep 12, 2026', '{{guest_hub_link}}': 'https://festio.events/r/sample#guest-hub',
-  '{{ticket_link}}': 'https://festio.events/scan/sample', '{{consent_link}}': 'https://festio.events/s/sample',
+  '{{ticket_link}}': 'https://festio.events/scan/sample', '{{cancel_link}}': 'https://festio.events/not-coming/' + 'x'.repeat(46), '{{consent_link}}': 'https://festio.events/s/sample',
 }
 
 function renderApprovedWaPreview(effective, approvedTemplates) {
@@ -2599,7 +2601,7 @@ function SchedulerTab({ eventId, event, notify, initialPreset }) {
             <label className="rd-field-label">WhatsApp</label>
             <WhatsAppTemplatePicker
               approvedTemplates={waApprovedTemplates}
-              mergeFieldOptions={['{{first_name}}', '{{event_name}}', '{{event_date}}', '{{guest_hub_link}}', '{{ticket_link}}']}
+              mergeFieldOptions={['{{first_name}}', '{{event_name}}', '{{event_date}}', '{{guest_hub_link}}', '{{ticket_link}}', '{{cancel_link}}']}
               enabled={editing.form.whatsapp_use_approved}
               templateRef={editing.form.whatsapp_template_ref}
               templateVars={editing.form.whatsapp_template_vars}
@@ -2615,7 +2617,7 @@ function SchedulerTab({ eventId, event, notify, initialPreset }) {
               </>
             )}
           </>}
-          <p className="rd-hint">Merge fields: {'{{first_name}}'}, {'{{event_name}}'}, {'{{event_date}}'}, {'{{guest_hub_link}}'}, {'{{ticket_link}}'} and {'{{consent_link}}'}.</p>
+          <p className="rd-hint">Merge fields: {'{{first_name}}'}, {'{{event_name}}'}, {'{{event_date}}'}, {'{{guest_hub_link}}'}, {'{{ticket_link}}'}, {'{{consent_link}}'} and {'{{cancel_link}}'} (personal attendance cancellation).</p>
         </div>}
 
         <div className="cm-schedule-save-wrap">

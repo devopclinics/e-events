@@ -15,6 +15,7 @@ import SupportChatPage from './components/SupportChatPage'
 import RedesignGate from './pages/redesign/RedesignGate'
 import { setUiPreference } from './pages/redesign/uiPreference'
 
+const AttendanceCancellationPage = lazy(() => import('./pages/AttendanceCancellationPage'))
 const SharedGuestSheet = lazy(() => import('./pages/SharedGuestSheet'))
 const JuniorPlatformPage = lazy(() => import('./pages/JuniorPlatformPage'))
 const JuniorStaffWelcomePage = lazy(() => import('./pages/JuniorStaffWelcomePage'))
@@ -502,6 +503,7 @@ function AppRoutes() {
       <Route path="/finance" element={<ProtectedRoute><FinanceReconciliationPage /></ProtectedRoute>} />
       {/* Presenter/Moderator share-link console — no Festio login, capability-scoped token. */}
       <Route path="/questions/:code" element={<ParentQuestionsPage />} />
+      <Route path="/not-coming/:cancelCode" element={<AttendanceCancellationPage />} />
       <Route path="/p/:shareCode" element={<LiveControlPage />} />
       <Route path="/live-control" element={<LiveControlPage />} />
       {/* Public vendor packing list — no auth required */}

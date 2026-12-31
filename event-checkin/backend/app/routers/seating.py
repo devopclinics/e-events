@@ -1,7 +1,7 @@
 from ..auth import require_event_org_admin
 import random
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
@@ -11,7 +11,7 @@ from ..schemas import (
     SeatingTableCreate, SeatingTableOut, SeatAssignRequest,
     TableGroupCreate, TableGroupOut, TableGroupTablesUpdate,
 )
-from ..auth import require_paid_event_admin, require_paid_event_member, is_org_manager
+from ..auth import require_paid_event_admin, require_paid_event_member, is_org_manager, require_guest_export_access
 from ..services.experience import sync_guest_progress
 
 router = APIRouter()
@@ -495,6 +495,29 @@ async def seating_chart(event_id: str, db: AsyncSession = Depends(get_db), _: Us
                 seats.append({"seat": g.seat_number, "guest_id": g.id, "name": f"{g.first_name} {g.last_name}", "admitted": g.admitted, "meal_served": g.meal_served, "is_vip": g.is_vip})
         chart.append({"id": t.id, "name": t.name, "capacity": t.capacity, "category": t.category, "seats": seats})
     return chart
+
+
+# Minimal, read-only print data uses the same permission as guest exports.
+@router.get("/{event_id}/guests/export/name-tags")
+async def name_tag_roster(event_id: str, response: Response, db: AsyncSession = Depends(get_db), _: User = Depends(require_guest_export_access)):
+    event = await db.get(Event, event_id)
+    if not event:
+        raise HTTPException(404, "Event not found")
+    guests = (await db.execute(select(
+        Guest.id, Guest.event_id, Guest.first_name, Guest.last_name,
+        Guest.rsvp_status, Guest.table_id,
+    ).where(Guest.event_id == event_id, Guest.rsvp_status == "confirmed", Guest.is_test.is_not(True))
+      .order_by(Guest.last_name, Guest.first_name, Guest.id))).mappings().all()
+    tables = (await db.execute(select(
+        SeatingTable.id, SeatingTable.event_id, SeatingTable.name, SeatingTable.sort_order,
+    ).where(SeatingTable.event_id == event_id).order_by(SeatingTable.sort_order, SeatingTable.name))).mappings().all()
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return {
+        "event": {"id": event.id, "name": event.name, "event_date": event.event_date, "timezone": event.timezone},
+        "guests": [dict(row) for row in guests],
+        "tables": [dict(row) for row in tables],
+    }
 
 
 # ── Auto-assign ───────────────────────────────────────────────────────────────

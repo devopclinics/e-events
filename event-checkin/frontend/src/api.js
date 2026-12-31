@@ -705,6 +705,7 @@ export const api = {
 
   // Guests
   myMenuEvents: () => req('GET', '/events/me/menu-events'),
+  guestNameTagRoster: eventId => req('GET', `/events/${encodeURIComponent(eventId)}/guests/export/name-tags`),
   listGuests: (eventId) => req('GET', `/events/${eventId}/guests`),
   downloadGuestTemplate: (eventId, fmt = 'xlsx') => downloadFile(`/events/${eventId}/guests/template?fmt=${fmt}`, `guest-template.${fmt}`),
   downloadGuestList: (eventId, fmt = 'csv', sections = null, guestIds = null) =>

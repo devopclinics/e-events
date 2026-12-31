@@ -1,8 +1,8 @@
 # Guest name tags
 
-In **Guests**, choose **Print name tags**. Inside a guest's details, **Print name tag** selects that person only. An event-specific printing page is also available at `/guest-name-tags?event={event_id}`; it requires the usual Festio login and guest-list permissions.
+In **Guests**, choose **Print name tags**. Inside a guest's details, **Print name tag** selects that person only. An event-specific printing page is also available at `/guest-name-tags?event={event_id}`; it requires the usual Festio login and guest-export permissions.
 
-Only confirmed, non-test guests with an assigned table and a complete name are available. Choose a table, optionally search by name, select individual guests or **Select all shown**, then choose **Print** or **Download PDF**. Changing the table clears the selection. The table list and guest names are read through the existing authorized guest/event/seating APIs.
+Only confirmed, non-test guests with an assigned table and a complete name are available. Choose a table, optionally search by name, select individual guests or **Select all shown**, then choose **Print** or **Download PDF**. Changing the table clears the selection. The table list and guest names are read through the minimal read-only name-tag endpoint guarded by the existing Export guest data permission.
 
 The generator reads current records again before preparing any PDF and immediately before releasing it for print/download. If a selected guest is removed, declines, loses their table, changes name/table, or the event's printed title/date changes, generation stops and the list refreshes for review. It does not silently print stale details or substitute preview names. Seat-number-only changes do not require a new name/table-code tag.
 

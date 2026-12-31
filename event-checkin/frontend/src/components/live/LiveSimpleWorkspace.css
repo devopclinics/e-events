@@ -39,3 +39,5 @@
 
 .lsw .lsw-preview-toggle{display:none}
 @media(max-width:760px){.lsw-question-desk .lsw-preview-toggle{display:block;margin-top:12px}.lsw-question-desk .lsw-output:not(.is-expanded)>:not(header):not(.lsw-preview-toggle){display:none}}
+
+.lsw-edit-published button{margin-top:12px}

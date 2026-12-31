@@ -134,3 +134,13 @@ limits. The presenter queue filters and labels each recipient, and signed
 display authorization preserves the recipient label on the projector.
 Participants means the audience as a group; it does not identify or message
 individual attendees. Submission creates no guest or registration.
+
+### Editing prepared questions
+
+Saved unpublished drafts remain directly editable. Prepare and Present expose
+Edit as new draft for activities that have already been published or opened.
+This reuses the authorized draft-creation API to copy the question, type, choices,
+timing and notes into a new unpublished draft with a revised title. The original
+activity, question IDs, answers and projector remain unchanged. Saving the revised
+draft does not open responses. Scoped speakers can edit assigned unpublished
+drafts; the organizer must create and assign any revised published activity.

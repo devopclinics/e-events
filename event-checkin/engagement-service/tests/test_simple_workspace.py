@@ -90,7 +90,7 @@ async def test_speaker_is_scoped_and_not_legacy_staff(ctx):
     listing=await c.get('/api/engagement/v1/workspace');assert [x['id'] for x in listing.json()['activities']]==[a['id']]
     assert (await c.get(f"/api/engagement/v1/workspace/activities/{other['id']}")).status_code==404
     assert (await c.get('/api/engagement/v1/activities')).status_code==403
-    assert (await cmd(c,a,'open')).status_code==403
+    assert (await cmd(c,a,'open')).status_code==422
     assert (await c.put(f"/api/engagement/v1/workspace/activities/{a['id']}",json={'title':'Speaker draft','prompt':'Hello?','kind':'text','expected_revision':1})).status_code==200
 
 @pytest.mark.anyio
@@ -166,6 +166,10 @@ async def test_core_approval_proof_scoped_to_event_and_moderator(ctx,monkeypatch
     assert (await c.post(url,json={'token':wrong,'display_id':did})).status_code==404
     h['identity']=Identity(identity_kind='speaker',subject='sp',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
     assert (await c.post(url,json={'token':proof,'display_id':did})).status_code==403
+    scoped=jwt.encode({**claims,'operator_subject':'sp'},settings.internal_service_token,algorithm='HS256')
+    assert (await c.post(url,json={'token':scoped,'display_id':did})).status_code==200
+    borrowed=jwt.encode({**claims,'operator_subject':'another-speaker'},settings.internal_service_token,algorithm='HS256')
+    assert (await c.post(url,json={'token':borrowed,'display_id':did})).status_code==403
 
 @pytest.mark.anyio
 async def test_names_are_per_submission_explicit_and_never_inferred(ctx):
@@ -233,7 +237,7 @@ async def test_all_simple_questions_are_visible_without_review_and_speaker_can_m
     h['identity']=Identity(identity_kind='speaker',subject='speaker',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',),allowed_activity_ids=(a['id'],))
     action=f"/api/engagement/v1/workspace/activities/{a['id']}/review"
     assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'answered'})).status_code==200
-    assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'feature','display_id':'none'})).status_code==403
+    assert (await c.post(action,json={'source':'qna','item_id':qid,'action':'feature','display_id':'none'})).status_code==404
 
 @pytest.mark.anyio
 async def test_speaker_creates_and_edits_own_activities_without_assignment(ctx):
@@ -247,7 +251,7 @@ async def test_speaker_creates_and_edits_own_activities_without_assignment(ctx):
         stored=await db.get(EngagementActivity,a['id']);assert stored.created_by=='share:speaker:one' and stored.config['simple_workspace'] is True
     listing=(await c.get('/api/engagement/v1/workspace')).json()
     assert [x['id'] for x in listing['activities']]==[a['id']]
-    assert listing['permissions']['prepare'] and not listing['permissions']['share']
+    assert listing['permissions']['prepare'] and listing['permissions']['control'] and not listing['permissions']['share']
     edited=await c.put(f"/api/engagement/v1/workspace/activities/{a['id']}",json={'title':'Edited speaker question','kind':'single','prompt':'Choose one','options':['First','Second'],'expected_revision':1})
     assert edited.status_code==200,edited.text
     assert edited.json()['config']['simple_draft']['prompt']=='Choose one'
@@ -262,3 +266,57 @@ async def test_speaker_creates_and_edits_own_activities_without_assignment(ctx):
     assert (await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}")).status_code==404
     h['identity']=Identity(identity_kind='staff',subject='owner',event_id=event,org_id='workspace-test',role='admin')
     assert {x['id'] for x in (await c.get('/api/engagement/v1/workspace')).json()['activities']}=={a['id'],unrelated['id']}
+
+@pytest.mark.anyio
+async def test_speaker_runs_own_activity_and_projector_with_scope_checks(ctx,monkeypatch):
+    c,h,event=ctx
+    from app import realtime
+    async def noop(*args,**kwargs):pass
+    monkeypatch.setattr(realtime,'publish_display',noop)
+    other=await create(c,title='Another speaker activity',prompt='Private question',options=['A','B'])
+    other=(await cmd(c,other,'open')).json()
+    h['identity']=Identity(identity_kind='speaker',subject='solo-speaker',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
+    a=await create(c,title='My solo activity',prompt='Your choice?',options=['One','Two'])
+    opened=await cmd(c,a,'open');assert opened.status_code==200,opened.text
+    a=opened.json();qid=a['questions'][0]['id']
+    made=await c.post('/api/engagement/v1/workspace/displays',json={'name':'Solo screen','scene':'welcome','settings':{'theme':'festio'}});assert made.status_code==201,made.text
+    did=made.json()['id'];assert 'access_token' not in made.json()
+    url='/api/engagement/v1/workspace/displays/'+did
+    patch={'scene':'question','assigned_activity_id':a['id'],'settings':{'control_mode':'manual','follow_activity':False,'auto_follow_program':False,'results_question_id':qid,'results_question_ids':[qid]}}
+    assert (await c.patch(url,json=patch)).status_code==200
+    assert (await c.patch(url,json={**patch,'assigned_activity_id':other['id']})).status_code==404
+    assert (await c.patch(url,json={**patch,'settings':{'results_question_ids':[other['questions'][0]['id']]}})).status_code==404
+    assert (await c.patch(url,json={**patch,'settings':{'results_snapshot':{'private':'data'}}})).status_code==422
+    assert (await c.patch(url,json={**patch,'assigned_workflow_run_id':'unrelated'})).status_code==422
+    assert (await c.patch('/api/engagement/v1/control/displays/'+did,json=patch)).status_code==403
+    assert (await cmd(c,other,'close')).status_code==404
+    closed=await cmd(c,a,'close');assert closed.status_code==200
+    assert (await c.patch(url,json={**patch,'scene':'results'})).status_code==200
+    assert (await c.patch(url,json={'scene':'welcome','assigned_activity_id':None,'settings':{'results_question_ids':[qid]}})).status_code==200
+    async with SessionLocal() as db:
+        d=await db.get(LiveDisplay,did);assert d.scene=='welcome' and d.assigned_activity_id is None and d.assigned_workflow_run_id is None
+        assert not d.settings['follow_activity'] and not d.settings['auto_follow_program'] and d.settings['results_question_ids']==[]
+        foreign=LiveDisplay(org_id='workspace-test',event_id='another-event',name='Foreign',display_code=uuid.uuid4().hex,access_token=uuid.uuid4().hex,scene='welcome',settings={});db.add(foreign);await db.commit();foreign_id=foreign.id
+    assert (await c.patch('/api/engagement/v1/workspace/displays/'+foreign_id,json=patch)).status_code==404
+    assert (await c.get('/api/engagement/v1/workspace/displays')).json()[0]['id']==did
+
+@pytest.mark.anyio
+async def test_speaker_can_select_own_text_answers_without_global_moderation(ctx,monkeypatch):
+    c,h,event=ctx
+    from app import realtime
+    async def noop(*args,**kwargs):pass
+    monkeypatch.setattr(realtime,'publish_display',noop)
+    speaker=Identity(identity_kind='speaker',subject='text-speaker',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
+    h['identity']=speaker
+    a=await create(c,kind='text',prompt='Your reflection?');a=(await cmd(c,a,'open')).json();qid=a['questions'][0]['id']
+    display=(await c.post('/api/engagement/v1/workspace/displays',json={'name':'Text screen'})).json()
+    h['identity']=Identity(identity_kind='guest',subject='anonymous-person',event_id=event,org_id='workspace-test',role='guest')
+    assert (await c.post(f"/api/engagement/v1/activities/{a['id']}/respond",json={'question_id':qid,'answer_value':'A voluntary reflection','idempotency_key':str(uuid.uuid4())})).status_code==200
+    h['identity']=speaker
+    answers=(await c.get(f"/api/engagement/v1/workspace/activities/{a['id']}/answers")).json();mid=answers['moderation'][0]['id']
+    action=f"/api/engagement/v1/workspace/activities/{a['id']}/review"
+    assert (await c.post(action,json={'source':'text','item_id':mid,'action':'approve'})).status_code==200
+    assert (await c.post(action,json={'source':'text','item_id':mid,'action':'feature','display_id':display['id']})).status_code==200
+    async with SessionLocal() as db:
+        d=await db.get(LiveDisplay,display['id']);assert d.settings['message']=='A voluntary reflection'
+    assert (await c.get(f"/api/engagement/v1/activities/{a['id']}/moderation")).status_code==403

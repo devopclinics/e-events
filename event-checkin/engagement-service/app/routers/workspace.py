@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select, or_
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,7 +21,7 @@ from ..auth import Identity, current_identity
 from ..database import get_db
 from ..models import ActivityParticipant, ActivityQuestion, EngagementActivity, EngagementQnaQuestion, ModerationItem, ParticipantResponse, QuestionOption
 from ..realtime import publish
-from ..schemas import ActivityOut
+from ..schemas import ActivityOut, DisplayCreate, DisplayControlUpdate
 from .activities import _fetch_activity
 from .participate import _compute_results
 
@@ -38,7 +38,7 @@ def permissions(identity):
     speaker = identity.identity_kind == 'speaker' and identity.role == 'speaker' and 'prepare' in identity.capabilities
     if not staff and not speaker:
         raise HTTPException(403, 'Team access required')
-    return {'prepare': admin or presenter or speaker, 'control': presenter,
+    return {'prepare': admin or presenter or speaker, 'control': presenter or speaker,
             'moderate': admin or (staff and 'moderate' in identity.capabilities), 'share': admin,
             'speaker': speaker}
 
@@ -385,6 +385,89 @@ async def workspace_displays(identity: Identity = Depends(current_identity), db:
         'connection_status_available': d.connection_status_available} for d in rows]
 
 
+def display_summary(d):
+    return {'id': d.id, 'name': d.name, 'scene': d.scene, 'short_code': d.short_code,
+        'assigned_activity_id': d.assigned_activity_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
+        'connected': d.connected, 'connected_count': d.connected_count,
+        'connection_status_available': d.connection_status_available}
+
+
+class WorkspaceDisplayIn(DisplayControlUpdate):
+    model_config = ConfigDict(extra='forbid')
+
+
+@router.post('/displays', status_code=201)
+async def workspace_create_display(body: DisplayCreate, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    access = permissions(identity)
+    from .operations import create_display, _new_display_short_code, _attach_connection_status
+    if access['share']:
+        return await create_display(body, identity, db)
+    if not access['speaker']:
+        raise HTTPException(403, 'Organizer or speaker access required to set up a projector')
+    if body.assigned_session_id or body.scene not in ('welcome', 'join', 'break'):
+        raise HTTPException(422, 'Create a welcome, join or break screen; select an activity afterward')
+    if body.assigned_activity_id:
+        await owned(body.assigned_activity_id, identity, db)
+    from ..models import LiveDisplay
+    safe_settings = {key: value for key, value in body.settings.model_dump(mode='json', exclude_none=True).items()
+        if key in ('theme', 'event_name', 'motion', 'safe_area', 'show_reactions')}
+    display = LiveDisplay(org_id=identity.org_id, event_id=identity.event_id, name=body.name,
+        display_code=secrets.token_urlsafe(8), short_code=_new_display_short_code(), access_token=secrets.token_urlsafe(32),
+        assigned_activity_id=body.assigned_activity_id, scene=body.scene,
+        settings={**safe_settings, 'control_mode': 'manual', 'follow_activity': False, 'auto_follow_program': False})
+    db.add(display)
+    await db.commit()
+    await db.refresh(display)
+    await _attach_connection_status([display])
+    return display_summary(display)
+
+
+@router.patch('/displays/{display_id}')
+async def workspace_control_display(display_id: str, body: WorkspaceDisplayIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'control')
+    from .operations import control_display, _attach_connection_status, _take_manual_display_control
+    if not permissions(identity)['speaker']:
+        return await control_display(display_id, body, identity, db)
+    if body.scene not in ('welcome', 'join', 'break', 'question', 'results', 'word_cloud', 'q_and_a', 'announcement'):
+        raise HTTPException(422, 'Choose a supported activity or welcome screen')
+    activity = await owned(body.assigned_activity_id, identity, db) if body.assigned_activity_id else None
+    if activity:
+        simple(activity)
+    if body.scene in ('question', 'results', 'word_cloud', 'q_and_a') and (not activity or not activity.config.get('simple_published_at')):
+        raise HTTPException(409, 'Open or publish your activity before showing it')
+    values = body.settings.model_dump(mode='json', exclude_unset=True) if body.settings else {}
+    allowed = {'control_mode', 'follow_activity', 'auto_follow_program', 'event_name', 'title', 'message',
+        'workspace_feature_id', 'results_frozen', 'results_snapshot', 'results_question_id', 'results_question_ids', 'results_mode'}
+    if set(values) - allowed or values.get('results_snapshot') is not None:
+        raise HTTPException(422, 'These display settings are not available from a speaker link')
+    question_ids = {q.id for q in activity.questions} if activity else set()
+    selectors = set(values.get('results_question_ids') or []) | ({values['results_question_id']} if values.get('results_question_id') else set())
+    if activity and not selectors.issubset(question_ids):
+        raise HTTPException(404, 'Question not found in your activity')
+    if not activity:
+        values.update(results_question_id=None, results_question_ids=[])
+    from ..models import LiveDisplay
+    from ..realtime import publish_display
+    display = await db.scalar(select(LiveDisplay).where(LiveDisplay.id == display_id,
+        LiveDisplay.event_id == identity.event_id, LiveDisplay.org_id == identity.org_id,
+        LiveDisplay.status == 'active').with_for_update())
+    if not display:
+        raise HTTPException(404, 'Choose an event display')
+    _take_manual_display_control(display, {'scene', 'assigned_activity_id'})
+    display.scene = body.scene
+    display.assigned_activity_id = activity.id if activity else None
+    display.assigned_session_id = None
+    display.assigned_workflow_run_id = None
+    display.settings = {**(display.settings or {}), **values, 'control_mode': 'manual',
+        'follow_activity': False, 'auto_follow_program': False, 'workspace_feature_id': None,
+        'results_frozen': False, 'results_snapshot': None}
+    await db.commit()
+    await db.refresh(display)
+    await publish_display(display.id, 'display.changed', {'scene': display.scene})
+    await _attach_connection_status([display])
+    return display_summary(display)
+
+
 class ReviewIn(BaseModel):
     source: Literal['text', 'qna']
     item_id: str = Field(min_length=1, max_length=64)
@@ -395,7 +478,7 @@ class ReviewIn(BaseModel):
 @router.post('/activities/{activity_id}/review')
 async def review(activity_id: str, body: ReviewIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
     access = permissions(identity)
-    allowed = access['moderate'] or (body.source == 'qna' and (access['control'] or (access['speaker'] and body.action == 'answered')))
+    allowed = access['moderate'] or access['speaker'] or (body.source == 'qna' and access['control'])
     if not allowed:
         raise HTTPException(403, 'Your team link does not allow this question action')
     activity = await owned(activity_id, identity, db, lock=True)
@@ -478,6 +561,8 @@ async def speaker_question_display(body: SpeakerQuestionDisplayIn, identity: Ide
         raise HTTPException(403, 'Question display access expired. Please retry.')
     if proof.get('event_id') != identity.event_id or proof.get('org_id') != identity.org_id:
         raise HTTPException(404, 'Question not found for this event')
+    if access['speaker'] and proof.get('operator_subject') != identity.subject:
+        raise HTTPException(403, 'This question is not assigned to your speaker link')
     marker = 'speaker:' + proof['question_id']
     if proof.get('action') == 'hide':
         rows = list((await db.scalars(select(LiveDisplay).where(LiveDisplay.event_id == identity.event_id,

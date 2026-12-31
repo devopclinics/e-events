@@ -182,11 +182,11 @@ async def scoped_review(code: str, question_id: str, body: ReviewQuestionIn, db:
     return _question_out(row)
 
 
-async def feature_token(event, row, action):
+async def feature_token(event, row, action, operator_subject=None):
     now = datetime.now(timezone.utc)
     token = jwt.encode({'iss': 'guesthub', 'aud': 'engagement-question', 'iat': now,
         'exp': now + timedelta(seconds=60), 'event_id': event.id, 'org_id': event.org_id,
-        'question_id': row.id, 'text': row.body, 'speaker': row.speaker_name,
+        'question_id': row.id, 'text': row.body, 'speaker': row.speaker_name, 'operator_subject': operator_subject,
         'recipient_label': row.speaker_name or {'speakers': 'All speakers', 'participants': 'Participants', 'event_team': 'Event team'}.get(row.recipient_type, 'All speakers'),
         'submitted_name': None if row.anonymous else row.submitted_name, 'action': action},
         settings.engagement_internal_token, algorithm='HS256')
@@ -209,10 +209,12 @@ async def organizer_feature_token(event_id: str, question_id: str, body: Feature
 
 @router.post('/events/live/share/{code}/speaker-questions/{question_id}/display-token')
 async def scoped_feature_token(code: str, question_id: str, body: FeatureQuestionIn, db: AsyncSession = Depends(get_db)):
-    link, _, event = await team_link(code, db)
-    if link.role not in ('presenter', 'moderator'):
+    link, claims, event = await team_link(code, db)
+    if link.role not in ('presenter', 'moderator', 'speaker'):
         raise HTTPException(403, 'Your team link cannot operate this display')
     row = await db.get(SpeakerQuestion, question_id)
     if not row or row.event_id != event.id:
         raise HTTPException(404, 'Question not found')
-    return await feature_token(event, row, body.action)
+    if link.role == 'speaker' and row.speaker_id not in (claims.get('allowed_speaker_ids') or []):
+        raise HTTPException(404, 'Question not assigned to this speaker')
+    return await feature_token(event, row, body.action, claims['sub'] if link.role == 'speaker' else None)

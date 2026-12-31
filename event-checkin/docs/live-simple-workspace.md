@@ -67,8 +67,8 @@ GuestHub, while preserving other events' existing choice.
 - Moderator: read queues, approve/feature/hide responses; no activity creation.
 - Speaker: create activities, edit their own or assigned unpublished drafts and read their
   anonymous results; read only questions addressed to explicitly assigned named
-  speakers and mark those questions answered or unanswered. No projector control
-  and no access to legacy staff APIs.
+  speakers and mark those questions answered or unanswered. Control their own or assigned activities and the projector through scoped
+  workspace actions, with no access to legacy staff APIs.
 
 Speaker links carry a separate workspace-only identity kind, activity IDs and
 named speaker IDs. The server enforces the scope; UI visibility does not grant
@@ -164,3 +164,16 @@ unpublished drafts and read answers for its own activities as well as explicitly
 assigned activities. Another speaker link cannot access these activities unless
 they are assigned to it; event and organization scope remain mandatory. Organizer
 access is unchanged. Speaker links do not gain access to legacy staff APIs.
+
+### Solo speaker operation
+
+Speaker links can open/close their own or assigned activities, set up a projector,
+and choose welcome, join, break, question and results scenes. Workspace display
+controls validate the selected activity and question IDs against speaker scope,
+clear automatic following and workflow assignments, and reject arbitrary result
+snapshots or unrelated display settings. Whole-programme management remains with
+the presenter/organizer. Speakers can select answers from their scoped activities
+and show parent/audience questions addressed to their assigned named-speaker
+queue. Question display proofs are bound to the exact requesting speaker link;
+a speaker cannot reuse another operator's proof. Existing speaker links gain
+these workspace controls without becoming legacy staff identities.

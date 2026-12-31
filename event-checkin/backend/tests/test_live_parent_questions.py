@@ -118,7 +118,10 @@ async def test_speaker_can_answer_own_questions_without_review_but_not_another_s
  assert (await ctx.client.patch(root+own.json()['id'],json={'status':'answered'})).status_code==200
  assert (await ctx.client.patch(root+own.json()['id'],json={'status':'new'})).status_code==200
  assert (await ctx.client.patch(root+other.json()['id'],json={'status':'answered'})).status_code==403
- assert (await ctx.client.post(root+own.json()['id']+'/display-token',json={'action':'show'})).status_code==403
+ proof=await ctx.client.post(root+own.json()['id']+'/display-token',json={'action':'show'});assert proof.status_code==200,proof.text
+ claims=jwt.decode(proof.json()['token'],'test-live-key-for-workspace-32bytes-minimum',algorithms=['HS256'],audience='engagement-question',issuer='guesthub')
+ assert claims['operator_subject'].startswith('share:speaker:')
+ assert (await ctx.client.post(root+other.json()['id']+'/display-token',json={'action':'show'})).status_code==404
 
 @pytest.mark.asyncio
 async def test_scoped_question_pagination_keeps_every_question_accessible(ctx,monkeypatch):

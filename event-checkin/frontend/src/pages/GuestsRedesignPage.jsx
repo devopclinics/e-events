@@ -1,3 +1,5 @@
+import GuestNameTags from '../components/GuestNameTags'
+import {loadGuestNameTagRoster} from '../lib/guestNameTagRoster'
 import {matchesContact} from '../utils/contactSearch.mjs'
 import { invitationPreviewUrl } from '../lib/invitationPreview.mjs'
 import InvitationSendReview from '../components/invitations/InvitationSendReview'
@@ -1762,7 +1764,7 @@ export default function GuestsRedesignPage() {
           </div>
           <div className="rr-meta"><Icon name="users" size={13} /> {guests.length} guests <span className="rr-dot">·</span> <Icon name="send" size={13} /> {guests.filter((g) => g.invited !== '—').length} invited</div>
         </div>
-        <div className="rr-head-actions"><button className="rr-btn secondary" onClick={()=>setSheetOpen(true)}>Shared guest sheet</button>
+        <div className="rr-head-actions">{tab==='guests'&&<GuestNameTags key={eventId} eventId={eventId} event={event} loadRoster={loadGuestNameTagRoster} disabled={guestsLoading||!!guestsError}/>}<button className="rr-btn secondary" onClick={()=>setSheetOpen(true)}>Shared guest sheet</button>
           <button className="rr-btn secondary" onClick={openDuplicateCheck}><Icon name="users" size={15} /> Check duplicates</button>
           <button className="rr-btn secondary" onClick={() => { setImportStep('upload'); setImportResult(null); setImportProgress(0); setImportOpen(true) }}><Icon name="upload" size={15} /> Import guests</button>
           <button className="rr-btn primary" onClick={() => setAddOpen(true)}><Icon name="plus" size={14} /> Add guest</button>
@@ -1957,6 +1959,7 @@ export default function GuestsRedesignPage() {
 
       {viewTarget && (
         <Modal title={`Guest: ${viewTarget.name}`} onClose={closeGuestView} width={440}>
+          <GuestNameTags key={eventId+viewTarget.id} eventId={eventId} event={event} loadRoster={loadGuestNameTagRoster} guestIds={[viewTarget.id]}/>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {[['Email', viewTarget.email], ['Phone', viewTarget.phone || '—'], ['Gender', viewTarget.raw.gender || 'Not provided'], ['RSVP', viewTarget.rsvp], ['Checked in', viewTarget.admitted ? 'Yes' : 'No'], ['Table group', viewTarget.group], ['Household', viewTarget.household], ['VIP', viewTarget.vip ? 'Yes' : 'No'], ['Role', viewTarget.role]].map(([k, v]) => (
               <div key={k} style={{ display: 'flex', gap: 10, fontSize: '0.88rem', padding: '6px 0', borderBottom: '1px solid var(--rr-border)' }}>

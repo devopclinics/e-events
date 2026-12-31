@@ -144,3 +144,15 @@ timing and notes into a new unpublished draft with a revised title. The original
 activity, question IDs, answers and projector remain unchanged. Saving the revised
 draft does not open responses. Scoped speakers can edit assigned unpublished
 drafts; the organizer must create and assign any revised published activity.
+
+### QR welcome page
+
+Broadcast QR links (`/l/:joinCode`) show an event welcome screen with the event
+name and a primary Continue anonymously action. An optional display-name form is
+collapsed initially. The anonymous action always sends an empty display name,
+even if someone typed into the optional form; named entry requires its separate
+submit action. The event-scoped anonymous session and device resume ID are
+unchanged, and the existing guest activity experience opens after joining.
+Personal pass links retain their existing path. The new public welcome endpoint
+returns only the title of an enabled, non-cancelled event and applies the public
+event communications policy; the short-code resolver contract is unchanged.

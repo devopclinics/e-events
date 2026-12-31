@@ -105,3 +105,20 @@ async def test_presenter_share_link_uses_short_opaque_code(ctx, monkeypatch):
 
     missing = await ctx.client.get("/api/events/live/share/not-a-real-code")
     assert missing.status_code == 404
+
+@pytest.mark.asyncio
+async def test_qr_welcome_exposes_only_title_for_available_event(ctx):
+    event_id=ctx.ids['event_a']
+    async with _Session() as session:
+        event=await session.get(Event,event_id);event.engagement_enabled=True;event.cancelled=False
+        name=event.name;await session.commit()
+    welcome=await ctx.client.get(f'/api/events/{event_id}/live/welcome')
+    assert welcome.status_code==200,welcome.text
+    assert welcome.json()=={'event_name':name}
+    async with _Session() as session:
+        event=await session.get(Event,event_id);event.cancelled=True;await session.commit()
+    assert (await ctx.client.get(f'/api/events/{event_id}/live/welcome')).status_code==404
+    async with _Session() as session:
+        event=await session.get(Event,event_id);event.cancelled=False;event.engagement_enabled=False;await session.commit()
+    assert (await ctx.client.get(f'/api/events/{event_id}/live/welcome')).status_code==404
+    assert (await ctx.client.get('/api/events/missing-event/live/welcome')).status_code==404

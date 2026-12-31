@@ -1978,6 +1978,12 @@ export const api = {
   // Broadcast/QR join — no guest pass needed. anonId is a device-persisted
   // id (see LiveGuestPage's localStorage use) so reopening the page resumes
   // the same participant instead of re-joining as a new one each time.
+  liveWelcome: eventId => fetch(`${BASE}/events/${encodeURIComponent(eventId)}/live/welcome`, {
+    signal: AbortSignal.timeout(10000),
+  }).then(async res => {
+    if (!res.ok) throw new Error('Event welcome unavailable')
+    return res.json()
+  }),
   liveAnonSession: (eventId, displayName, anonId) => fetch(`${BASE}/events/${encodeURIComponent(eventId)}/live/anon-token`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ display_name: displayName || '', anon_id: anonId || '' }),

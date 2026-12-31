@@ -232,6 +232,21 @@ async def public_live_join_info(
     return LiveJoinInfo(code=code, url=live_join_url(code))
 
 
+@router.get("/{event_id}/live/welcome")
+async def live_welcome(
+    event_id: str,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(rate_limit(limit=120, window=60, scope="engagement_welcome", key="event_id")),
+):
+    """Minimal event title for the public QR welcome screen."""
+    event = await db.get(Event, event_id)
+    if not event or not event.engagement_enabled or event.cancelled:
+        raise HTTPException(404, "Festio Live is not available for this event")
+    from ..services.public_event_policy import require_safe_event_communications
+    await require_safe_event_communications(event, db)
+    return {"event_name": event.name}
+
+
 @router.post("/{event_id}/live/anon-token", response_model=LiveAnonJoinOut)
 async def live_anon_token(
     event_id: str,

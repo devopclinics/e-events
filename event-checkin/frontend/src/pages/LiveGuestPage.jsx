@@ -807,33 +807,54 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
 
 function AnonJoinForm({ eventId, onJoined }) {
   const [name, setName] = useState('')
+  const [eventName, setEventName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const joining = useRef(false)
+  useEffect(() => {
+    let active = true
+    setEventName('')
+    api.liveWelcome(eventId).then(info => { if (active) setEventName(info.event_name) }).catch(() => {})
+    return () => { active = false }
+  }, [eventId])
 
-  async function join() {
-    setBusy(true); setError('')
+  async function join(withName = false) {
+    if (joining.current || (withName && !name.trim())) return
+    joining.current = true; setBusy(true); setError('')
     let anonId = ''
     try { anonId = localStorage.getItem(`festio_live_anon:${eventId}`) || '' } catch { /* private browsing */ }
     try {
-      const session = await api.liveAnonSession(eventId, name.trim(), anonId)
+      const session = await api.liveAnonSession(eventId, withName ? name.trim() : '', anonId)
       try { localStorage.setItem(`festio_live_anon:${eventId}`, session.anon_id) } catch { /* private browsing */ }
       onJoined(session.token)
-    } catch (e) { setError(e.message) } finally { setBusy(false) }
+    } catch (e) { setError(e.message) } finally { joining.current = false; setBusy(false) }
   }
 
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900">
-      <div className="text-sm font-extrabold text-slate-900 dark:text-white">Your Name &mdash; It's Optional</div>
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)"
-        className="mt-3 w-full rounded-xl border-2 border-slate-200 bg-white p-3 text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-        onKeyDown={(e) => { if (e.key === 'Enter') join() }} />
-      {error && <div className="mt-2 text-xs font-bold text-rose-600 dark:text-rose-300">{error}</div>}
-      <button type="button" disabled={busy} onClick={join}
-        className="mt-3 min-h-12 w-full rounded-xl bg-teal-400 px-4 py-2.5 text-sm font-extrabold text-slate-950 disabled:opacity-50">
-        {busy ? 'Joining…' : 'Join'}
-      </button>
+  return <section className="live-welcome-layout" aria-label="Welcome to Festio Live">
+    <div className="live-welcome-story">
+      <div className="live-welcome-event">{eventName || 'Your event · Festio Live'}</div>
+      <h1>You’re part of the conversation.</h1>
+      <p>Ask questions, share your thoughts and take part in activities with the room.</p>
+      <div className="live-welcome-features"><span><b aria-hidden="true">↗</b> Ask questions</span><span><b aria-hidden="true">≋</b> Join activities</span></div>
     </div>
-  )
+    <div className="live-welcome-card">
+      <span className="live-welcome-privacy"><span aria-hidden="true">◈</span> Anonymous by default</span>
+      <h2>Ready when you are.</h2>
+      <p>No account, password or download needed.</p>
+      {error && <p className="live-welcome-error" role="alert">{error}</p>}
+      <button className="live-welcome-continue" type="button" disabled={busy} onClick={() => join(false)}>{busy ? 'Connecting…' : 'Continue anonymously'}<span aria-hidden="true"> →</span></button>
+      <p className="live-welcome-reassurance">You can choose to include your name when you send a question.</p>
+      <details className="live-welcome-name"><summary>Prefer to use a display name?</summary>
+        <form onSubmit={e => { e.preventDefault(); join(true) }}>
+          <label htmlFor="live-display-name">Display name</label>
+          <input id="live-display-name" value={name} onChange={e => setName(e.target.value)} maxLength={100} autoComplete="nickname" disabled={busy} required placeholder="How you’d like to appear"/>
+          <p>A display name may appear in activities or leaderboards. Choose separately whether to name each question.</p>
+          <button type="submit" disabled={busy || !name.trim()}>Continue with this name</button>
+        </form>
+      </details>
+    </div>
+    <p className="live-welcome-footer">Your phone is your way to take part. Follow the presenter and watch for the next activity.</p>
+  </section>
 }
 
 function JoinCodeForm() {
@@ -991,12 +1012,13 @@ export default function LiveGuestPage() {
     return () => clearInterval(poll)
   }, [guestToken, activityId, loadActivities])
 
+  const welcomeMode = broadcastMode && !guestToken && !!eventId && !error
   return (
-    <div className={`live-guest-experience live-guest-${guestTheme} min-h-screen px-4 py-8`}>
+    <div className={`live-guest-experience live-guest-${guestTheme}${welcomeMode ? ' live-guest-welcome' : ''} min-h-screen px-4 py-8`}>
       <div className="mx-auto max-w-md">
         <div className="mb-6 text-center">
           {passToken && <a href={`/r/${encodeURIComponent(passToken)}${sessionId ? '#/programme' : '#guest-hub'}`} className="mb-4 inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-bold">← Back to GuestHub</a>}
-          <div className="live-guest-brand text-xs font-extrabold uppercase tracking-[0.2em]">Festio Live</div>
+          <div className="live-guest-brand text-xs font-extrabold uppercase tracking-[0.2em]">{welcomeMode?<><span className="live-welcome-mark" aria-hidden="true">f.</span><span>festio <em>live</em></span></>:'Festio Live'}</div>
         </div>
         {error?.code === 'FESTIO_LIVE_UNAVAILABLE' && <LiveUnavailableState onRetry={() => { setError(''); setActivities(null); if (guestToken) loadActivities(); else setRetryNonce((value) => value + 1) }} backHref={passToken ? `/scan/${encodeURIComponent(passToken)}/hub` : '/'} />}
         {error && error.code !== 'FESTIO_LIVE_UNAVAILABLE' && <div role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-200">{error.message || error}{joinCode && <a className="mt-2 block underline" href="/live/join">Try another code</a>}</div>}

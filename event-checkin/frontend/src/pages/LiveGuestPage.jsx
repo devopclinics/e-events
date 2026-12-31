@@ -805,18 +805,11 @@ export function ActivityView({ guestToken, activityId, onBack, embedded = false,
   )
 }
 
-function AnonJoinForm({ eventId, onJoined }) {
+function AnonJoinForm({ eventId, onJoined, eventName, questionHref }) {
   const [name, setName] = useState('')
-  const [eventName, setEventName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const joining = useRef(false)
-  useEffect(() => {
-    let active = true
-    setEventName('')
-    api.liveWelcome(eventId).then(info => { if (active) setEventName(info.event_name) }).catch(() => {})
-    return () => { active = false }
-  }, [eventId])
 
   async function join(withName = false) {
     if (joining.current || (withName && !name.trim())) return
@@ -842,7 +835,8 @@ function AnonJoinForm({ eventId, onJoined }) {
       <h2>Ready when you are.</h2>
       <p>No account, password or download needed.</p>
       {error && <p className="live-welcome-error" role="alert">{error}</p>}
-      <button className="live-welcome-continue" type="button" disabled={busy} onClick={() => join(false)}>{busy ? 'Connecting…' : 'Continue anonymously'}<span aria-hidden="true"> →</span></button>
+      {questionHref && <a className="live-welcome-question" href={questionHref}>Ask a question <span aria-hidden="true">→</span></a>}
+      <button className={`live-welcome-continue${questionHref ? " live-welcome-activity-choice" : ""}`} type="button" disabled={busy} onClick={() => join(false)}>{busy ? 'Connecting…' : 'Continue anonymously'}<span aria-hidden="true"> →</span></button>
       <p className="live-welcome-reassurance">You can choose to include your name when you send a question.</p>
       <details className="live-welcome-name"><summary>Prefer to use a display name?</summary>
         <form onSubmit={e => { e.preventDefault(); join(true) }}>
@@ -896,6 +890,7 @@ export default function LiveGuestPage() {
   const requestedActivity = params.get('activity') || ''
   const openedRequest = useRef('')
   const broadcastMode = !passToken // no personal pass token → QR/broadcast join
+  const [welcomeInfo, setWelcomeInfo] = useState(null)
   const [resolvedEventId, setResolvedEventId] = useState('')
   const eventId = queryEventId || resolvedEventId
   const [guestToken, setGuestToken] = useState(null)
@@ -911,6 +906,13 @@ export default function LiveGuestPage() {
   // existing behavior, picking the guest_preset the Experience workflow step
   // already configures (or the 'cinematic' default), completely unchanged.
   const [hubStyle, setHubStyle] = useState('')
+  useEffect(() => {
+    let active = true
+    setWelcomeInfo(null)
+    if (eventId) api.liveWelcome(eventId).then(info => { if (active) setWelcomeInfo(info) }).catch(() => {})
+    return () => { active = false }
+  }, [eventId])
+  const questionHref = welcomeInfo?.question_url || ''
   useEffect(() => {
     if (!eventId) return
     let cancelled = false
@@ -1022,9 +1024,10 @@ export default function LiveGuestPage() {
         </div>
         {error?.code === 'FESTIO_LIVE_UNAVAILABLE' && <LiveUnavailableState onRetry={() => { setError(''); setActivities(null); if (guestToken) loadActivities(); else setRetryNonce((value) => value + 1) }} backHref={passToken ? `/scan/${encodeURIComponent(passToken)}/hub` : '/'} />}
         {error && error.code !== 'FESTIO_LIVE_UNAVAILABLE' && <div role="alert" className="mb-4 rounded-xl bg-rose-50 p-3 text-sm font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-200">{error.message || error}{joinCode && <a className="mt-2 block underline" href="/live/join">Try another code</a>}</div>}
+        {questionHref && !welcomeMode && <a className="live-audience-question-link" href={questionHref}>Ask a question <span>Choose a speaker · anonymous by default</span></a>}
         {!error && codeEntryMode && <JoinCodeForm />}
         {!error && joinCode && !eventId && <p className="text-center text-sm font-bold text-slate-600 dark:text-slate-300">Finding your event…</p>}
-        {!error && broadcastMode && !guestToken && eventId && <AnonJoinForm eventId={eventId} onJoined={setGuestToken} />}
+        {!error && broadcastMode && !guestToken && eventId && <AnonJoinForm eventId={eventId} onJoined={setGuestToken} eventName={welcomeInfo?.event_name} questionHref={questionHref} />}
         {!error && !broadcastMode && !guestToken && <p className="text-center text-sm text-slate-600 dark:text-slate-300">Connecting…</p>}
         {guestToken && !activityId && (
           <div className="grid gap-3">

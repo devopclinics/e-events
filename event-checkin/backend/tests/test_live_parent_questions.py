@@ -173,3 +173,42 @@ async def test_speaker_link_can_start_without_assigned_activities(ctx,monkeypatc
  assert claims['allowed_activity_ids']==[] and claims['allowed_speaker_ids']==[]
  assert claims['capabilities']==['prepare']
  assert (await ctx.client.get('/api/events/live/share/'+response.json()['code'])).status_code==200
+
+@pytest.mark.asyncio
+async def test_public_join_code_question_inbox_works_without_live_activity(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.engagement_join_code='ABC123';await db.commit()
+  before=await db.scalar(select(func.count()).select_from(Guest))
+ base='/api/live/join/ABC123/questions'
+ info=await ctx.client.get(base);assert info.status_code==200,info.text
+ assert [s['id'] for s in info.json()['speakers']]==[a,b]
+ welcome=await ctx.client.get(f"/api/events/{ctx.ids['event_a']}/live/welcome")
+ assert welcome.json()['question_url']=='/l/ABC123/questions'
+ data={**payload(a),'body':'How do I know I am ready for marriage?','submitted_name':'Ignored by default'}
+ r=await ctx.client.post(base,json=data);assert r.status_code==201,r.text
+ assert (await ctx.client.post('/api/live/join/abc123/questions',json=data)).json()['id']==r.json()['id']
+ async with _Session() as db:
+  row=await db.get(SpeakerQuestion,r.json()['id']);assert row.speaker_id==a and row.anonymous and row.submitted_name is None and row.guest_id is None
+  assert before==await db.scalar(select(func.count()).select_from(Guest))
+ assert (await ctx.client.post(base,json={**data,'body':'Changed'})).status_code==409
+ named={**payload(b),'anonymous':False,'submitted_name':'Amina'}
+ r=await ctx.client.post(base,json=named);assert r.status_code==201,r.text
+ async with _Session() as db:
+  row=await db.get(SpeakerQuestion,r.json()['id']);assert not row.anonymous and row.submitted_name=='Amina'
+ assert (await ctx.client.post(base,json=payload('wrong-event-speaker'))).status_code==422
+ assert (await ctx.client.get('/api/live/join/ZZZ999/questions')).status_code==404
+
+@pytest.mark.asyncio
+async def test_join_questions_apply_event_and_speaker_publication_gates(ctx,monkeypatch):
+ await prepare(ctx,monkeypatch)
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.engagement_join_code='ABC123';e.speaker_enabled=False;await db.commit()
+ assert (await ctx.client.get('/api/live/join/ABC123/questions')).status_code==404
+ assert (await ctx.client.get(f"/api/events/{ctx.ids['event_a']}/live/welcome")).json()['question_url'] is None
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.speaker_enabled=True;e.status='ended';await db.commit()
+ assert (await ctx.client.post('/api/live/join/ABC123/questions',json=payload())).status_code==201
+ async with _Session() as db:
+  e=await db.get(Event,ctx.ids['event_a']);e.cancelled=True;await db.commit()
+ assert (await ctx.client.get('/api/live/join/ABC123/questions')).status_code==404

@@ -488,6 +488,7 @@ function AppRoutes() {
       <Route path="/live/guest" element={<LiveGuestPage />} />
       {/* Room-wide short code entry and canonical six-character join links. */}
       <Route path="/l" element={<LiveGuestPage />} />
+      <Route path="/l/:joinCode/questions" element={<ParentQuestionsPage />} />
       <Route path="/l/:joinCode" element={<LiveGuestPage />} />
       <Route path="/live/join" element={<LiveGuestPage />} />
       <Route path="/live/join/:joinCode" element={<LiveGuestPage />} />

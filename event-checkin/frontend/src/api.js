@@ -1471,6 +1471,8 @@ export const api = {
 
   // Speaker Showcase (admin)
   liveParentQuestionLink: eventId => req('POST', `/events/${eventId}/live/parent-question-link`, {hours:168}),
+  liveJoinQuestionsInfo: code => guestRead(`/live/join/${encodeURIComponent(code)}/questions`, 'Question link unavailable.'),
+  liveSubmitJoinQuestion: (code, body) => guestRead(`/live/join/${encodeURIComponent(code)}/questions`, 'Your question could not be sent.', {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
   liveParentQuestionsInfo: code => guestRead(`/live/questions/${encodeURIComponent(code)}`, 'Question link unavailable.'),
   liveSubmitParentQuestion: (code, body) => guestRead(`/live/questions/${encodeURIComponent(code)}`, 'Your question could not be sent.', {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
   liveSharedSpeakerQuestions: (code, speakerId='', offset=0) => req('GET', `/events/live/share/${encodeURIComponent(code)}/speaker-questions?${new URLSearchParams({speaker_id:speakerId,offset:String(offset),limit:'200'})}`),

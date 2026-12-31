@@ -4,6 +4,7 @@ Parent submissions default to anonymous; an optional name never creates a guest.
 """
 import hashlib
 import secrets
+import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -92,6 +93,10 @@ async def create_parent_link(event_id: str, body: ParentLinkIn, user: User = Dep
 @router.get('/live/questions/{code}')
 async def parent_question_info(code: str, db: AsyncSession = Depends(get_db)):
     _, event = await parent_link(code, db)
+    return await audience_question_info(event, db)
+
+
+async def audience_question_info(event, db):
     speakers = await question_speakers(event, db)
     return {'event_name': event.name, 'speakers': [{'id': s.id, 'name': s.name, 'title': s.title} for s in speakers],
             'anonymous_default': True, 'optional_name': True}
@@ -115,13 +120,17 @@ class ParentQuestionIn(BaseModel):
 
 @router.post('/live/questions/{code}', status_code=201)
 async def submit_parent_question(code: str, body: ParentQuestionIn, request: Request, db: AsyncSession = Depends(get_db)):
-    link, event = await parent_link(code, db)
+    _, event = await parent_link(code, db)
+    return await submit_audience_question(f'parent-question:{code}', event, body, request, db)
+
+
+async def submit_audience_question(namespace, event, body, request, db):
     if body.recipient_type != 'speakers' and body.speaker_id:
         raise HTTPException(422, 'Choose a speaker only for questions addressed to speakers')
     name = None if body.anonymous else (body.submitted_name or '').strip()
     if not body.anonymous and not name:
         raise HTTPException(422, 'Enter your name, or choose to send anonymously')
-    question_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'parent-question:{code}:{body.request_id}'))
+    question_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'{namespace}:{body.request_id}'))
     existing = await db.get(SpeakerQuestion, question_id)
     if existing:
         if (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name, existing.recipient_type) != (body.body, body.speaker_id, body.anonymous, name, body.recipient_type):
@@ -146,6 +155,25 @@ async def submit_parent_question(code: str, body: ParentQuestionIn, request: Req
         if not existing or (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name, existing.recipient_type) != (body.body, body.speaker_id, body.anonymous, name, body.recipient_type):
             raise HTTPException(409, 'This request was already used. Start a new question.')
     return {'id': question_id, 'status': 'received'}
+
+
+async def join_question_event(join_code, db):
+    code = join_code.strip().upper()
+    if not re.fullmatch(r'[A-Z0-9]{6}', code):
+        raise HTTPException(404, 'Question link not found')
+    event_id = await db.scalar(select(Event.id).where(Event.engagement_join_code == code))
+    return await question_event(event_id, db)
+
+
+@router.get('/live/join/{join_code}/questions')
+async def join_question_info(join_code: str, db: AsyncSession = Depends(get_db)):
+    return await audience_question_info(await join_question_event(join_code, db), db)
+
+
+@router.post('/live/join/{join_code}/questions', status_code=201)
+async def submit_join_question(join_code: str, body: ParentQuestionIn, request: Request, db: AsyncSession = Depends(get_db)):
+    event = await join_question_event(join_code, db)
+    return await submit_audience_question(f'live-join-question:{event.id}', event, body, request, db)
 
 
 @router.get('/events/live/share/{code}/speaker-questions')

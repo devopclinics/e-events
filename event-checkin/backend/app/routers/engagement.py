@@ -244,7 +244,9 @@ async def live_welcome(
         raise HTTPException(404, "Festio Live is not available for this event")
     from ..services.public_event_policy import require_safe_event_communications
     await require_safe_event_communications(event, db)
-    return {"event_name": event.name}
+    question_url = (f"/l/{event.engagement_join_code}/questions"
+        if event.speaker_enabled and event.status in ("active", "ended") and event.engagement_join_code else None)
+    return {"event_name": event.name, "question_url": question_url}
 
 
 @router.post("/{event_id}/live/anon-token", response_model=LiveAnonJoinOut)

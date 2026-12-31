@@ -39,7 +39,7 @@ and operated from Present; full presentation editing remains in More tools.
 
 Team access can create a seven-day anonymous parent question link. The parent
 form defaults to anonymous and offers an optional Include my name choice; it has no email, phone or guest registration field. It offers the event's
-active speakers plus General questions, excluding moderators/facilitators. An optional event preference `live_question_speaker_ids` can further restrict this list. Anonymous submissions discard any supplied name server-side; named submissions store only the name expressly entered. These submissions reuse the core
+active speakers, All speakers, Participants and Event team, excluding moderators/facilitators from the named speaker list. An optional event preference `live_question_speaker_ids` can further restrict this list. Anonymous submissions discard any supplied name server-side; named submissions store only the name expressly entered. These submissions reuse the core
 `SpeakerQuestion` inbox and create no Guest or attendance rows. Retries preserve
 the submission ID. Inputs and active speaker ownership are checked server-side;
 submissions are rate limited. Parent links remain usable after an event ends,
@@ -121,3 +121,16 @@ Show on projector action, and keeps the selected screen preview beside the queue
 On phones the preview starts collapsed. Search and answered/unanswered filters
 apply to loaded questions; pagination and its scope remain visible. Other tabs
 retain activity preparation, presentation and answer workflows.
+
+### Parent question recipients
+
+The parent form asks who should answer. A named speaker retains their speaker
+ID; All speakers, Participants and Event team use a separate `recipient_type`
+with no speaker ID. Existing questions default to `speakers`; the core schema
+runner adds this non-null column with a server default. Recipient choice is
+part of retry/idempotency validation. A participant or event-team question
+cannot carry a speaker ID. Scoped speaker links retain their named-speaker
+limits. The presenter queue filters and labels each recipient, and signed
+display authorization preserves the recipient label on the projector.
+Participants means the audience as a group; it does not identify or message
+individual attendees. Submission creates no guest or registration.

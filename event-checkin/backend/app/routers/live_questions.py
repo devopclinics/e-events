@@ -99,6 +99,7 @@ async def parent_question_info(code: str, db: AsyncSession = Depends(get_db)):
 
 class ParentQuestionIn(BaseModel):
     request_id: uuid.UUID
+    recipient_type: Literal['speakers', 'participants', 'event_team'] = 'speakers'
     anonymous: bool = True
     submitted_name: str | None = Field(default=None, max_length=100)
     speaker_id: str | None = Field(default=None, max_length=36)
@@ -115,13 +116,15 @@ class ParentQuestionIn(BaseModel):
 @router.post('/live/questions/{code}', status_code=201)
 async def submit_parent_question(code: str, body: ParentQuestionIn, request: Request, db: AsyncSession = Depends(get_db)):
     link, event = await parent_link(code, db)
+    if body.recipient_type != 'speakers' and body.speaker_id:
+        raise HTTPException(422, 'Choose a speaker only for questions addressed to speakers')
     name = None if body.anonymous else (body.submitted_name or '').strip()
     if not body.anonymous and not name:
         raise HTTPException(422, 'Enter your name, or choose to send anonymously')
     question_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f'parent-question:{code}:{body.request_id}'))
     existing = await db.get(SpeakerQuestion, question_id)
     if existing:
-        if (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name) != (body.body, body.speaker_id, body.anonymous, name):
+        if (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name, existing.recipient_type) != (body.body, body.speaker_id, body.anonymous, name, body.recipient_type):
             raise HTTPException(409, 'This request was already used. Start a new question.')
         return {'id': existing.id, 'status': 'received'}
     speaker = None
@@ -133,14 +136,14 @@ async def submit_parent_question(code: str, body: ParentQuestionIn, request: Req
     if not await ratelimit._hit(f'rl:parent-question:{key}:{int(time.time())//3600}', 20, 3600, fail_closed=True):
         raise HTTPException(429, 'You have sent several questions. Please try again later.')
     row = SpeakerQuestion(id=question_id, event_id=event.id, speaker_id=speaker.id if speaker else None,
-        speaker_name=speaker.name if speaker else None, body=body.body, anonymous=body.anonymous, guest_id=None, submitted_name=name)
+        speaker_name=speaker.name if speaker else None, recipient_type=body.recipient_type, body=body.body, anonymous=body.anonymous, guest_id=None, submitted_name=name)
     db.add(row)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
         existing = await db.get(SpeakerQuestion, question_id)
-        if not existing or (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name) != (body.body, body.speaker_id, body.anonymous, name):
+        if not existing or (existing.body, existing.speaker_id, existing.anonymous, existing.submitted_name, existing.recipient_type) != (body.body, body.speaker_id, body.anonymous, name, body.recipient_type):
             raise HTTPException(409, 'This request was already used. Start a new question.')
     return {'id': question_id, 'status': 'received'}
 
@@ -151,8 +154,10 @@ async def scoped_questions(code: str, speaker_id: str | None = None, offset: int
     criteria = [SpeakerQuestion.event_id == event.id]
     if link.role == 'speaker':
         criteria.append(SpeakerQuestion.speaker_id.in_(claims.get('allowed_speaker_ids') or []))
-    if speaker_id == 'general':
-        criteria.append(SpeakerQuestion.speaker_id.is_(None))
+    if speaker_id in ('participants', 'event_team'):
+        criteria.append(SpeakerQuestion.recipient_type == speaker_id)
+    elif speaker_id == 'general':
+        criteria.extend([SpeakerQuestion.speaker_id.is_(None), SpeakerQuestion.recipient_type == 'speakers'])
     elif speaker_id:
         criteria.append(SpeakerQuestion.speaker_id == speaker_id)
     total = await db.scalar(select(func.count()).select_from(SpeakerQuestion).where(*criteria))
@@ -182,6 +187,7 @@ async def feature_token(event, row, action):
     token = jwt.encode({'iss': 'guesthub', 'aud': 'engagement-question', 'iat': now,
         'exp': now + timedelta(seconds=60), 'event_id': event.id, 'org_id': event.org_id,
         'question_id': row.id, 'text': row.body, 'speaker': row.speaker_name,
+        'recipient_label': row.speaker_name or {'speakers': 'All speakers', 'participants': 'Participants', 'event_team': 'Event team'}.get(row.recipient_type, 'All speakers'),
         'submitted_name': None if row.anonymous else row.submitted_name, 'action': action},
         settings.engagement_internal_token, algorithm='HS256')
     return {'token': token}

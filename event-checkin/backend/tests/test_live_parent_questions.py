@@ -131,3 +131,31 @@ async def test_scoped_question_pagination_keeps_every_question_accessible(ctx,mo
   page=await ctx.client.get(f'/api/events/live/share/{code}/speaker-questions?offset={offset}&limit=1');assert page.status_code==200,page.text
   assert page.json()['total']==3;seen.extend(row['body'] for row in page.json()['items'])
  assert seen==['Question 0','Question 1','Question 2']
+
+@pytest.mark.asyncio
+async def test_parent_recipient_selection_is_saved_filtered_and_displayed(ctx,monkeypatch):
+ a,b=await prepare(ctx,monkeypatch);code=await parent_link(ctx)
+ share=(await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'presenter','hours':12})).json()['code']
+ speaker_share=(await ctx.client.post(f"/api/events/{ctx.ids['event_a']}/live/share-link",json={'role':'speaker','speaker_ids':[a],'hours':12})).json()['code']
+ for recipient,label in [('speakers','All speakers'),('participants','Participants'),('event_team','Event team')]:
+  data={**payload(),'recipient_type':recipient}
+  result=await ctx.client.post('/api/live/questions/'+code,json=data);assert result.status_code==201,result.text
+  qid=result.json()['id']
+  assert (await ctx.client.post('/api/live/questions/'+code,json=data)).json()['id']==qid
+  changed='event_team' if recipient!='event_team' else 'participants'
+  assert (await ctx.client.post('/api/live/questions/'+code,json={**data,'recipient_type':changed})).status_code==409
+  async with _Session() as db:
+   row=await db.get(SpeakerQuestion,qid);assert row.recipient_type==recipient and row.speaker_id is None and row.anonymous and row.guest_id is None
+  selected='general' if recipient=='speakers' else recipient
+  queue=await ctx.client.get(f'/api/events/live/share/{share}/speaker-questions',params={'speaker_id':selected})
+  assert queue.status_code==200 and [q['id'] for q in queue.json()['items']]==[qid]
+  assert queue.json()['items'][0]['recipient_type']==recipient
+  admin_queue=await ctx.client.get(f"/api/events/{ctx.ids['event_a']}/speakers/questions",params={'speaker_id':'any' if recipient=='speakers' else recipient})
+  assert admin_queue.status_code==200 and [q['id'] for q in admin_queue.json()['items']]==[qid]
+  proof=await ctx.client.post(f'/api/events/live/share/{share}/speaker-questions/{qid}/display-token',json={})
+  claims=jwt.decode(proof.json()['token'],'test-live-key-for-workspace-32bytes-minimum',algorithms=['HS256'],audience='engagement-question',issuer='guesthub')
+  assert claims['recipient_label']==label
+  scoped=await ctx.client.get(f'/api/events/live/share/{speaker_share}/speaker-questions',params={'speaker_id':selected})
+  assert scoped.json()['items']==[]
+ assert (await ctx.client.post('/api/live/questions/'+code,json={**payload(a),'recipient_type':'participants'})).status_code==422
+ assert (await ctx.client.post('/api/live/questions/'+code,json={**payload(),'recipient_type':'unknown'})).status_code==422

@@ -499,7 +499,7 @@ async def speaker_question_display(body: SpeakerQuestionDisplayIn, identity: Ide
         display.assigned_workflow_run_id = None
         display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
             'auto_follow_program': False, 'message': proof['text'], 'kicker': ('Question from ' + proof['submitted_name']) if proof.get('submitted_name') else 'Anonymous question',
-            'subtitle': 'For ' + (proof.get('speaker') or 'the speakers'), 'workspace_feature_id': marker}
+            'subtitle': 'For ' + (proof.get('recipient_label') or proof.get('speaker') or 'the speakers'), 'workspace_feature_id': marker}
         rows = [display]
     else:
         raise HTTPException(422, 'Unknown display action')

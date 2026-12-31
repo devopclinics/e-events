@@ -184,7 +184,7 @@ class SpeakerQuestionStatus(BaseModel):
 
 
 def _question_out(row):
-    return {"id": row.id, "speaker_id": row.speaker_id, "speaker_name": row.speaker_name,
+    return {"id": row.id, "speaker_id": row.speaker_id, "speaker_name": row.speaker_name, "recipient_type": row.recipient_type,
             "anonymous": row.anonymous, "submitted_name": None if row.anonymous else row.submitted_name,
             "body": row.body, "status": row.status, "created_at": row.created_at}
 
@@ -236,7 +236,8 @@ async def list_speaker_questions(event_id: str, status: Literal["new", "reviewed
     await _speaker_event(event_id, db)
     criteria = [SpeakerQuestion.event_id == event_id]
     if status: criteria.append(SpeakerQuestion.status == status)
-    if speaker_id == "any": criteria.append(SpeakerQuestion.speaker_name.is_(None))
+    if speaker_id in ("participants", "event_team"): criteria.append(SpeakerQuestion.recipient_type == speaker_id)
+    elif speaker_id == "any": criteria.extend([SpeakerQuestion.speaker_id.is_(None), SpeakerQuestion.recipient_type == "speakers"])
     elif speaker_id: criteria.append(SpeakerQuestion.speaker_id == speaker_id)
     if search.strip(): criteria.append(SpeakerQuestion.body.icontains(search.strip(), autoescape=True))
     total = await db.scalar(select(func.count()).select_from(SpeakerQuestion).where(*criteria))

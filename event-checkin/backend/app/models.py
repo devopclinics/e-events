@@ -2220,6 +2220,7 @@ class GuestSpeaker(Base):
 class SpeakerQuestion(Base):
     """Private event question inbox. Anonymous rows retain no guest identity."""
     __tablename__ = "speaker_questions"
+    recipient_type: Mapped[str] = mapped_column(String(20), default="speakers", server_default="speakers")
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     event_id: Mapped[str] = mapped_column(String(36), ForeignKey("events.id", ondelete="CASCADE"), index=True)
     speaker_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("guest_speakers.id", ondelete="SET NULL"), nullable=True, index=True)

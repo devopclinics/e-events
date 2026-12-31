@@ -158,6 +158,10 @@ async def test_core_approval_proof_scoped_to_event_and_moderator(ctx,monkeypatch
     proof=jwt.encode(claims,settings.internal_service_token,algorithm='HS256')
     url='/api/engagement/v1/workspace/speaker-question-display'
     assert (await c.post(url,json={'token':proof,'display_id':did})).status_code==200
+    participant_proof=jwt.encode({**claims,'speaker':None,'recipient_label':'Participants'},settings.internal_service_token,algorithm='HS256')
+    assert (await c.post(url,json={'token':participant_proof,'display_id':did})).status_code==200
+    async with SessionLocal() as db:
+        display=await db.get(LiveDisplay,did);assert display.settings['subtitle']=='For Participants'
     wrong=jwt.encode({**claims,'event_id':'another-event'},settings.internal_service_token,algorithm='HS256')
     assert (await c.post(url,json={'token':wrong,'display_id':did})).status_code==404
     h['identity']=Identity(identity_kind='speaker',subject='sp',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))

@@ -683,7 +683,11 @@ function SceneContent({ scene, state, settings, currentQuestion, countdown, ques
   const themes = insight?.themes?.length ? insight.themes : cloud.slice(0, 3).map((w) => w.word)
   const correctLabels = (currentQuestion?.correct_option_ids || []).map((id) => currentQuestion.option_labels?.[id]).filter(Boolean)
 
-  if (scene === 'welcome') return <><Brand state={state} settings={settings}/><div className="flb-content"><div className="flb-welcome"><div><Kicker>{settings.kicker || 'The room is ready'}</Kicker><h1 className="flb-headline">{title} <span className="flb-gradient">together.</span></h1><p className="flb-subhead">{subtitle}</p></div><div className="flb-date flb-glass"><span>{settings.date_label || 'Live today'}</span><strong>{state.participant_count || '—'}</strong><span>voices connected</span></div></div></div><Footer left={(settings.sponsors || []).join(' · ') || settings.venue || 'Powered by Festio'} right={settings.status_label || 'Doors open'} live/></>
+  if (scene === 'welcome') {
+    const eventName = settings.event_name || state.display_config?.event_name || state.title
+    const welcomeTitle = settings.title?.trim() || eventName || 'Welcome'
+    return <><Brand state={state} settings={settings}/><div className="flb-content"><div className="flb-welcome flb-event-welcome"><div><Kicker>{settings.kicker || 'Welcome · We’re glad you’re here'}</Kicker><h1 className="flb-headline">{welcomeTitle}</h1><p className="flb-subhead">{settings.subtitle || state.description || 'Take your seat, settle in and join the conversation.'}</p>{(settings.date_label || settings.venue) && <p className="flb-welcome-details">{[settings.date_label, settings.venue].filter(Boolean).join(' · ')}</p>}</div><aside className="flb-welcome-guide flb-glass"><span>Your voice matters</span><h2>Join the conversation</h2><p>Scan the QR code above to join activities and ask your questions.</p><strong>{joinCode}</strong><small>festio.events/live</small></aside></div></div><Footer left={(settings.sponsors || []).join(' · ') || settings.venue || 'Powered by Festio'} right={settings.status_label} /></>
+  }
 
   if (scene === 'donation_tracker') return <DonationTrackerScene settings={settings}/>
 

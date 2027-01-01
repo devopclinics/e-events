@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import LiveBroadcastCanvas from '../components/LiveBroadcastCanvas'
 import WorkflowSceneRenderer from '../components/live/WorkflowSceneRenderer'
+import { programAgenda } from '../lib/programAgenda.mjs'
 import { cachedJoinCode, createLiveRefresh, reconnectDelay } from '../lib/liveRefresh.mjs'
 
 const PREVIEW_SCENES = new Set([
@@ -12,27 +13,6 @@ const PREVIEW_SCENES = new Set([
   'commitment_wall', 'photo_mosaic', 'location_map', 'journey_recap',
   'spotlight_wheel', 'donation_tracker', 'announcement', 'break', 'countdown', 'celebration', 'custom_message', 'presentation',
 ])
-
-function programAgenda(sessions = [], assignedSessionId = '') {
-  if (!sessions.length) return []
-  const now = Date.now()
-  const normalized = sessions.map((session) => ({
-    ...session,
-    start: session.starts_at ? new Date(session.starts_at).getTime() : Number.POSITIVE_INFINITY,
-    end: session.ends_at ? new Date(session.ends_at).getTime() : Number.POSITIVE_INFINITY,
-  }))
-  let startIndex = assignedSessionId ? normalized.findIndex((session) => session.source_step_id === assignedSessionId) : -1
-  if (startIndex < 0) startIndex = normalized.findIndex((session) => session.start <= now && now < session.end)
-  if (startIndex < 0) startIndex = normalized.findIndex((session) => session.start >= now)
-  if (startIndex < 0) startIndex = Math.max(0, normalized.length - 3)
-  return normalized.slice(startIndex, startIndex + 3).map((session, index) => ({
-    time: Number.isFinite(session.start) ? new Date(session.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (index ? 'Up next' : 'Now'),
-    title: session.title,
-    speaker: session.speaker,
-    room: session.room,
-    live: session.start <= now && now < session.end,
-  }))
-}
 
 // Public, read-only TV/projector surface. Its unguessable display token grants
 // no staff or participant capability and can be rotated independently.

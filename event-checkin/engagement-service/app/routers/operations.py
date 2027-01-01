@@ -524,9 +524,9 @@ async def public_display(display_code: str, token: str = Query(...), client_id: 
     sessions = []
     public_display_settings = {key: value for key, value in (display.settings or {}).items() if key != "results_snapshot"}
     # Results can refresh many times per minute. The full event agenda is
-    # only consumed by the agenda scene, so avoid this unrelated query for
+    # consumed by programme-aware scenes, so avoid this unrelated query for
     # every answer received by a poll or workshop display.
-    if display.scene == "agenda" and not public_display_settings.get("agenda"):
+    if display.scene in {"welcome", "join", "agenda", "break"} and not public_display_settings.get("agenda"):
         sessions = (await db.execute(
             select(ProgramSession).where(
                 ProgramSession.event_id == display.event_id,
@@ -550,6 +550,8 @@ async def public_display(display_code: str, token: str = Query(...), client_id: 
                 "id": session.id,
                 "source_step_id": session.source_step_id,
                 "title": session.title,
+                "description": session.description,
+                "category": session.category,
                 "starts_at": session.starts_at,
                 "ends_at": session.ends_at,
                 "timezone": session.timezone,

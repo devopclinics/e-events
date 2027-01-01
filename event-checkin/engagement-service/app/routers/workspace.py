@@ -380,7 +380,7 @@ async def workspace_displays(identity: Identity = Depends(current_identity), db:
     await _ensure_display_short_codes(rows, db)
     await _attach_connection_status(rows)
     return [{'id': d.id, 'name': d.name, 'scene': d.scene, 'short_code': d.short_code,
-        'assigned_activity_id': d.assigned_activity_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
+        'assigned_activity_id': d.assigned_activity_id, 'assigned_session_id': d.assigned_session_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
         'connected': d.connected, 'connected_count': d.connected_count,
         'connection_status_available': d.connection_status_available,
         'theme': (d.settings or {}).get('theme', 'aurora'),
@@ -390,7 +390,7 @@ async def workspace_displays(identity: Identity = Depends(current_identity), db:
 
 def display_summary(d):
     return {'id': d.id, 'name': d.name, 'scene': d.scene, 'short_code': d.short_code,
-        'assigned_activity_id': d.assigned_activity_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
+        'assigned_activity_id': d.assigned_activity_id, 'assigned_session_id': d.assigned_session_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
         'connected': d.connected, 'connected_count': d.connected_count,
         'connection_status_available': d.connection_status_available,
         'theme': (d.settings or {}).get('theme', 'aurora'),
@@ -600,3 +600,31 @@ async def speaker_question_display(body: SpeakerQuestionDisplayIn, identity: Ide
     for display in rows:
         await publish_display(display.id, 'display.changed', {})
     return {'updated': [d.id for d in rows]}
+
+class ProgrammeDisplayIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    source_step_id: str | None = None
+
+
+@router.post('/displays/{display_id}/programme')
+async def show_programme_item(display_id: str, body: ProgrammeDisplayIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'control')
+    if permissions(identity)['speaker']:
+        raise HTTPException(403, 'Organizer programme control is required')
+    from ..models import LiveDisplay, ProgramSession
+    from .operations import _attach_connection_status
+    from ..realtime import publish_display
+    display = await db.scalar(select(LiveDisplay).where(LiveDisplay.id == display_id, LiveDisplay.event_id == identity.event_id, LiveDisplay.org_id == identity.org_id, LiveDisplay.status == 'active').with_for_update())
+    if not display: raise HTTPException(404, 'Choose an event display')
+    if body.source_step_id:
+        session = await db.scalar(select(ProgramSession).where(ProgramSession.source_step_id == body.source_step_id, ProgramSession.event_id == identity.event_id, ProgramSession.org_id == identity.org_id, ProgramSession.status == 'published'))
+        if not session: raise HTTPException(404, 'Published programme item not found')
+    display.scene = 'agenda'
+    display.assigned_session_id = body.source_step_id
+    display.assigned_activity_id = None
+    display.assigned_workflow_run_id = None
+    display.settings = {**(display.settings or {}), 'title': '', 'agenda': [], 'control_mode': 'manual', 'follow_activity': False, 'auto_follow_program': False, 'results_frozen': False, 'results_snapshot': None}
+    await db.commit();await db.refresh(display)
+    await publish_display(display.id, 'display.changed', {'scene': 'agenda'})
+    await _attach_connection_status([display])
+    return display_summary(display)

@@ -377,3 +377,21 @@ async def test_cached_workspace_can_clear_but_not_assign_a_session(ctx,monkeypat
     assert (await c.patch(url,json={'scene':'agenda','assigned_session_id':None})).status_code==200
     assert (await c.patch(url,json={'scene':'agenda','assigned_session_id':'a-session'})).status_code==422
     assert (await c.patch(url,json={'scene':'agenda','unexpected_field':None})).status_code==422
+
+@pytest.mark.anyio
+async def test_programme_navigation_scopes_sessions_and_preserves_link(ctx,monkeypatch):
+    c,h,event=ctx
+    from app.models import ProgramSession
+    from app import realtime
+    async def noop(*a,**k):pass
+    monkeypatch.setattr(realtime,'publish_display',noop)
+    main=(await c.post('/api/engagement/v1/workspace/displays',json={'name':'Programme projector','settings':{'theme':'youth'}})).json()
+    async with SessionLocal() as db:
+        db.add(ProgramSession(org_id='workspace-test',event_id=event,source_workflow_id='w',source_step_id='breakfast-step',source_key='breakfast',source_version=1,title='Breakfast',status='published',timezone='America/Chicago',sort_order=10));await db.commit()
+    url='/api/engagement/v1/workspace/displays/'+main['id']+'/programme'
+    r=await c.post(url,json={'source_step_id':'breakfast-step'});assert r.status_code==200,r.text
+    assert r.json()['assigned_session_id']=='breakfast-step' and r.json()['short_code']==main['short_code'] and r.json()['scene']=='agenda'
+    assert (await c.post(url,json={'source_step_id':'foreign-step'})).status_code==404
+    r=await c.post(url,json={'source_step_id':None});assert r.status_code==200 and r.json()['assigned_session_id'] is None
+    h['identity']=Identity(identity_kind='speaker',subject='speaker',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
+    assert (await c.post(url,json={'source_step_id':'breakfast-step'})).status_code==403

@@ -417,3 +417,7 @@ app.include_router(event_discovery.router, prefix="/api/discovery", tags=["event
 
 from .routers import live_questions as live_questions_router
 app.include_router(live_questions_router.router, prefix="/api", tags=["Live questions"])
+
+# Published programme controls shared by Live and Guest Hub.
+from .routers import live_programme
+app.include_router(live_programme.router, prefix="/api/events", tags=["live-programme"])

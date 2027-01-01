@@ -1,6 +1,7 @@
 """Experience program synchronization and program-aware staff reads."""
 
 import secrets
+import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import Identity, current_identity, require_guest, require_staff
 from ..config import settings
 from ..database import get_db
-from ..models import ActivityParticipant, EngagementActivity, ParticipantResponse, ProgramSession, ProgramSyncInbox
+from ..models import ActivityParticipant, EngagementActivity, ParticipantResponse, ProgramSession, ProgramSyncInbox, LiveDisplay
 from ..schemas import ProgramEventIn, ProgramSessionOut
 
 internal_router = APIRouter(prefix="/api/engagement/internal/v1", tags=["engagement-program-internal"])
@@ -118,6 +119,14 @@ async def receive_program_event(
     inbox.status = "processed"
     inbox.processed_at = datetime.now(timezone.utc)
     await db.commit()
+    # Wake programme displays after the canonical item is committed.
+    from ..realtime import publish_display
+    try:
+        ids = (await db.scalars(select(LiveDisplay.id).where(LiveDisplay.event_id == body.event_id, LiveDisplay.org_id == body.org_id, LiveDisplay.status == 'active', LiveDisplay.scene.in_(['welcome','join','agenda','break'])))).all()
+        for display_id in ids:
+            await publish_display(display_id, 'display.changed', {'programme_updated': True})
+    except Exception:
+        logging.getLogger(__name__).warning('Programme saved; display refresh will use reconciliation', exc_info=True)
     return {"status": outcome, "delivery_id": body.delivery_id, "session_id": body.source_id}
 
 

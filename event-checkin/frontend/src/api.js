@@ -1,3 +1,4 @@
+import {programmeDisplayRequest} from './lib/liveProgramme.mjs'
 import { auth } from './firebase'
 import { createPlannerSessionCache, assertPlannerActor } from './lib/plannerSession.mjs'
 import { acquisitionAttributionHeaders } from './lib/acquisitionAttribution.mjs'
@@ -837,6 +838,8 @@ export const api = {
   // Experience workflows (admin)
   listExperienceWorkflows: (eventId) => req('GET', `/events/${eventId}/experience/workflows`),
   getExperienceLiveSync: (eventId) => req('GET', `/events/${eventId}/experience/live-sync`),
+  liveProgramme: eventId => req('GET', `/events/${eventId}/live-programme`),
+  editLiveProgrammeItem: (eventId, stepId, body) => req('PATCH', `/events/${eventId}/live-programme/${stepId}`, body),
   queueExperienceLiveSync: (eventId) => req('POST', `/events/${eventId}/experience/live-sync`, {}),
   getExperienceDashboard: (eventId) => req('GET', `/events/${eventId}/experience/dashboard`),
   getExperienceAnalytics: (eventId) => req('GET', `/events/${eventId}/experience/analytics`),
@@ -2278,6 +2281,7 @@ export function liveWorkspaceApi(eventId, token = '') {
     command: (id, body) => call('POST', `/workspace/activities/${id}/command`, body),
     answers: id => call('GET', `/workspace/activities/${id}/answers`),
     displays: () => call('GET', '/workspace/displays'),
+    programme: (displayId, sourceStepId=null) => call('POST', `/workspace/displays/${displayId}/programme`, programmeDisplayRequest(sourceStepId)),
     review: (id, body) => call('POST', `/workspace/activities/${id}/review`, body),
     display: (id, body) => call('PATCH', `/workspace/displays/${id}`, body),
     createDisplay: body => call('POST', '/workspace/displays', body),

@@ -73,7 +73,7 @@ function displayJoinCode(state, settings) {
 function Brand({ state, settings }) {
   const joinCode = displayJoinCode(state, settings)
   return <div className="flb-top">
-    <div className="flb-brand"><FestioLogo size={32} inverse /> Live</div>
+    <div className="flb-brand"><FestioLogo markOnly size={32} inverse aria-hidden="true"/><span className="flb-brand-word">Festio</span><span className="flb-brand-live">Live</span></div>
     <div className="flb-event-name"><small>Live event</small><strong>{settings.event_name || state.display_config?.event_name || state.title}</strong></div>
     <div className="flb-join-dock">
       <img src={`/api/events/${encodeURIComponent(state.event_id || '')}/live/join-qr.png`} alt="QR code to join Festio Live"/>

@@ -1,3 +1,4 @@
+import { ACTIVITY_DISPLAY_SCENES } from './displayScenes.mjs'
 export const LIVE_PHASES = { before: 'Before the event', during: 'During the event', after: 'After the event' }
 export const SIMPLE_TYPES = { single: 'Single choice', multiple: 'Multiple choice', rating: 'Rating', text: 'Open text', word: 'Word cloud', qna: 'Q&A', quiz: 'Quiz' }
 export const hasChoices = kind => ['single', 'multiple', 'quiz'].includes(kind)
@@ -33,9 +34,9 @@ export function draftPayload(draft) {
   return {...draft,options,opens_at:dateTimeToISO(draft.opens_at,draft.timezone),closes_at:dateTimeToISO(draft.closes_at,draft.timezone)}
 }
 export function outputPatch(activity,scene,eventName) {
-  const question=activity?.questions?.find(q=>q.status==='active')
-  return { scene, assigned_activity_id: ['welcome','break'].includes(scene)?null:activity?.id||null,
+  const question=ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.questions?.find(q=>q.status==='active'):null
+  return { scene, assigned_activity_id: ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.id||null:null, assigned_session_id: null,
     settings:{control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',
-      title:activity?.title||'',message:scene==='break'?'We’ll be right back.':'',workspace_feature_id:null,
+      title:ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.title||'':'',message:scene==='break'?'We’ll be right back.':'',workspace_feature_id:null,
       results_frozen:false,results_snapshot:null,results_question_id:question?.id||null,results_question_ids:question?[question.id]:[],results_mode:'current'} }
 }

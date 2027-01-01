@@ -320,3 +320,29 @@ async def test_speaker_can_select_own_text_answers_without_global_moderation(ctx
     async with SessionLocal() as db:
         d=await db.get(LiveDisplay,display['id']);assert d.settings['message']=='A voluntary reflection'
     assert (await c.get(f"/api/engagement/v1/activities/{a['id']}/moderation")).status_code==403
+
+@pytest.mark.anyio
+async def test_organizer_switches_screens_on_same_link_and_changes_only_target(ctx,monkeypatch):
+    c,h,event=ctx
+    from app import realtime
+    async def noop(*a,**k):pass
+    monkeypatch.setattr(realtime,'publish_display',noop)
+    from app.routers import operations
+    monkeypatch.setattr(operations,'publish_display',noop)
+    first=await c.post('/api/engagement/v1/workspace/displays',json={'name':'Main','scene':'welcome','settings':{'theme':'youth'}})
+    assert first.status_code==201,first.text
+    first=first.json()
+    second=(await c.post('/api/engagement/v1/workspace/displays',json={'name':'Other','scene':'welcome','settings':{'theme':'festio'}})).json()
+    for scene in ['agenda','countdown','announcement','break','join','welcome']:
+        changed=await c.patch('/api/engagement/v1/workspace/displays/'+first['id'],json={'scene':scene,'assigned_activity_id':None,'settings':{'control_mode':'manual','follow_activity':False}})
+        assert changed.status_code==200,changed.text
+        assert changed.json()['short_code']==first['short_code']
+        assert changed.json()['scene']==scene
+    rows=(await c.get('/api/engagement/v1/workspace/displays')).json()
+    byid={d['id']:d for d in rows}
+    assert byid[first['id']]['theme']=='youth' and byid[second['id']]['theme']=='festio'
+    assert byid[second['id']]['scene']=='welcome'
+    assert all('access_token' not in d and 'settings' not in d for d in rows)
+    themed=await c.patch('/api/engagement/v1/workspace/displays/'+first['id'],json={'settings':{'theme':'ocean'}})
+    assert themed.status_code==200 and themed.json()['short_code']==first['short_code']
+    assert themed.json()['scene']=='welcome'

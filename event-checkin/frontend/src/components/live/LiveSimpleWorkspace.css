@@ -41,3 +41,5 @@
 @media(max-width:760px){.lsw-question-desk .lsw-preview-toggle{display:block;margin-top:12px}.lsw-question-desk .lsw-output:not(.is-expanded)>:not(header):not(.lsw-preview-toggle){display:none}}
 
 .lsw-edit-published button{margin-top:12px}
+
+.lsw-display-switcher{border-top:1px solid var(--lsw-line);margin-top:20px;padding-top:18px}.lsw-display-switcher-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.lsw-display-switcher-heading h3{font-size:14px;margin:0}.lsw-display-switcher-heading span{font-size:10px;color:var(--lsw-muted)}.lsw-screen-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:14px}.lsw-screen-quick button{padding:10px 4px;min-height:42px;font-size:11px}.lsw-screen-quick button[aria-pressed=true]{background:var(--lsw-sage);border-color:var(--lsw-green)}.lsw-display-switcher label{display:block;margin-top:12px}.lsw-display-switcher select{width:100%;max-width:100%;min-width:0}.lsw-display-switcher .lsw-note{line-height:1.6}@media(max-width:760px){.lsw-screen-quick{grid-template-columns:repeat(2,minmax(0,1fr))}}

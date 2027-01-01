@@ -382,14 +382,20 @@ async def workspace_displays(identity: Identity = Depends(current_identity), db:
     return [{'id': d.id, 'name': d.name, 'scene': d.scene, 'short_code': d.short_code,
         'assigned_activity_id': d.assigned_activity_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
         'connected': d.connected, 'connected_count': d.connected_count,
-        'connection_status_available': d.connection_status_available} for d in rows]
+        'connection_status_available': d.connection_status_available,
+        'theme': (d.settings or {}).get('theme', 'aurora'),
+        'has_presentation': bool(((d.settings or {}).get('presentation') or {}).get('url')),
+        'has_donation': bool((d.settings or {}).get('donation_token'))} for d in rows]
 
 
 def display_summary(d):
     return {'id': d.id, 'name': d.name, 'scene': d.scene, 'short_code': d.short_code,
         'assigned_activity_id': d.assigned_activity_id, 'assigned_workflow_run_id': d.assigned_workflow_run_id,
         'connected': d.connected, 'connected_count': d.connected_count,
-        'connection_status_available': d.connection_status_available}
+        'connection_status_available': d.connection_status_available,
+        'theme': (d.settings or {}).get('theme', 'aurora'),
+        'has_presentation': bool(((d.settings or {}).get('presentation') or {}).get('url')),
+        'has_donation': bool((d.settings or {}).get('donation_token'))}
 
 
 class WorkspaceDisplayIn(DisplayControlUpdate):

@@ -405,7 +405,7 @@ DisplayScene = Literal[
     "journey_recap", "spotlight_wheel", "announcement", "break", "countdown",
     "celebration", "custom_message", "donation_tracker", "presentation",
 ]
-DisplayTheme = Literal["aurora", "citrus", "ocean", "festio", "mono"]
+DisplayTheme = Literal["aurora", "citrus", "ocean", "festio", "mono", "youth"]
 
 
 class EventSettings(BaseModel):

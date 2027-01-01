@@ -15,7 +15,7 @@ const BROADCAST_SCENES = [
   ['custom_message', 'Custom'],
 ]
 const BROADCAST_THEMES = [
-  ['aurora', '#65f5c6'], ['citrus', '#ffd84d'], ['ocean', '#37d8ff'], ['festio', '#ffad72'], ['mono', '#fff'],
+  ['youth', '#d8f65c'], ['aurora', '#65f5c6'], ['citrus', '#ffd84d'], ['ocean', '#37d8ff'], ['festio', '#ffad72'], ['mono', '#fff'],
 ]
 
 const SHOW_PHASE_LABELS = {

@@ -35,7 +35,7 @@ export function draftPayload(draft) {
 }
 export function outputPatch(activity,scene,eventName) {
   const question=ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.questions?.find(q=>q.status==='active'):null
-  return { scene, assigned_activity_id: ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.id||null:null, assigned_session_id: null,
+  return { scene, assigned_activity_id: ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.id||null:null,
     settings:{control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',
       title:ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.title||'':'',message:scene==='break'?'We’ll be right back.':'',workspace_feature_id:null,
       results_frozen:false,results_snapshot:null,results_question_id:question?.id||null,results_question_ids:question?[question.id]:[],results_mode:'current'} }

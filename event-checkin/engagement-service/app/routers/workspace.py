@@ -400,6 +400,8 @@ def display_summary(d):
 
 class WorkspaceDisplayIn(DisplayControlUpdate):
     model_config = ConfigDict(extra='forbid')
+    # Accept the null clear sent by already-open workspaces; this cannot assign a session.
+    assigned_session_id: None = None
 
 
 @router.post('/displays', status_code=201)

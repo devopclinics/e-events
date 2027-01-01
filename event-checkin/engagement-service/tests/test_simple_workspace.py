@@ -346,3 +346,34 @@ async def test_organizer_switches_screens_on_same_link_and_changes_only_target(c
     themed=await c.patch('/api/engagement/v1/workspace/displays/'+first['id'],json={'settings':{'theme':'ocean'}})
     assert themed.status_code==200 and themed.json()['short_code']==first['short_code']
     assert themed.json()['scene']=='welcome'
+
+@pytest.mark.anyio
+async def test_actual_frontend_scene_payload_is_accepted(ctx,monkeypatch):
+    import json,subprocess,shutil
+    from pathlib import Path
+    binary=os.getenv('FRONTEND_NODE_BINARY') or shutil.which('node')
+    if not binary:pytest.skip('Node is required for the frontend/backend contract test')
+    helper=Path(__file__).resolve().parents[2]/'frontend/src/components/live/simpleWorkspace.mjs'
+    code=f"import {{outputPatch}} from '{helper.as_uri()}';process.stdout.write(JSON.stringify(outputPatch({{id:'previous-poll',title:'Previous poll',questions:[{{id:'previous-question',status:'active'}}]}},'agenda','Readiness Lab')))"
+    payload=json.loads(subprocess.check_output([binary,'--input-type=module','-e',code],text=True))
+    c,h,event=ctx
+    from app.routers import operations
+    async def noop(*a,**k):pass
+    monkeypatch.setattr(operations,'publish_display',noop)
+    d=(await c.post('/api/engagement/v1/workspace/displays',json={'name':'Main','scene':'welcome','settings':{'theme':'youth'}})).json()
+    response=await c.patch('/api/engagement/v1/workspace/displays/'+d['id'],json=payload)
+    assert response.status_code==200,response.text
+    result=response.json();assert result['scene']=='agenda' and result['short_code']==d['short_code']
+    assert result['assigned_activity_id'] is None and result['settings']['title']==''
+
+@pytest.mark.anyio
+async def test_cached_workspace_can_clear_but_not_assign_a_session(ctx,monkeypatch):
+    c,h,event=ctx
+    from app.routers import operations
+    async def noop(*a,**k):pass
+    monkeypatch.setattr(operations,'publish_display',noop)
+    d=(await c.post('/api/engagement/v1/workspace/displays',json={'name':'Cached workspace'})).json()
+    url='/api/engagement/v1/workspace/displays/'+d['id']
+    assert (await c.patch(url,json={'scene':'agenda','assigned_session_id':None})).status_code==200
+    assert (await c.patch(url,json={'scene':'agenda','assigned_session_id':'a-session'})).status_code==422
+    assert (await c.patch(url,json={'scene':'agenda','unexpected_field':None})).status_code==422

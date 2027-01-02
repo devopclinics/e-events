@@ -34,6 +34,8 @@ export function draftPayload(draft) {
   return {...draft,options,opens_at:dateTimeToISO(draft.opens_at,draft.timezone),closes_at:dateTimeToISO(draft.closes_at,draft.timezone)}
 }
 export function outputPatch(activity,scene,eventName) {
+  if(scene==='join'&&activity?.type==='survey')return {scene,assigned_activity_id:null,settings:{discussion_mode:false,control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',title:activity.title,kicker:'Your experience matters',subtitle:'Scan the Live QR code, choose this survey and complete the five questions on your phone. Your responses are private.',workspace_feature_id:null,results_frozen:false,results_snapshot:null,results_question_id:null,results_question_ids:[]}}
+
   if(scene==='announcement'&&activity?.config?.discussion_only){
     return {scene,assigned_activity_id:null,settings:{control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',discussion_mode:true,kicker:'Let’s discuss',title:activity.title.split(' · ').slice(1).join(' · ')||activity.title,message:activity.config.simple_draft?.prompt||'',subtitle:activity.config.simple_draft?.presenter_notes||'',workspace_feature_id:null}}
   }

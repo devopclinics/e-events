@@ -221,7 +221,8 @@ async def workspace(identity: Identity = Depends(current_identity), db: AsyncSes
         {'id': a.id, 'title': a.title, 'type': a.type, 'status': a.status,
          'phase': a.config.get('simple_phase', 'during'), 'kind': a.config.get('simple_kind'),
          'simple': bool(a.config.get('simple_workspace')), 'revision': a.config.get('simple_revision', 0),
-         'response_count': counts.get(a.id, 0)} for a in activities]}
+         'response_count': counts.get(a.id, 0), 'game_group': a.config.get('game_group'),
+         'game_round': a.config.get('game_round'), 'discussion_only': bool(a.config.get('discussion_only'))} for a in activities]}
 
 
 @router.post('/drafts', response_model=ActivityOut, status_code=201)
@@ -315,6 +316,89 @@ async def command(activity_id: str, body: CommandIn, identity: Identity = Depend
     await publish(activity.id, 'activity.status_changed', {'status': activity.status})
     await publish(activity.id, 'question.changed', {'question_id': activity.config.get('current_question_id')})
     return await _fetch_activity(activity.id, db)
+
+
+class AdvanceIn(BaseModel):
+    action: Literal['start', 'next']
+    display_id: str
+    target_activity_id: str
+    expected_revision: int = Field(ge=0)
+    expected_target_revision: int = Field(ge=0)
+
+
+@router.post('/activities/{activity_id}/advance', response_model=ActivityOut)
+async def advance_activity(activity_id: str, body: AdvanceIn, identity: Identity = Depends(current_identity), db: AsyncSession = Depends(get_db)):
+    require_permission(identity, 'control')
+    from ..models import LiveDisplay
+    from ..realtime import publish_display
+    from .operations import _take_manual_display_control
+    display = await db.scalar(select(LiveDisplay).where(LiveDisplay.id == body.display_id,
+        LiveDisplay.event_id == identity.event_id, LiveDisplay.org_id == identity.org_id,
+        LiveDisplay.status == 'active').with_for_update())
+    if not display:
+        raise HTTPException(404, 'Choose an event projector')
+    current = await owned(activity_id, identity, db, lock=True)
+    target = current if body.target_activity_id == activity_id else await owned(body.target_activity_id, identity, db, lock=True)
+    simple(current); simple(target)
+    check_revision(current, body.expected_revision); check_revision(target, body.expected_target_revision)
+    game = current.config.get('game_group')
+    discussion = bool(current.config.get('discussion_only'))
+    if not game and not discussion:
+        raise HTTPException(409, 'This activity uses the standard presenter controls')
+    if body.action == 'start':
+        if target.id != current.id or discussion:
+            raise HTTPException(422, 'Choose the current game round to start')
+    else:
+        if target.id == current.id:
+            raise HTTPException(422, 'Choose the next round')
+        statement = select(EngagementActivity).where(EngagementActivity.event_id == identity.event_id,
+            EngagementActivity.org_id == identity.org_id, EngagementActivity.status != 'archived')
+        siblings = list((await db.scalars(statement.order_by(EngagementActivity.created_at, EngagementActivity.id))).all())
+        if game:
+            siblings = sorted([a for a in siblings if a.config.get('game_group') == game], key=lambda a: (a.config.get('game_round', 0), a.id))
+            if not current.config.get('simple_published_at'):
+                raise HTTPException(409, 'Start the current round first')
+        else:
+            siblings = [a for a in siblings if a.config.get('discussion_only')]
+        ids = [a.id for a in siblings]
+        index = ids.index(current.id) if current.id in ids else -1
+        if index < 0 or index + 1 >= len(ids) or ids[index + 1] != target.id:
+            raise HTTPException(409, 'Choose the next item in this game or discussion set')
+    if target.status not in ('draft', 'scheduled', 'live', 'paused', 'closed', 'completed'):
+        raise HTTPException(409, 'This item is not available to present')
+    validate_ready(target.config)
+    now = datetime.now(timezone.utc)
+    if not target.config.get('discussion_only'):
+        await materialize(target, db)
+        if target.status != 'live':
+            open_activity(target, now)
+        target.config = {**target.config, 'simple_schedule_active': False,
+            'simple_published_at': target.config.get('simple_published_at') or now.isoformat(),
+            'simple_revision': body.expected_target_revision + 1}
+    if target.id != current.id and current.status in ('live', 'paused'):
+        close_activity(current)
+        current.config = {**current.config, 'simple_schedule_active': False, 'simple_revision': body.expected_revision + 1}
+    _take_manual_display_control(display, {'scene', 'assigned_activity_id'})
+    is_discussion = bool(target.config.get('discussion_only'))
+    display.scene = 'announcement' if is_discussion else 'question'
+    display.assigned_activity_id = None if is_discussion else target.id
+    display.assigned_session_id = None
+    display.assigned_workflow_run_id = None
+    draft = target.config['simple_draft']
+    question_id = target.config.get('current_question_id') if not is_discussion else None
+    display.settings = {**(display.settings or {}), 'control_mode': 'manual', 'follow_activity': False,
+        'auto_follow_program': False, 'discussion_mode': is_discussion,
+        'title': target.title.split(' · ', 1)[-1] if is_discussion else target.title,
+        'message': draft['prompt'] if is_discussion else '', 'subtitle': draft.get('presenter_notes', '') if is_discussion else '',
+        'kicker': 'Let’s discuss' if is_discussion else None, 'workspace_feature_id': None,
+        'results_frozen': False, 'results_snapshot': None, 'results_question_id': question_id,
+        'results_question_ids': [question_id] if question_id else [], 'results_mode': 'current'}
+    await db.commit()
+    for activity in {current.id: current, target.id: target}.values():
+        await publish(activity.id, 'activity.status_changed', {'status': activity.status})
+        await publish(activity.id, 'question.changed', {'question_id': activity.config.get('current_question_id')})
+    await publish_display(display.id, 'display.changed', {'scene': display.scene})
+    return await _fetch_activity(target.id, db)
 
 
 @router.get('/activities/{activity_id}/answers')

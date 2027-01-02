@@ -2279,6 +2279,7 @@ export function liveWorkspaceApi(eventId, token = '') {
     create: body => call('POST', '/workspace/drafts', body),
     save: (id, body) => call('PUT', `/workspace/activities/${id}`, body),
     command: (id, body) => call('POST', `/workspace/activities/${id}/command`, body),
+    advance: (id, body) => call('POST', `/workspace/activities/${id}/advance`, body),
     answers: id => call('GET', `/workspace/activities/${id}/answers`),
     displays: () => call('GET', '/workspace/displays'),
     programme: (displayId, sourceStepId=null) => call('POST', `/workspace/displays/${displayId}/programme`, programmeDisplayRequest(sourceStepId)),

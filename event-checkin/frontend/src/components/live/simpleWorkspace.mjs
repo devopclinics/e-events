@@ -34,9 +34,13 @@ export function draftPayload(draft) {
   return {...draft,options,opens_at:dateTimeToISO(draft.opens_at,draft.timezone),closes_at:dateTimeToISO(draft.closes_at,draft.timezone)}
 }
 export function outputPatch(activity,scene,eventName) {
+  if(scene==='announcement'&&activity?.config?.discussion_only){
+    return {scene,assigned_activity_id:null,settings:{control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',discussion_mode:true,kicker:'Let’s discuss',title:activity.title.split(' · ').slice(1).join(' · ')||activity.title,message:activity.config.simple_draft?.prompt||'',subtitle:activity.config.simple_draft?.presenter_notes||'',workspace_feature_id:null}}
+  }
+
   const question=ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.questions?.find(q=>q.status==='active'):null
   return { scene, assigned_activity_id: ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.id||null:null,
-    settings:{control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',
+    settings:{discussion_mode:false,control_mode:'manual',follow_activity:false,auto_follow_program:false,event_name:eventName||'',
       title:ACTIVITY_DISPLAY_SCENES.has(scene)?activity?.title||'':'',message:scene==='break'?'We’ll be right back.':'',workspace_feature_id:null,
       results_frozen:false,results_snapshot:null,results_question_id:question?.id||null,results_question_ids:question?[question.id]:[],results_mode:'current'} }
 }

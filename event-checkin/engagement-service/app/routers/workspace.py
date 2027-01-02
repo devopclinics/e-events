@@ -271,6 +271,8 @@ async def command(activity_id: str, body: CommandIn, identity: Identity = Depend
     activity = await owned(activity_id, identity, db, lock=True)
     simple(activity)
     check_revision(activity, body.expected_revision)
+    if activity.config.get('discussion_only') and body.action in ('open', 'publish'):
+        raise HTTPException(409, 'Discussion screens are display only. Use Show on projector.')
     now = datetime.now(timezone.utc)
     config = dict(activity.config)
     if body.action == 'unpublish':

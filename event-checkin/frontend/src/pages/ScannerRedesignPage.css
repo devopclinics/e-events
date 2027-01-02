@@ -492,3 +492,5 @@
   .sc-command-arrival .sc-command-avatar { width: 34px; height: 34px; }
   .sc-command-arrival .sc-command-status-headline { font-size: 25px; }
 }
+
+.sc-scan-source{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.sc-hardware-help{padding:20px;border:1px solid var(--line,#d8e1db);border-radius:14px;background:var(--surface-2,#f3f6f2);margin-bottom:14px}.sc-hardware-help strong{display:block;font-size:1.1rem}.sc-hardware-help p{line-height:1.5;margin:8px 0 14px;color:var(--muted,#596c62)}

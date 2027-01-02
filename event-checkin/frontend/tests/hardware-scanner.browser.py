@@ -1,0 +1,24 @@
+import json,subprocess,tempfile,threading
+from pathlib import Path
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+from playwright.sync_api import sync_playwright,expect
+root=Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory() as tmp:
+ script=r'''import{build}from'esbuild';await build({stdin:{contents:`import React,{useState}from'react';import{createRoot}from'react-dom/client';import{TokenScanner}from'./src/pages/ScannerRedesignPage.jsx';function App(){const[result,setResult]=useState(null);return <main><TokenScanner event={{id:'event',manual_checkin_enabled:true}} zones={[]} gates={[]} sections={[]} mode='camera' offlineManifest={{guests:[]}} onResult={setResult} onRefreshManifest={()=>{}} onManifestChange={()=>{}} onQueueChange={()=>{}}/><div role='status' aria-label='Result'>{result?.status} {result?.message}</div></main>}createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:process.cwd(),loader:'jsx'},bundle:true,jsx:'automatic',outfile:process.argv[1],loader:{'.css':'css'},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'mock',setup(b){b.onResolve({filter:/\/api$|\/redesign\/RedesignShell$|\/hooks\/useEventDetails$|\/hooks\/useCurrentEvent$|\/components\/QrCameraScanner$/},a=>({path:a.path,namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({resolveDir:process.cwd(),loader:'jsx',contents:a.path.endsWith('/api')?'export const api=new Proxy({},{get:(_,name)=>(...args)=>window.mock(name,args)});':a.path.endsWith('/RedesignShell')?'export default({children})=>children;export const Icon=()=>null;export const UnadmitDialog=()=>null;':a.path.endsWith('/QrCameraScanner')?'export default({onScan})=>{window.cameraScan=onScan;return <p>Camera available</p>};':a.path.endsWith('/useCurrentEvent')?'export const useCurrentEvent=()=>[];':'export const useEventDetails=()=>({});'}))}}]})'''
+ subprocess.run(['node','--input-type=module','-e',script,tmp+'/app.js'],cwd=root,check=True)
+ Path(tmp+'/index.html').write_text('''<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="app.css"><div id="root"></div><script>window.calls=[];window.shared=false;window.mock=async(name,args)=>{calls.push({name,args});await new Promise(r=>setTimeout(r,80));if(name==='scanGroupPassInfo')return {enabled:shared,scope:'Event',group_name:'Test group',used:0,remaining:2,admission_limit:2};if(name==='scan')return {status:args[0]==='deny'?'denied':args[0]==='duplicate'?'already_admitted':'admitted',message:args[0]};throw Error('Unexpected '+name)};</script><script src="app.js"></script>''')
+ class H(SimpleHTTPRequestHandler):
+  def __init__(self,*a,**kw):super().__init__(*a,directory=tmp,**kw)
+  def log_message(self,*a):pass
+ server=ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=server.serve_forever,daemon=True).start()
+ with sync_playwright() as pw:
+  b=pw.chromium.launch();page=b.new_page(viewport={'width':390,'height':844});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+  page.goto(f'http://127.0.0.1:{server.server_port}');expect(page.get_by_text('Camera available')).to_be_visible()
+  page.get_by_role('button',name='USB / Bluetooth scanner').click();field=page.get_by_label('Pass token',exact=True);expect(field).to_be_focused();expect(page.get_by_text('Camera available')).to_have_count(0)
+  for raw,token,status in [('https://festio.events/scan/first','first','admitted'),('second','second','admitted'),('duplicate','duplicate','already_admitted'),('deny','deny','denied')]:
+   page.keyboard.type(raw);page.keyboard.press('Enter');expect(page.get_by_label('Result')).to_contain_text(status);expect(field).to_have_value('');expect(field).to_be_focused();assert page.evaluate('calls.filter(c=>c.name==="scan").at(-1).args[0]')==token
+  page.get_by_role('button',name='Phone camera',exact=True).click();expect(page.get_by_text('Camera available')).to_be_visible();page.evaluate('Promise.all([cameraScan("camera"),cameraScan("camera")])');expect(page.get_by_label('Result')).to_contain_text('camera');assert page.evaluate('calls.filter(c=>c.name==="scan"&&c.args[0]==="camera").length')==1
+  page.get_by_role('button',name='USB / Bluetooth scanner').click();page.evaluate('shared=true');page.keyboard.type('group');page.keyboard.press('Enter');panel=page.get_by_role('region',name='Confirm group admission');expect(panel).to_be_visible();assert not page.evaluate('calls.some(c=>c.name==="scan"&&c.args[0]==="group")')
+  panel.get_by_role('button',name='Close',exact=True).click();expect(field).to_be_focused();assert not errors
+  print(json.dumps({'hardware_url_and_token':True,'enter_submits':True,'focus_restored':True,'camera_preserved':True,'concurrent_scan_guard':True,'denial_and_duplicate_preserved':True,'group_confirmation_preserved':True,'page_errors':errors}));b.close()
+ server.shutdown()

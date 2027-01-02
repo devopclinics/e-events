@@ -165,6 +165,9 @@ function GroupAdmissionConfirmation({ groupEntry, groupQuantity, busy, onQuantit
 
 export function TokenScanner({ event, zones, gates, sections, mode, offlineManifest, onManifestChange, onQueueChange, onRefreshManifest, onResult }) {
   const [token, setToken] = useState('')
+  const [scanSource, setScanSource] = useState('camera')
+  const passInputRef = useRef(null)
+  const scanPending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [gateId, setGateId] = useState('')
@@ -193,6 +196,12 @@ export function TokenScanner({ event, zones, gates, sections, mode, offlineManif
     if (sections.length === 1) setSectionId(sections[0].id)
     else if (!sections.some((section) => section.id === sectionId)) setSectionId('')
   }, [sections])
+
+  useEffect(() => {
+    if (scanSource === 'hardware' && !busy && !groupEntry && !document.querySelector('dialog[open]')) {
+      passInputRef.current?.focus()
+    }
+  }, [scanSource, busy, guardianStep, groupEntry])
 
   function startGuardianStep(value, action, response, manifestGuest) {
     setGuardianStep({
@@ -292,9 +301,12 @@ export function TokenScanner({ event, zones, gates, sections, mode, offlineManif
 
   async function recordScan(rawValue) {
     const { token: value, action } = extractScanPayload(rawValue)
-    if (!value || busy || groupPending.current) return
-    if (guardianStep) return recordGuestScan(guardianStep.childToken, guardianStep.action, value)
-    return recordGuestScan(value, action)
+    if (!value || busy || groupPending.current || scanPending.current) return
+    scanPending.current = true
+    try {
+      if (guardianStep) return await recordGuestScan(guardianStep.childToken, guardianStep.action, value)
+      return await recordGuestScan(value, action)
+    } finally { scanPending.current = false }
   }
 
   async function confirmGroup() {
@@ -322,14 +334,19 @@ export function TokenScanner({ event, zones, gates, sections, mode, offlineManif
 
   return (
     <form className="sc-camera-wrap" onSubmit={submit}>{mode === 'access' && !zones.some(z=>z.is_active!==false) && <div role="status" className="sc-error">No active zones are configured. <a href="/addons-redesign?tab=access">Create a zone and assign ticket access</a>, or choose Convention check-in for general admission.</div>}
-      <div className="sc-camera-frame">
+      <div className="sc-scan-source" role="group" aria-label="Scan method">
+        <button type="button" className={`rr-btn ${scanSource === 'camera' ? 'primary' : 'secondary'}`} aria-pressed={scanSource === 'camera'} disabled={busy || !!groupEntry} onClick={() => setScanSource('camera')}>Phone camera</button>
+        <button type="button" className={`rr-btn ${scanSource === 'hardware' ? 'primary' : 'secondary'}`} aria-pressed={scanSource === 'hardware'} disabled={busy || !!groupEntry} onClick={() => setScanSource('hardware')}>USB / Bluetooth scanner</button>
+      </div>
+      {scanSource === 'hardware' && <div className="sc-hardware-help" role="status"><strong>Ready for handheld scanner</strong><p>Connect a USB or Bluetooth scanner in keyboard mode. Scan the guest’s pass into the field below; Enter records the check-in. Use a 2D scanner for Festio QR passes.</p><button type="button" className="rr-btn secondary" disabled={busy || !!groupEntry} onClick={() => passInputRef.current?.focus()}>Focus scan field</button></div>}
+      {scanSource === 'camera' && <div className="sc-camera-frame">
         <div className="sc-camera-corners"><span/><span/><span/><span/></div>
         <div className="sc-camera-placeholder">
           <p>{guardianStep ? `Scan guardian QR for ${guardianChildName}` : mode === 'checkout' ? 'Convention check-out scan' : accessMode ? (activeZone ? `${activeZone.name} ${activeDirection === 'out' ? 'check-out' : 'check-in'}` : 'Choose a session or gate below') : 'Convention check-in scan'}</p>
           <QrCameraScanner onScan={recordScan} disabled={busy || (!guardianStep && accessMode && !gateId && !zoneId && mode !== 'checkout')} />
           <small>{guardianStep ? 'Ask the guardian to present their own Festio Pass.' : 'Scan a guest pass, or paste a pass URL or token below.'}</small>
         </div>
-      </div>
+      </div>}
       {!guardianStep && accessMode && mode !== 'checkout' && (
         <div className="sc-search-row sc-access-row">
           {gates.length > 0 && <select className="sc-selector" aria-label="Gate" disabled={busy||!!groupEntry} value={gateId} onChange={(e) => { emitResult(null); setGateId(e.target.value); if (e.target.value) setZoneId('') }}><option value="">Select gate</option>{gates.filter((gate) => gate.is_active !== false).map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}</select>}
@@ -346,10 +363,10 @@ export function TokenScanner({ event, zones, gates, sections, mode, offlineManif
           <p>{event.manual_checkin_enabled ? "Check the guardian’s identity in person, then select their name to complete this handoff. You can also scan or paste their pass." : "Scan or paste the authorized guardian’s pass to complete this handoff."}</p>
           {guardianStep.candidates.length > 0 ? <><input className="sc-search-input" aria-label="Search authorized guardians" value={guardianSearch} onChange={(e) => setGuardianSearch(e.target.value)} placeholder="Search authorized guardians"/>
             <div className="sc-guardian-candidates">{guardianCandidates.map((candidate) => <GuardianCandidate key={candidate.guardian_guest_id} candidate={candidate} manualEnabled={event.manual_checkin_enabled} busy={busy} action={guardianStep.action === 'checkout' || mode === 'checkout' ? 'check out' : direction === 'out' ? 'exit zone' : 'enter zone'} onSelect={() => recordGuestScan(guardianStep.childToken, guardianStep.action, null, candidate.guardian_guest_id)}/>)}{guardianCandidates.length === 0 && <p className="sc-empty">No confirmed guardian matches that search.</p>}</div></> : <p className="sc-empty">No confirmed guardian is available for this junior. Ask an event administrator to review the authorization.</p>}
-          <div className="sc-search-row sc-token-row"><input className="sc-search-input" aria-label="Guardian pass token" value={guardianToken} onChange={(e) => setGuardianToken(e.target.value)} placeholder="Guardian pass URL or QR token"/><button className="rr-btn primary" disabled={!guardianToken.trim() || busy}>{busy ? 'Verifying…' : 'Verify guardian QR'}</button></div>
+          <div className="sc-search-row sc-token-row"><input className="sc-search-input" ref={passInputRef} disabled={busy} autoComplete="off" spellCheck={false} aria-label="Guardian pass token" value={guardianToken} onChange={(e) => setGuardianToken(e.target.value)} placeholder="Guardian pass URL or QR token"/><button className="rr-btn primary" disabled={!guardianToken.trim() || busy}>{busy ? 'Verifying…' : 'Verify guardian QR'}</button></div>
           <button type="button" className="rr-btn secondary" onClick={cancelGuardianStep} disabled={busy}>Cancel and scan another guest</button>
         </section>
-      ) : <div className="sc-search-row sc-token-row"><input className="sc-search-input" aria-label="Pass token" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Guest pass URL or QR token"/><button className="rr-btn primary" disabled={!token.trim() || busy}>{busy ? 'Recording…' : mode === 'checkout' ? 'Check out' : accessMode ? (activeZone ? `${activeDirection==='out'?'Check out of':'Check in to'} ${activeZone.name}` : 'Select check-in point') : 'Check in'}</button></div>)}
+      ) : <div className="sc-search-row sc-token-row"><input className="sc-search-input" ref={passInputRef} disabled={busy} autoComplete="off" spellCheck={false} aria-label="Pass token" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Guest pass URL or QR token"/><button className="rr-btn primary" disabled={!token.trim() || busy}>{busy ? 'Recording…' : mode === 'checkout' ? 'Check out' : accessMode ? (activeZone ? `${activeDirection==='out'?'Check out of':'Check in to'} ${activeZone.name}` : 'Select check-in point') : 'Check in'}</button></div>)}
       {error && <p className="sc-empty">{error}</p>}
     </form>
   )

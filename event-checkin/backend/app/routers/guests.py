@@ -2201,8 +2201,9 @@ async def search_guests(
         "admitted_at": g.admitted_at.isoformat() if g.admitted_at else None,
         "checked_out": latest_directions.get(g.id) == "out",
         "rsvp_status": g.rsvp_status,
-        # Authenticated staff use this only to submit the existing audited zone scan.
-        "qr_token": g.qr_token if event.venue_access_enabled else None,
+        # Authenticated scanner staff need the pass for shared-pass preflight
+        # during ordinary admission as well as audited zone scans.
+        "qr_token": g.qr_token,
     } for g in rows]
 
 

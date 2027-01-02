@@ -63,6 +63,11 @@ async def test_search_matches_name_and_phone(ctx):
     names = [g["full_name"] for g in r.json()]
     assert names == ["John Smith"]
     assert r.json()[0]["phone_masked"].endswith("0111")
+    # Ordinary manual admission still preflights shared passes by QR token.
+    assert r.json()[0]["qr_token"]
+    preflight = await ctx.client.get(f"/api/scan/{r.json()[0]['qr_token']}/group-pass")
+    assert preflight.status_code == 200
+    assert preflight.json()["enabled"] is False
     assert "•" in r.json()[0]["phone_masked"]   # masked, not full number
 
     # by full name fragment

@@ -1,6 +1,6 @@
 import {nameTagGeometry} from './juniorNameTags.mjs'
 
-export const GUEST_TAG_LAYOUTS=[{id:'A',name:'Name first'},{id:'B',name:'Table code first'}]
+export const GUEST_TAG_LAYOUTS=[{id:'A',name:'Name first'},{id:'B',name:'Table code first'},{id:'C',name:'Red & black · vertical branding'}]
 const MM_PER_PT=25.4/72
 
 export function guestTagBrand(event={}){
@@ -25,7 +25,7 @@ export function guestTagPeople(data,eventId){
   if(guest.rsvp_status!=='confirmed'||guest.is_test||!table?.name?.trim())continue
   const first=String(guest.first_name||'').trim(),last=String(guest.last_name||'').trim(),name=[first,last].filter(Boolean).join(' ')
   if(!name)continue
-  people.push({id:guest.id,first_name:first,last_name:last,name,table_id:table.id,table_code:table.name.trim(),table_sort:table.sort_order||0,signature:JSON.stringify([first,last,table.id,table.name.trim()])})
+  people.push({id:guest.id,first_name:first,last_name:last,name,table_id:table.id,table_code:table.name.trim(),seat_number:String(guest.seat_number||'').trim(),qr_image_url:'/api/events/'+encodeURIComponent(eventId)+'/guests/'+encodeURIComponent(guest.id)+'/qr.png',table_sort:table.sort_order||0,signature:JSON.stringify([first,last,table.id,table.name.trim(),guest.seat_number||''])})
  }
  if(new Set(people.map(person=>person.id)).size!==people.length)throw new Error('The guest list contains duplicate records. Reload before printing.')
  return people.sort((a,b)=>a.table_sort-b.table_sort||a.table_code.localeCompare(b.table_code,undefined,{numeric:true})||a.last_name.localeCompare(b.last_name)||a.first_name.localeCompare(b.first_name))
@@ -49,6 +49,31 @@ export async function renderGuestNameTag(person,{layout='A',event={},sample=fals
   if(size<minPt)throw new Error('A name-tag field is too long for '+person.name+'. Review the name or table code before printing.')
   const lineHeight=size*MM_PER_PT*1.04,top=y+(center?(h-lines.length*lineHeight)/2:0);ctx.fillStyle=color
   lines.forEach((line,index)=>{const measured=ctx.measureText(line).width;ctx.fillText(line,x+(align==='center'?(w-measured)/2:align==='right'?w-measured:0),top+index*lineHeight)})
+ }
+ if(layout==='C'){
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height)
+  ctx.strokeStyle='#ff0000';ctx.lineWidth=.35
+  for(const x of [6.5,width-6.5]){ctx.beginPath();ctx.moveTo(x,2);ctx.lineTo(x,height-2);ctx.stroke()}
+  for(const [x,angle] of [[3.5,-Math.PI/2],[width-3.5,Math.PI/2]]){
+   ctx.save();ctx.translate(x,height/2);ctx.rotate(angle);ctx.fillStyle='#ff0000';ctx.font='700 1.8px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('festio.events',0,0);ctx.restore()
+  }
+  const brand=guestTagBrand(event)
+  text(/readiness lab/i.test(brand.heading)?'THE READINESS LAB':brand.heading.toUpperCase(),{x:8,y:3,w:width-16,h:5,pt:11,minPt:5,color:'#ff0000',align:'center'})
+  const lines=[person.first_name?.toLocaleUpperCase(),person.last_name].filter(Boolean)
+  text(lines.length?lines:[person.name.toLocaleUpperCase()],{x:8,y:12,w:43,h:25,pt:24,minPt:5,align:'center',center:true})
+  const qx=54,qy=13,qs=23
+  if(sample){
+   ctx.fillStyle='#000'
+   for(const [x,y] of [[qx+2,qy+2],[qx+15,qy+2],[qx+2,qy+15]]){ctx.fillRect(x,y,6,6);ctx.fillStyle='#fff';ctx.fillRect(x+1,y+1,4,4);ctx.fillStyle='#000';ctx.fillRect(x+2,y+2,2,2)}
+   text('SAMPLE QR',{x:qx,y:qy+qs,w:qs,h:3,pt:4,minPt:3,align:'center'})
+  }else{
+   if(!person.qr_image_url)throw new Error('Guest QR unavailable. Reload the guest list.')
+   const image=new Image();await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error('Unable to load QR for '+person.name+'. Retry before printing.'));image.src=person.qr_image_url})
+   ctx.imageSmoothingEnabled=false;ctx.drawImage(image,qx,qy,qs,qs)
+  }
+  text('TABLE: '+person.table_code+(person.seat_number?'  |  SEAT: '+person.seat_number:''),{x:8,y:41,w:width-16,h:7,pt:12,minPt:5,align:'center',center:true})
+  if(sample)text('DESIGN SAMPLE · NOT ASSIGNED',{x:8,y:50,w:width-16,h:2,pt:4,minPt:3,align:'center'})
+  return canvas
  }
  const brand=guestTagBrand(event)
  text(brand.heading.toUpperCase(),{x:3.5,y:3.6,w:57,h:4,pt:7.8,minPt:4.5,weight:800})

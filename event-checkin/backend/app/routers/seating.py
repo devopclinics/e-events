@@ -505,7 +505,7 @@ async def name_tag_roster(event_id: str, response: Response, db: AsyncSession = 
         raise HTTPException(404, "Event not found")
     guests = (await db.execute(select(
         Guest.id, Guest.event_id, Guest.first_name, Guest.last_name,
-        Guest.rsvp_status, Guest.table_id,
+        Guest.rsvp_status, Guest.table_id, Guest.seat_number,
     ).where(Guest.event_id == event_id, Guest.rsvp_status == "confirmed", Guest.is_test.is_not(True))
       .order_by(Guest.last_name, Guest.first_name, Guest.id))).mappings().all()
     tables = (await db.execute(select(

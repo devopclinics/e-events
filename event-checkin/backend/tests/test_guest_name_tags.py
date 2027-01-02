@@ -22,7 +22,7 @@ async def test_print_roster_minimal_confirmed_scoped_and_read_only(ctx):
  data=result.json();assert data['event']['id']==eid and len(data['guests'])==2 and len(data['tables'])==1
  assert {g['rsvp_status'] for g in data['guests']}=={'confirmed'} and {t['name'] for t in data['tables']}=={'M01'}
  assert set(data['event'])=={'id','name','event_date','timezone'}
- assert all(set(g)=={'id','event_id','first_name','last_name','rsvp_status','table_id'} for g in data['guests'])
+ assert all(set(g)=={'id','event_id','first_name','last_name','rsvp_status','table_id','seat_number'} for g in data['guests'])
  assert not any(value in result.text for value in ['PRIVATE NOTES','FOREIGN-TABLE','Foreign','printer@example.test','18325550100','qr_token','invite_token','rsvp_notes','gender'])
  assert result.headers['cache-control']=='no-store' and result.headers['referrer-policy']=='no-referrer'
  assert (await ctx.client.post(f'/api/events/{eid}/guests/export/name-tags',json={})).status_code==405

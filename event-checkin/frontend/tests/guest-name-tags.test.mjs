@@ -7,7 +7,7 @@ import {createServer} from 'node:http'
 import assert from 'node:assert/strict'
 import {guestTagBrand,guestTagPeople,GUEST_TAG_LAYOUTS} from '../src/utils/guestNameTags.mjs'
 
-assert.equal(GUEST_TAG_LAYOUTS.length,2)
+assert.equal(GUEST_TAG_LAYOUTS.length,3)
 assert.deepEqual(guestTagBrand({name:'Before You Say Yes, I Do · The Readiness Lab',event_date:'2027-01-02T15:00:00',timezone:'America/Chicago'}),{heading:'Readiness Lab',footer:'Before You Say Yes, I Do',date:'Jan 2, 2027'})
 assert.equal(guestTagBrand({name:'Another Event',event_date:'invalid'}).date,'')
 assert.equal(guestTagBrand({name:'A',event_date:'2027-01-02',timezone:'America/Chicago'}).date,'Jan 2, 2027')
@@ -48,7 +48,7 @@ try{for(const type of(process.env.GUEST_TAG_BROWSERS==='chromium'?[chromium]:[ch
   const page=await browser.newPage({viewport:{width,height:950},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message))
   await page.goto('http://127.0.0.1:'+server.address().port);await page.getByRole('button',{name:'Print name tags',exact:true}).click();await expect(page.getByText('0 selected · 2 shown',{exact:true})).toBeVisible()
   assert.equal(await page.locator('.gnt-people input').count(),2);assert.equal(await page.locator('.gnt-people').getByText('Declined Guest').count(),0)
-  await expect(page.getByAltText('Layout A name-tag preview with fictional details')).toBeVisible()
+  await expect(page.getByAltText('Layout C name-tag preview with fictional details')).toBeVisible()
   for(const layout of['A','B'])for(const output of['brother','card']){
    const result=await page.evaluate(opts=>window.pdf(opts),{layout,output});assert.equal(result.pages,2);assert.ok(Math.abs(result.width-85.6)<.01);assert.ok(Math.abs(result.height-(output==='brother'?62:53.98))<.01)
    for(const text of['Amina','Yusuf','Ahmad','Ibrahim','M01','F01'])assert.ok(result.words.includes(text),text)

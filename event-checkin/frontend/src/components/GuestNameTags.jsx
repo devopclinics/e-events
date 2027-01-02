@@ -4,7 +4,7 @@ import './GuestNameTags.css'
 
 export default function GuestNameTags({eventId,event,loadRoster,guestIds,autoOpen=false,disabled=false}){
  const [open,setOpen]=useState(false),[data,setData]=useState(null),[people,setPeople]=useState([]),[selected,setSelected]=useState([])
- const [table,setTable]=useState('all'),[query,setQuery]=useState(''),[layout,setLayout]=useState('A'),[output,setOutput]=useState('brother')
+ const [table,setTable]=useState('all'),[query,setQuery]=useState(''),[layout,setLayout]=useState('C'),[output,setOutput]=useState('brother')
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState(''),[progress,setProgress]=useState('')
  const dialog=useRef(null),alive=useRef(true),operation=useRef(false),autoOpened=useRef(false),titleId=useId()
  const restrict=guestIds?new Set(guestIds):null
@@ -25,7 +25,7 @@ export default function GuestNameTags({eventId,event,loadRoster,guestIds,autoOpe
  useEffect(()=>{
   if(!open)return
   let current=true
-  renderGuestNameTag({name:'Amina Yusuf',first_name:'Amina',last_name:'Yusuf',table_code:'1'},{layout,event:data?.event||event,sample:true})
+  renderGuestNameTag({name:'Amina Yusuf',first_name:'Amina',last_name:'Yusuf',table_code:'PURPOSE',seat_number:'5'},{layout,event:data?.event||event,sample:true})
    .then(canvas=>{if(current)setPreview(canvas.toDataURL('image/png'))}).catch(e=>{if(current){setPreview('');setError(e.message)}})
   return()=>{current=false}
  },[open,layout,data?.event,event])
@@ -79,7 +79,7 @@ export default function GuestNameTags({eventId,event,loadRoster,guestIds,autoOpe
   <button type="button" className="rr-btn secondary gnt-trigger" disabled={disabled||!eventId} onClick={start}>{guestIds?.length===1?'Print name tag':'Print name tags'}</button>
   {open&&<dialog className="gnt-dialog" aria-labelledby={titleId} ref={dialog} onKeyDown={keydown} onCancel={e=>{e.preventDefault();e.stopPropagation();close()}}>
    <header><div><h2 id={titleId}>Guest name tags</h2><p>{data?.event.name||event?.name||'Your event'}</p></div><button type="button" aria-label="Close name tags" disabled={busy} onClick={close}>×</button></header>
-   <p>Print confirmed guests with assigned tables. Tags show the name and table code, without gender or direction labels.</p>
+   <p>Print confirmed guests with assigned tables. Tags show the guest name, saved table assignment and seat when available.</p>
    <fieldset className="gnt-layouts" disabled={busy}><legend>Layout</legend>{GUEST_TAG_LAYOUTS.map(item=><label key={item.id}><input type="radio" name={'guest-layout-'+titleId} checked={layout===item.id} onChange={()=>setLayout(item.id)}/><span>{item.id} · {item.name}</span></label>)}</fieldset>
    <figure className="gnt-preview">{preview?<img src={preview} alt={`Layout ${layout} name-tag preview with fictional details`}/>:<p>Preparing preview…</p>}<figcaption>Fictional preview · 85.6 × 53.98 mm finished card</figcaption></figure>
    <div className="gnt-fields"><label>Table<select aria-label="Name tag table" disabled={busy||!data} value={table} onChange={e=>{setTable(e.target.value);setSelected([]);setError('')}}><option value="all">All tables ({allowed.length} guests)</option>{tableOptions.map(item=><option key={item.id} value={item.id}>{item.name} ({allowed.filter(person=>person.table_id===item.id).length})</option>)}</select></label><label>Paper / PDF size<select aria-label="Name tag paper" disabled={busy} value={output} onChange={e=>setOutput(e.target.value)}><option value="brother">Brother 62 mm roll · trim guides</option><option value="card">Exact ID card · 85.6 × 53.98 mm</option></select></label></div>
@@ -87,7 +87,7 @@ export default function GuestNameTags({eventId,event,loadRoster,guestIds,autoOpe
    <div className="gnt-selection"><strong>{selectedPeople.length} selected · {shown.length} shown</strong><button type="button" disabled={busy||!shown.length} onClick={()=>setSelected(shown.map(person=>person.id))}>Select all shown</button><button type="button" disabled={busy} onClick={()=>setSelected([])}>Clear</button></div>
    <div className="gnt-people">{shown.map(person=><label key={person.id}><input type="checkbox" disabled={busy} checked={selected.includes(person.id)} onChange={e=>setSelected(ids=>e.target.checked?[...ids,person.id]:ids.filter(id=>id!==person.id))}/><span><strong>{person.name}</strong><small>{person.table_code}</small></span></label>)}{data&&!shown.length&&<p>No eligible guests match this selection.</p>}</div>
    {!!unassigned&&<p className="gnt-note">{unassigned} confirmed guest{unassigned===1?' needs':'s need'} a table or complete name before printing.</p>}
-   <p className="gnt-note">Black-only print. {output==='brother'?'Use a 62 mm roll with 85.6 mm cut length; trim to the dotted guides.':'Use matching card media.'} Print at actual size / 100%. Use a device connected to the printer, or download the PDF to print elsewhere. Printing does not check anyone in or send messages.</p>
+   <p className="gnt-note">{layout==='C'?'Black and red print; use compatible two-colour label stock.':'Black-only print.'} {output==='brother'?'Use a 62 mm roll with 85.6 mm cut length; trim to the dotted guides.':'Use matching card media.'} Print at actual size / 100%. Use a device connected to the printer, or download the PDF to print elsewhere. Printing does not check anyone in or send messages.</p>
    {progress&&<p role="status">{progress}</p>}{error&&<p className="gnt-error" role="alert">{error}</p>}
    <footer><button type="button" disabled={busy} onClick={refresh}>Reload list</button><button type="button" disabled={busy||!selectedPeople.length} onClick={()=>generate(false)}>Download PDF</button><button type="button" disabled={busy||!selectedPeople.length} onClick={()=>generate(true)}>Print</button></footer>
   </dialog>}

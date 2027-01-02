@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import LiveBroadcastCanvas from '../components/LiveBroadcastCanvas'
 import WorkflowSceneRenderer from '../components/live/WorkflowSceneRenderer'
-import { programAgenda } from '../lib/programAgenda.mjs'
+import { programAgenda, programmeFocus } from '../lib/programAgenda.mjs'
 import { cachedJoinCode, createLiveRefresh, reconnectDelay } from '../lib/liveRefresh.mjs'
 
 const PREVIEW_SCENES = new Set([
@@ -141,7 +141,7 @@ export default function LiveDisplayPage() {
         const nextState = namedDisplay ? { ...(data.activity || {}), event_id: data.event_id, display: data.display, program_sessions: data.program_sessions || [] } : data
         if (namedDisplay && data.workflow_run) nextState.workflow_run = data.workflow_run
         if (namedDisplay && !nextState.display?.settings?.agenda?.length) {
-          nextState.display = { ...nextState.display, settings: { ...(nextState.display?.settings || {}), agenda: programAgenda(data.program_sessions, nextState.display?.assigned_session_id) } }
+          nextState.display = { ...nextState.display, settings: { ...(nextState.display?.settings || {}), agenda: programAgenda(data.program_sessions, nextState.display?.assigned_session_id), agenda_focus: programmeFocus(data.program_sessions, nextState.display?.assigned_session_id) } }
         }
         if (previewScene) {
           // Previewing a manual scene must also bypass any assigned workflow.

@@ -696,7 +696,24 @@ function SceneContent({ scene, state, settings, currentQuestion, countdown, ques
 
   if (scene === 'agenda') {
     const agenda = settings.agenda || []
-    return <><Brand state={state} settings={settings}/><div className="flb-content"><Kicker>The programme · Your day ahead</Kicker><h1 className="flb-headline flb-small">{settings.title || (settings.theme === 'youth' ? 'Big ideas. Real conversations.' : 'Your event programme')}</h1>{agenda.length ? <div className="flb-card-grid">{agenda.slice(0, 3).map((item, i) => <div className={`flb-card flb-glass ${item.live || i === 0 ? 'active' : ''}`} key={`${item.time}-${i}`}><em>{item.live ? 'LIVE NOW' : item.upcoming ? 'UP NEXT' : item.starts_at ? 'ON THE PROGRAMME' : i === 0 ? 'UP NEXT' : 'ON THE PROGRAMME'}</em><span>{item.time}</span><h3>{item.title}</h3>{(item.speaker || item.room) && <p>{[item.speaker, item.room].filter(Boolean).join(' · ')}</p>}{item.description && <p>{item.description}</p>}</div>)}</div> : <EmptyState title="Your programme will appear here" copy="Published programme times and session details appear automatically."/>}</div><Footer left="Programme times follow the event timezone" right={settings.status_label}/></>
+    const activeIndex = Math.max(0, agenda.findIndex(item => item.live))
+    const focus = settings.agenda_focus || {previous:agenda[activeIndex-1],current:agenda[activeIndex],next:agenda[activeIndex+1],mode:'manual'}
+    const current = focus.current
+    const label = focus.mode === 'gap' ? 'Between sessions' : focus.mode === 'complete' ? 'Final programme item' : current?.live ? 'Happening now' : focus.mode === 'manual' ? 'On screen' : 'Coming up first'
+    const side = (item, kind) => (
+      <article className={`flb-agenda-side flb-agenda-${kind} flb-glass`}>
+        <span className="flb-agenda-position">{kind === 'previous' ? (item ? (item.ended ? 'Previously' : 'Previous item') : 'At the beginning') : (item ? 'Up next' : 'Programme end')}</span>
+        {item ? <>
+          <time>{item.time}</time><h2>{item.title}</h2>
+          {(item.speaker || item.room) && <p>{[item.speaker,item.room].filter(Boolean).join(' · ')}</p>}
+          {kind === 'next' && item.description && <p>{item.description}</p>}
+        </> : <>
+          <h2>{kind === 'previous' ? 'The day starts here' : 'You’ve reached the last item'}</h2>
+          <p>{kind === 'previous' ? 'The first programme item is in focus.' : 'Follow your host for closing announcements.'}</p>
+        </>}
+      </article>
+    )
+    return <><Brand state={state} settings={settings}/><div className="flb-content flb-agenda-content"><Kicker>The programme · Your day ahead</Kicker>{current || focus.mode === 'gap' ? <div className="flb-agenda-focus">{side(focus.previous,'previous')}<article className="flb-agenda-current flb-glass"><span className="flb-agenda-position">{label}</span>{current?.time && <time>{current.time}</time>}<h1 className="flb-headline flb-agenda-current-title">{current?.title || 'A short transition'}</h1>{current && (current.speaker || current.room) && <p className="flb-agenda-speaker">{[current.speaker,current.room].filter(Boolean).join(' · ')}</p>}{current?.description && <p className="flb-agenda-description">{current.description}</p>}{focus.mode === 'gap' && <p className="flb-agenda-description">The next session starts at {focus.next?.time}. Please follow your host’s guidance.</p>}{focus.mode === 'complete' && <p className="flb-agenda-description">The scheduled programme has finished.</p>}</article>{side(focus.next,'next')}</div> : <EmptyState title="Your programme will appear here" copy="Published programme times and session details appear automatically."/>}</div><Footer left={focus.mode === 'manual' ? 'Selected in the Live control room' : 'Programme follows the event timetable'} right={settings.status_label}/></>
   }
 
   if (scene === 'question') {

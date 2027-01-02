@@ -395,3 +395,16 @@ async def test_programme_navigation_scopes_sessions_and_preserves_link(ctx,monke
     r=await c.post(url,json={'source_step_id':None});assert r.status_code==200 and r.json()['assigned_session_id'] is None
     h['identity']=Identity(identity_kind='speaker',subject='speaker',event_id=event,org_id='workspace-test',role='speaker',capabilities=('prepare',))
     assert (await c.post(url,json={'source_step_id':'breakfast-step'})).status_code==403
+
+@pytest.mark.anyio
+async def test_programme_sync_refreshes_only_own_programme_displays(ctx,monkeypatch):
+    c,h,event=ctx
+    from app import realtime
+    seen=[]
+    async def pushed(display_id,*a,**k):seen.append(display_id)
+    monkeypatch.setattr(realtime,'publish_display',pushed)
+    d=(await c.post('/api/engagement/v1/workspace/displays',json={'name':'Agenda','scene':'agenda'})).json()
+    body={'delivery_id':str(uuid.uuid4()),'event_type':'experience.program_session.upsert','occurred_at':'2027-01-01T10:00:00Z','org_id':'workspace-test','event_id':event,'source_id':'programme-source','source_version':1,'data':{'source_step_id':'programme-source','source_workflow_id':'w','source_key':'breakfast','title':'Breakfast','status':'published','starts_at':'2027-01-02T08:30:00-06:00','ends_at':'2027-01-02T09:00:00-06:00','timezone':'America/Chicago'}}
+    response=await c.post('/api/engagement/internal/v1/program-events',headers={'X-Internal-Token':'workspace-test-key-at-least-32-characters'},json=body)
+    assert response.status_code==200,response.text
+    assert seen==[d['id']]

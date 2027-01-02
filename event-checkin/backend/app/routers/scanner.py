@@ -1423,7 +1423,9 @@ async def perform_admission(guest, event, background_tasks, db, *, commit=True, 
     if "sms" in chosen and await reserve_message_credit(event, "sms", db=db):
         sms_text = _template_channel_for_event(overrides, event, "admission_confirmation", "experience_admission_confirmation", "sms", tmpl_ctx)
         if sms_text is not None:
-            background_tasks.add_task(send_with_credit_ledger, last_credit_ledger_id(event), messaging.send_custom_sms, phone=guest.phone, body=sms_text)
+            from app.services.checkin_sms import admission_sms_copy
+            sms_text, include_footer = admission_sms_copy(event, sms_text, table_name, guest.seat_number)
+            background_tasks.add_task(send_with_credit_ledger, last_credit_ledger_id(event), messaging.send_custom_sms, phone=guest.phone, body=sms_text, include_footer=include_footer)
         else:
             background_tasks.add_task(
                 send_with_credit_ledger,
